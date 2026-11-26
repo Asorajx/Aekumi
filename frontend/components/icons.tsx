@@ -3,10 +3,10 @@
    ========================= */
 
 // One set with one look: outline icons drawn with a 1.5px line that stays 1.5px at every size, with round
-// ends, in the colour of the text around them. There are three sizes: 12 inside diagram nodes, 16
-// everywhere else, and 28 for the logo tile on Home.
+// ends, in the colour of the text around them. There are two sizes: 12 inside diagram nodes and 16
+// everywhere else.
 
-type Size = 12 | 16 | 28
+type Size = 12 | 16
 
 const Icon = ({ size = 16, viewBox = '0 0 24 24', children }: { size?: Size; viewBox?: string; children: React.ReactNode }) => (
   <svg className="icon" width={size} height={size} viewBox={viewBox} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -16,7 +16,6 @@ const Icon = ({ size = 16, viewBox = '0 0 24 24', children }: { size?: Size; vie
 
 type Props = { size?: Size }
 
-// The Aekumi mark: three boxes joined by a line.
 export const MarkIcon = ({ size }: Props) => (
   <Icon size={size} viewBox="0 0 32 32">
     <rect x="3" y="3" width="10" height="8" rx="2" />

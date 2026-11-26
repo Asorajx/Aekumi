@@ -142,6 +142,12 @@ function useRenameOnClick(selected: boolean, start: () => void) {
   }
 }
 
+// A name is saved only when something other than blank was typed.
+const saveName = (id: string, current: string, text: string) => {
+  const name = text.trim()
+  if (name && name !== current) updateElement(id, { name })
+}
+
 // The diagram can ask a node to start renaming, for example from the right-click menu or when it is created.
 type NodeData = { elementId: string; renaming?: boolean; onEditDone?: () => void }
 
@@ -160,7 +166,7 @@ export function ClassNode({ data, selected }: NodeProps) {
   const [draftKey, setDraftKey] = useState(0)
   const renameOnClick = useRenameOnClick(selected, () => setEditing('name'))
 
-  // The node list syncs after render, so the element can be gone for one frame.
+  // The node list updates a moment later, so the element can be missing for one frame.
   if (!el || el.type !== 'class') return null
 
   const attributes = el.properties.attributes
@@ -188,7 +194,7 @@ export function ClassNode({ data, selected }: NodeProps) {
           <InlineInput
             label="Edit name"
             value={el.name}
-            onSave={(text) => text.trim() && text.trim() !== el.name && updateElement(el.id, { name: text.trim() })}
+            onSave={(text) => saveName(el.id, el.name, text)}
             onDone={stop}
             onTab={(direction) => {
               const next = neighbour('name', direction)
@@ -291,7 +297,7 @@ export function ArchNode({ data, selected }: NodeProps) {
           <InlineInput
             label="Edit name"
             value={el.name}
-            onSave={(text) => text.trim() && text.trim() !== el.name && updateElement(el.id, { name: text.trim() })}
+            onSave={(text) => saveName(el.id, el.name, text)}
             onDone={stop}
             onTab={(direction) => (direction === 1 ? go('technology') : stop())}
           />

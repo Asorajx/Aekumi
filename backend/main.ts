@@ -15,7 +15,7 @@ import type { Op, Snapshot } from '../shared/schema'
 
 let win: BrowserWindow | null = null
 
-// Matches --titlebar-height in the UI's tokens.
+// Must match --titlebar-height in the app's styles.
 const TITLEBAR_HEIGHT = 36
 let db: Database.Database | null = null
 let currentFile: string | null = null
@@ -207,7 +207,7 @@ ipcMain.handle('project:initial', () => {
   return file ? start(path.resolve(file), !fs.existsSync(file)) : null
 })
 
-// One command can be several ops, so they are saved together or not at all.
+// One command can be several changes, so they are saved together or not at all.
 ipcMain.handle('project:write', (_, ops: Op[]) => {
   if (!db) return
   db.transaction(() => ops.forEach((op) => project.apply(db!, op)))()

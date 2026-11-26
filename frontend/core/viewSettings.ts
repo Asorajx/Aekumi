@@ -14,27 +14,20 @@ const GRID_KEY = 'aekumi.grid'
 const SNAP_KEY = 'aekumi.snap'
 const SIDEBAR_KEY = 'aekumi.sidebarWidth'
 
-// The grid is on unless it was switched off.
-export function useGrid() {
-  const grid = useSyncExternalStore(subscribe, () => localStorage.getItem(GRID_KEY) !== 'off')
-  const setGrid = (on: boolean) => {
-    localStorage.setItem(GRID_KEY, on ? 'on' : 'off')
+// A switch that is on unless it was switched off.
+function useSwitch(key: string) {
+  const on = useSyncExternalStore(subscribe, () => localStorage.getItem(key) !== 'off')
+  const setOn = (next: boolean) => {
+    localStorage.setItem(key, next ? 'on' : 'off')
     listeners.forEach((l) => l())
   }
-  return [grid, setGrid] as const
+  return [on, setOn] as const
 }
 
-// Snapping to the grid is on unless it was switched off.
-export function useSnap() {
-  const snap = useSyncExternalStore(subscribe, () => localStorage.getItem(SNAP_KEY) !== 'off')
-  const setSnap = (on: boolean) => {
-    localStorage.setItem(SNAP_KEY, on ? 'on' : 'off')
-    listeners.forEach((l) => l())
-  }
-  return [snap, setSnap] as const
-}
+export const useGrid = () => useSwitch(GRID_KEY)
+export const useSnap = () => useSwitch(SNAP_KEY)
 
-export const SIDEBAR ={ min: 160, max: 420, default: 216 }
+export const SIDEBAR = { min: 160, max: 420, default: 216 }
 
 const clampSidebar = (width: number) => Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, width)))
 

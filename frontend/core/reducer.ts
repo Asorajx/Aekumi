@@ -34,7 +34,7 @@ export const fromSnapshot = (s: Snapshot, session = 0): Model => ({
    Operations
    ========================= */
 
-// Every change is a list of ops. The same ops update this model and the project file.
+// Every change is a list of small steps. The same steps update this model and the project file.
 export function reduce(m: Model, op: Op): Model {
   switch (op.t) {
     case 'element':

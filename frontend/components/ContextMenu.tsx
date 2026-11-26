@@ -9,6 +9,12 @@ export type ContextItem =
   | 'separator'
   | { label: string; onSelect: () => void; detail?: string; shortcut?: string; danger?: boolean; disabled?: boolean }
 
+// Where a menu opens when it hangs just below the button that was clicked.
+export const below = (button: HTMLElement) => {
+  const box = button.getBoundingClientRect()
+  return { x: box.left, y: box.bottom + 4 }
+}
+
 type Props = { x: number; y: number; items: ContextItem[]; onClose: () => void }
 
 // A right-click menu. It opens with the first item focused, stays inside the window,

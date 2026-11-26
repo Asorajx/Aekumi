@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-// Native and Electron modules stay external; everything else is bundled.
+// Electron and the native database module are left out of the bundle. Everything else is included.
 export const buildBackend = () =>
   Promise.all(
     ['main', 'preload'].map((name) =>

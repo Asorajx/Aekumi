@@ -2,7 +2,7 @@
    Design Tokens
    ========================= */
 
-/* Every colour, size and shadow in the app comes from here. Same scale as Tenax. */
+/* Every colour, size and shadow in the app comes from here. */
 /* Light is the only theme for now. A dark theme is a second set of colour values. */
 :root {
   color-scheme: light;
@@ -36,7 +36,6 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   --titlebar-height: 36px;
-  --topbar-height: 48px;
   --toolbar-height: 44px;
   --sidebar-width: 216px;
   --panel-width: 272px;

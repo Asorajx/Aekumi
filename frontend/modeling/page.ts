@@ -28,7 +28,7 @@ export function pageBounds(rects: Rect[]): Rect {
 }
 
 // The distance between grid lines in diagram units. It doubles or halves as you zoom, so the squares on
-// screen stay a similar size, like the grid in draw.io.
+// screen stay a similar size.
 export function gridStep(zoom: number) {
   let step = GRID
   while (step * zoom < 20) step *= 2

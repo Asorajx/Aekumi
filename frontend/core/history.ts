@@ -16,13 +16,13 @@ export const emptyHistory: History = { undo: [], redo: [] }
 export function record(h: History, command: Command): History {
   const top = h.undo.at(-1)
   if (command.key && top && top.key === command.key && command.time - top.time < 1000) {
-    // Only used for upserts of one element, so the latest forward is the whole edit.
+    // Only used when one element is edited, so the latest change is the whole edit.
     return { undo: [...h.undo.slice(0, -1), { ...top, forward: command.forward, time: command.time }], redo: [] }
   }
   return { undo: [...h.undo, command], redo: [] }
 }
 
-// Each step returns the ops to apply and the new history, or null when there is nothing to do.
+// Each step returns the changes to apply and the new history, or null when there is nothing to do.
 export function undoStep(h: History) {
   const c = h.undo.at(-1)
   if (!c) return null

@@ -28,7 +28,7 @@ export const getModel = () => model
 
 export const useModel = () => useSyncExternalStore(subscribe, getModel)
 
-// Whether there is anything to undo or redo, for the buttons. A string is a stable snapshot.
+// Whether there is anything to undo or redo, for the buttons. The counts are joined into a string so React can tell when they change.
 export function useHistoryState() {
   const counts = useSyncExternalStore(subscribe, () => `${history.undo.length}:${history.redo.length}`)
   const [undos, redos] = counts.split(':').map(Number)
@@ -63,7 +63,7 @@ export const projectName = (m: Pick<Model, 'file' | 'untitled'>) =>
    Saving and history
    ========================= */
 
-// Updates the screen, then sends the same ops to the project file.
+// Updates the screen, then sends the same changes to the project file.
 function apply(ops: Op[]) {
   set(ops.reduce(reduce, model))
   window.aekumi.write(ops).catch(console.error)

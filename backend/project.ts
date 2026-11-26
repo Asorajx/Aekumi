@@ -140,7 +140,7 @@ export function apply(db: Database.Database, op: Op) {
     case 'relationshipDelete':
       db.prepare('DELETE FROM relationship WHERE id = ?').run(op.id)
       break
-    // An upsert, not INSERT OR REPLACE: replacing would cascade-delete the diagram's nodes.
+    // Updates the row if it exists instead of replacing it, because replacing would also delete the diagram's nodes.
     case 'diagram':
       db.prepare(
         'INSERT INTO diagram (id, type, name) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name',

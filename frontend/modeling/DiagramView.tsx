@@ -6,7 +6,7 @@ import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react
 import '@xyflow/react/dist/style.css'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
 import { ARCH_TYPES } from '../../shared/schema'
-import ContextMenu from '../components/ContextMenu'
+import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
   addClass, addElement, addRelationship, deleteElement, deleteRelationship, getModel, moveNodes, pasteElements, placeElement, redo, removeFromDiagram, undo,
@@ -72,7 +72,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   const [edges, setEdges] = useEdgesState<Edge>([])
   const { fitView, getInternalNode, screenToFlowPosition } = useReactFlow()
 
-  // Whether Ctrl is held, kept in a ref so pressing it does not re-render the diagram.
+  // Whether Ctrl is held. It is not React state, so pressing it does not redraw the diagram.
   // While it is held, lines ignore the anchors.
   const ctrlRef = useRef(false)
   useEffect(() => {
@@ -280,10 +280,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
         <button
           className="button button-add"
           aria-haspopup="menu"
-          onClick={(e) => {
-            const box = e.currentTarget.getBoundingClientRect()
-            setAddMenu({ x: box.left, y: box.bottom + 4 })
-          }}
+          onClick={(e) => setAddMenu(below(e.currentTarget))}
         >
           <PlusIcon />
           Add
@@ -341,7 +338,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   )
 }
 
-// The hooks that read the canvas need a provider around the diagram.
+// The canvas hooks only work inside this wrapper.
 export default function DiagramView(props: Props) {
   return (
     <ReactFlowProvider>

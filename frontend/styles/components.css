@@ -87,38 +87,6 @@
   color: var(--text);
 }
 
-/* An icon button that opens a native drop-down, such as the add-diagram menu. */
-.icon-select {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-control);
-  color: var(--text-faint);
-  transition: background var(--transition), color var(--transition);
-}
-
-.icon-select:hover {
-  background: var(--surface-raised);
-  color: var(--text);
-}
-
-.icon-select:has(select:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.icon-select select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
 
 /* =========================
    Icons

@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import ContextMenu from '../components/ContextMenu'
+import ContextMenu, { below } from '../components/ContextMenu'
 import { ChevronRightIcon, CloseIcon, PlusIcon, SearchIcon } from '../components/icons'
 import { addDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
 import { describeUsage } from '../core/usage'
@@ -128,10 +128,7 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
               className="icon-button"
               aria-label="Add diagram"
               aria-haspopup="menu"
-              onClick={(e) => {
-                const box = e.currentTarget.getBoundingClientRect()
-                setAddMenu({ x: box.left, y: box.bottom + 4 })
-              }}
+              onClick={(e) => setAddMenu(below(e.currentTarget))}
             >
               <PlusIcon />
             </button>

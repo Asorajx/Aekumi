@@ -7,7 +7,7 @@ import type { Snapshot } from './schema'
    ModelSpec
    ========================= */
 
-// The file format for external tools. Layout is left out: it is presentation, not model.
+// The file format for other tools. Layout is left out because it only affects how things look.
 export const ModelSpec = z.object({
   format: z.literal('aekumi-modelspec'),
   version: z.literal(1),

@@ -60,11 +60,6 @@
   text-overflow: ellipsis;
 }
 
-/* A browser tab already has a title, so only the menu button stays. */
-[data-shell="web"] .titlebar > span {
-  display: none;
-}
-
 /* The menu button and its lists take clicks, and the rest of the bar drags the window. */
 .titlebar .menu,
 .titlebar button {

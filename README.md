@@ -4,9 +4,9 @@ Aekumi is a desktop app for designing software systems and planning the work to 
 
 Tasks can be linked to the diagram elements they build.
 
-- **Modeling Studio:** class diagrams built on a shared semantic model.
-- **Scrumban:** a Backlog, Ready, In Progress, Review, Done board. It works without any diagrams.
-- Each project is one `.aekumi` file (SQLite).
+- **Diagrams:** class and architecture diagrams that share the same elements.
+- **Scrumban board:** Backlog, Ready, In Progress, Review and Done. It works without any diagrams.
+- **Projects:** each project is one `.aekumi` file (SQLite).
 
 ## Run
 
@@ -23,11 +23,11 @@ npm run test:unit
 ```
 frontend/   UI (React): shell/, modeling/, scrumban/, core/ (model and undo)
 backend/    Electron main process: window, menu, SQLite storage
-shared/     Types used by both sides (Zod schema, ModelSpec)
+shared/     Types and rules used by both sides (data schema, JSON export)
 tests/      unit/, TDD/ (test-first specs), e2e/
 scripts/    build and dev tooling
 docs/       the user manual
-assets/     favicon and images
+assets/     app icons
 local/      personal files, never committed (git-ignored)
 ```
 
