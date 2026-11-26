@@ -1,0 +1,105 @@
+/* =========================
+   Design Tokens
+   ========================= */
+
+/* Every colour, size and shadow in the app comes from here. Same scale as Tenax. */
+/* Light is the only theme for now. A dark theme is a second set of colour values. */
+:root {
+  color-scheme: light;
+
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 15px;
+  --text-lg: 20px;
+  --text-xl: 26px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Square panels and canvases. Small, even rounding on everything that is clicked or floats. */
+  --radius-node: 3px;
+  --radius-control: 4px;
+  --radius-card: 6px;
+  --radius-menu: 6px;
+  --radius-dialog: 8px;
+  --radius-lg: 8px;
+
+  --transition: 120ms ease;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --titlebar-height: 36px;
+  --topbar-height: 48px;
+  --toolbar-height: 44px;
+  --sidebar-width: 216px;
+  --panel-width: 272px;
+
+  /* Palette */
+  --white: #ffffff;
+  --page-white: #fafaf9;
+  --grey: #eeedec;
+  --grey-light: #f5f4f3;
+  --grey-border: #e2e1df;
+  --grey-border-mid: #cac8c5;
+  --grey-edge: #878582;
+  --graphite: #35383d;
+  --graphite-muted: #5b5f66;
+  --graphite-faint: #64686f;
+  --copper: #d49365;
+  --copper-hover: #dda27a;
+  --copper-strong: #b87444;
+  --copper-text: #9a5a2e;
+  --crimson: #b42318;
+
+  /* The complementary colour: dark espresso. */
+  --complement: #443630;
+
+  /* Roles. Neutral whites and greys cover most of the screen and graphite carries the text.
+     Copper marks primary actions and selection, and nothing else. */
+  --bg: var(--page-white);
+  --surface: var(--white);
+  --surface-raised: var(--grey);
+  --board-lane: var(--grey-light);
+  --border: var(--grey-border);
+  --border-strong: var(--grey-border-mid);
+  --node-border: #9b9895; /* Diagram nodes, a little firmer than other borders. */
+  --control-edge: var(--grey-edge); /* The outline of fields, which needs to stand out from the page. */
+
+  --text: var(--graphite);
+  --text-muted: var(--graphite-muted);
+  --text-faint: var(--graphite-faint);
+
+  /* The soft copper is a fill, with graphite text on it. Outlines and rings need the stronger copper to be
+     seen against white, and copper text needs the deeper one. */
+  --accent: var(--copper-strong);
+  --accent-hover: var(--copper-text);
+  --accent-soft: rgba(212, 147, 101, 0.16);
+  --accent-ring: rgba(184, 116, 68, 0.4);
+  --focus: var(--copper-strong);
+  --on-accent: var(--white);
+
+  --primary: var(--copper);
+  --primary-hover: var(--copper-hover); /* Lighter, because darker copper would be too dark for graphite text. */
+  --on-primary: var(--graphite);
+
+  /* Used sparingly: secondary buttons, linked-element tags and small accents. Tints are made from the colour itself. */
+  --complement-soft: color-mix(in srgb, var(--complement) 8%, white);
+  --complement-edge: color-mix(in srgb, var(--complement) 35%, white);
+
+  --danger: var(--crimson);
+  --danger-soft: rgba(180, 35, 24, 0.08);
+
+  --grid: #f1f0ef;
+  --hover: rgba(53, 56, 61, 0.05);
+
+  /* Only floating layers, such as menus and dialogs, have a shadow. */
+  --shadow-float: 0 4px 12px rgba(33, 35, 38, 0.14);
+  --scrim: rgba(33, 35, 38, 0.42); /* A neutral charcoal. */
+}

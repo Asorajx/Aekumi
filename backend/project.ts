@@ -1,0 +1,175 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import Database from 'better-sqlite3'
+import { Element, Relationship, Task } from '../shared/schema'
+import type { Diagram, DiagramType, Op, Snapshot } from '../shared/schema'
+
+
+/* =========================
+   Lock file
+   ========================= */
+
+const lockPath = (file: string) => `${file}.lock`
+
+// Returns who holds the lock, or null when free.
+export const readLock = (file: string) => (fs.existsSync(lockPath(file)) ? fs.readFileSync(lockPath(file), 'utf8') : null)
+
+export const writeLock = (file: string) => fs.writeFileSync(lockPath(file), `${os.hostname()} (pid ${process.pid})`)
+
+export const releaseLock = (file: string) => fs.rmSync(lockPath(file), { force: true })
+
+
+/* =========================
+   Open and create
+   ========================= */
+
+const SCHEMA_VERSION = 2
+
+const TASK_SCHEMA = `
+  CREATE TABLE task (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL, position REAL NOT NULL
+  );
+  CREATE TABLE task_element (
+    task_id TEXT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+    element_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, element_id)
+  );
+`
+
+// Each entry upgrades a project to that version. New projects get the latest schema directly.
+const MIGRATIONS: Record<number, string> = { 2: TASK_SCHEMA }
+
+const SCHEMA = `
+  CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE element (
+    id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+    parent_id TEXT REFERENCES element(id) ON DELETE SET NULL, properties TEXT NOT NULL DEFAULT '{}'
+  );
+  CREATE TABLE relationship (
+    id TEXT PRIMARY KEY, type TEXT NOT NULL,
+    from_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE,
+    to_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE,
+    properties TEXT NOT NULL DEFAULT '{}'
+  );
+  CREATE TABLE diagram (id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL);
+  CREATE TABLE diagram_node (
+    diagram_id TEXT NOT NULL REFERENCES diagram(id) ON DELETE CASCADE,
+    element_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE,
+    x REAL NOT NULL, y REAL NOT NULL,
+    PRIMARY KEY (diagram_id, element_id)
+  );
+`
+
+export function createProject(file: string) {
+  if (fs.existsSync(file)) throw new Error('File already exists')
+  const db = new Database(file)
+  db.pragma('foreign_keys = ON')
+  db.exec(SCHEMA + TASK_SCHEMA)
+  db.prepare('INSERT INTO meta VALUES (?, ?)').run('schema_version', String(SCHEMA_VERSION))
+  db.prepare('INSERT INTO diagram VALUES (?, ?, ?)').run('d1', 'class', 'Diagram 1')
+  return db
+}
+
+export function openProject(file: string) {
+  const db = new Database(file, { fileMustExist: true })
+  db.pragma('foreign_keys = ON')
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined
+  if (!row) throw new Error('Not a Aekumi project')
+  const version = Number(row.value)
+  if (version > SCHEMA_VERSION) throw new Error('Project was made by a newer version')
+
+  if (version < SCHEMA_VERSION) {
+    // Keep a copy of the old file first, in case the upgrade goes wrong.
+    fs.copyFileSync(file, `${file}.v${version}.bak`)
+    db.transaction(() => {
+      for (let v = version + 1; v <= SCHEMA_VERSION; v++) db.exec(MIGRATIONS[v])
+      db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(SCHEMA_VERSION))
+    })()
+  }
+  return db
+}
+
+
+/* =========================
+   Read
+   ========================= */
+
+export function load(db: Database.Database, file: string, untitled = false): Snapshot {
+  const elements = (db.prepare('SELECT * FROM element').all() as Record<string, string>[]).map((r) =>
+    Element.parse({ id: r.id, type: r.type, name: r.name, description: r.description, parentId: r.parent_id, properties: JSON.parse(r.properties) }),
+  )
+  const relationships = (db.prepare('SELECT * FROM relationship').all() as Record<string, string>[]).map((r) =>
+    Relationship.parse({ id: r.id, type: r.type, from: r.from_id, to: r.to_id, ...JSON.parse(r.properties) }),
+  )
+  const nodes = db.prepare('SELECT * FROM diagram_node').all() as { diagram_id: string; element_id: string; x: number; y: number }[]
+  const diagrams = (db.prepare('SELECT * FROM diagram').all() as { id: string; type: DiagramType; name: string }[]).map(
+    (d): Diagram => ({ ...d, nodes: nodes.filter((n) => n.diagram_id === d.id).map((n) => ({ elementId: n.element_id, x: n.x, y: n.y })) }),
+  )
+  const links = db.prepare('SELECT * FROM task_element ORDER BY rowid').all() as { task_id: string; element_id: string }[]
+  const tasks = (db.prepare('SELECT * FROM task').all() as Record<string, string | number>[]).map((r) =>
+    Task.parse({ ...r, elementIds: links.filter((l) => l.task_id === r.id).map((l) => l.element_id) }),
+  )
+  return { file, untitled, elements, relationships, diagrams, tasks }
+}
+
+
+/* =========================
+   Write
+   ========================= */
+
+export function apply(db: Database.Database, op: Op) {
+  switch (op.t) {
+    case 'element': {
+      const e = Element.parse(op.element)
+      db.prepare(
+        `INSERT INTO element (id, type, name, description, parent_id, properties) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, parent_id = excluded.parent_id, properties = excluded.properties`,
+      ).run(e.id, e.type, e.name, e.description, e.parentId, JSON.stringify(e.properties))
+      break
+    }
+    case 'elementDelete':
+      db.prepare('DELETE FROM element WHERE id = ?').run(op.id)
+      break
+    case 'relationship':
+      db.prepare('INSERT OR REPLACE INTO relationship (id, type, from_id, to_id, properties) VALUES (?, ?, ?, ?, ?)').run(
+        op.relationship.id, op.relationship.type, op.relationship.from, op.relationship.to,
+        JSON.stringify({ fromAnchor: op.relationship.fromAnchor ?? null, toAnchor: op.relationship.toAnchor ?? null }),
+      )
+      break
+    case 'relationshipDelete':
+      db.prepare('DELETE FROM relationship WHERE id = ?').run(op.id)
+      break
+    // An upsert, not INSERT OR REPLACE: replacing would cascade-delete the diagram's nodes.
+    case 'diagram':
+      db.prepare(
+        'INSERT INTO diagram (id, type, name) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name',
+      ).run(op.diagram.id, op.diagram.type, op.diagram.name)
+      break
+    case 'task': {
+      const t = Task.parse(op.task)
+      db.prepare(
+        `INSERT INTO task (id, title, description, status, position) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, status = excluded.status, position = excluded.position`,
+      ).run(t.id, t.title, t.description, t.status, t.position)
+      db.prepare('DELETE FROM task_element WHERE task_id = ?').run(t.id)
+      for (const elementId of t.elementIds) db.prepare('INSERT INTO task_element VALUES (?, ?)').run(t.id, elementId)
+      break
+    }
+    case 'taskDelete':
+      db.prepare('DELETE FROM task WHERE id = ?').run(op.id)
+      break
+    case 'diagramDelete':
+      db.prepare('DELETE FROM diagram WHERE id = ?').run(op.id)
+      break
+    case 'node':
+      db.prepare(
+        `INSERT INTO diagram_node (diagram_id, element_id, x, y) VALUES (?, ?, ?, ?)
+         ON CONFLICT(diagram_id, element_id) DO UPDATE SET x = excluded.x, y = excluded.y`,
+      ).run(op.diagramId, op.node.elementId, op.node.x, op.node.y)
+      break
+    case 'nodeDelete':
+      db.prepare('DELETE FROM diagram_node WHERE diagram_id = ? AND element_id = ?').run(op.diagramId, op.elementId)
+      break
+  }
+}

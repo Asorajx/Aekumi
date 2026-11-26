@@ -1,0 +1,172 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Element, Op, Snapshot } from '../../../../shared/schema'
+import {
+  addClass, addTask, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, redo, undo, updateElement,
+} from '../../../../frontend/core/model'
+
+
+/* =========================
+   Fixtures
+   ========================= */
+
+const a: Element = { id: 'a', type: 'class', name: 'Order', description: '', parentId: null, properties: { attributes: [] } }
+const b: Element = { ...a, id: 'b', name: 'Line' }
+
+const snapshot: Snapshot = {
+  file: 'x.aekumi',
+  untitled: false,
+  elements: [a, b],
+  relationships: [{ id: 'r1', type: 'association', from: 'a', to: 'b' }],
+  diagrams: [{ id: 'd1', type: 'class', name: 'Diagram 1', nodes: [{ elementId: 'a', x: 1, y: 2 }] }],
+  tasks: [{ id: 't1', title: 'Build', description: '', status: 'backlog', position: 1, elementIds: ['a'] }],
+}
+
+// The store sends every change to the project file; the tests replace that with a spy.
+const write = vi.fn<(ops: Op[]) => Promise<void>>(async () => {})
+
+beforeEach(() => {
+  vi.stubGlobal('window', { aekumi: { write } })
+  write.mockClear()
+  loadModel(structuredClone(snapshot))
+})
+
+
+/* =========================
+   Tests
+   ========================= */
+
+describe('store actions', () => {
+  it('pasteElements copies elements and the connection between them, and undo removes the copies', () => {
+    const added = pasteElements('d1', ['a', 'b'], 'd1', 20)
+    const m = getModel()
+    expect(added).toHaveLength(2)
+    expect(added.map((id) => m.elements[id].name)).toEqual(['Order copy', 'Line copy'])
+    expect(m.diagrams.d1.nodes.find((n) => n.elementId === added[0])).toMatchObject({ x: 21, y: 22 })
+    const copies = Object.values(m.relationships).filter((r) => r.id !== 'r1')
+    expect(copies).toHaveLength(1)
+    expect([copies[0].from, copies[0].to]).toEqual(added)
+
+    undo()
+    expect(Object.keys(getModel().elements).sort()).toEqual(['a', 'b'])
+    expect(Object.keys(getModel().relationships)).toEqual(['r1'])
+  })
+
+  it('addClass puts the new node where it was asked to', () => {
+    const id = addClass('d1', { x: 300, y: 200 })
+    expect(getModel().diagrams.d1.nodes.find((n) => n.elementId === id)).toMatchObject({ x: 300, y: 200 })
+  })
+
+  it('addClass creates an element and its node, and undo and redo move between the two states', () => {
+    const id = addClass('d1')
+    expect(getModel().elements[id].name).toBe('NewClass')
+    expect(getModel().diagrams.d1.nodes.map((n) => n.elementId)).toContain(id)
+
+    undo()
+    expect(getModel().elements[id]).toBeUndefined()
+    expect(getModel().diagrams.d1.nodes.map((n) => n.elementId)).not.toContain(id)
+
+    redo()
+    expect(getModel().elements[id]).toBeDefined()
+  })
+
+  it('deleting an element and undoing restores its relationships, nodes and task links', () => {
+    const before = structuredClone(getModel())
+    deleteElement('a')
+    expect(getModel().relationships).toEqual({})
+    expect(getModel().tasks.t1.elementIds).toEqual([])
+
+    undo()
+    expect(getModel()).toEqual(before)
+  })
+
+  it('typing in one field within a second is a single undo step', () => {
+    updateElement('a', { name: 'O' }, true)
+    updateElement('a', { name: 'Or' }, true)
+    updateElement('a', { name: 'Ord' }, true)
+    expect(getModel().elements.a.name).toBe('Ord')
+
+    undo()
+    expect(getModel().elements.a.name).toBe('Order')
+  })
+
+  it('moving a task to another column puts it last and can be undone', () => {
+    const id = addTask('ready')
+    moveTask('t1', 'ready')
+    expect(getModel().tasks.t1.status).toBe('ready')
+    expect(getModel().tasks.t1.position).toBeGreaterThan(getModel().tasks[id].position)
+
+    undo()
+    expect(getModel().tasks.t1).toEqual(snapshot.tasks[0])
+  })
+
+  it('sends the forward ops to storage for a change, and the inverse ops for an undo', () => {
+    deleteElement('a')
+    expect(write).toHaveBeenLastCalledWith([{ t: 'elementDelete', id: 'a' }])
+
+    undo()
+    const restored = write.mock.lastCall![0]
+    expect(restored[0]).toEqual({ t: 'element', element: a })
+    expect(restored.map((op) => op.t)).toEqual(['element', 'relationship', 'node', 'task'])
+  })
+
+  it('undo does nothing after the project is closed and reopened', () => {
+    deleteElement('a')
+    closeModel()
+    loadModel(structuredClone(snapshot))
+    write.mockClear()
+
+    undo()
+    expect(write).not.toHaveBeenCalled()
+  })
+})
+
+describe('untitled projects', () => {
+  it('names an untitled project Untitled and a saved one after its file', () => {
+    expect(projectName({ file: 'C:\\work\\Shop.aekumi', untitled: false })).toBe('Shop')
+    expect(projectName({ file: 'C:\\temp\\untitled-1.aekumi', untitled: true })).toBe('Untitled')
+  })
+
+  it('saving keeps the work, the screen state and the undo history', () => {
+    loadModel({ ...structuredClone(snapshot), untitled: true })
+    deleteElement('a')
+    const session = getModel().session
+
+    markSaved('C:\\work\\Shop.aekumi')
+    expect(getModel()).toMatchObject({ file: 'C:\\work\\Shop.aekumi', untitled: false, session })
+
+    undo()
+    expect(getModel().elements.a).toBeDefined()
+  })
+})
+
+describe('moving nodes', () => {
+  it('nodes moved together are one undo step', () => {
+    addClass('d1') // A second node, so there are two to move.
+    const [first, second] = getModel().diagrams.d1.nodes
+    const before = structuredClone(getModel().diagrams.d1.nodes)
+
+    moveNodes('d1', [{ ...first, x: 500, y: 500 }, { ...second, x: 600, y: 600 }])
+    expect(getModel().diagrams.d1.nodes.map((n) => [n.x, n.y])).toEqual([[500, 500], [600, 600]])
+
+    undo()
+    expect(getModel().diagrams.d1.nodes).toEqual(before)
+  })
+
+  it('ignores nodes that are not on the diagram, and saves nothing for them', () => {
+    write.mockClear()
+    moveNodes('d1', [{ elementId: 'nowhere', x: 1, y: 1 }])
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('a move that changes nothing is not saved, so a drag reported twice is one undo step', () => {
+    const [node] = getModel().diagrams.d1.nodes
+    moveNodes('d1', [{ ...node, x: 300, y: 300 }])
+    write.mockClear()
+
+    moveNodes('d1', [{ ...node, x: 300, y: 300 }])
+    expect(write).not.toHaveBeenCalled()
+
+    undo()
+    expect(getModel().diagrams.d1.nodes[0]).toEqual(node)
+  })
+})

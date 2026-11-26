@@ -1,0 +1,400 @@
+/* =========================
+   Layout
+   ========================= */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+
+/* =========================
+   Title Bar
+   ========================= */
+
+/* Draggable like a system title bar. The window buttons are drawn over its right end. */
+.titlebar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  width: env(titlebar-area-width, 100%);
+  max-width: 100%;
+  height: env(titlebar-area-height, var(--titlebar-height));
+  padding: 0 var(--space-3);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.titlebar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.titlebar-left span {
+  margin-left: var(--space-1);
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A browser tab already has a title, so only the menu button stays. */
+[data-shell="web"] .titlebar > span {
+  display: none;
+}
+
+/* The menu button and its lists take clicks, and the rest of the bar drags the window. */
+.titlebar .menu,
+.titlebar button {
+  -webkit-app-region: no-drag;
+}
+
+/* The lists look like every other menu, not like the small title text around them. */
+.titlebar .menu-list {
+  min-width: 140px;
+  color: var(--text);
+  font-size: var(--text-base);
+}
+
+.titlebar .submenu {
+  min-width: 184px;
+}
+
+
+/* =========================
+   Menus
+   ========================= */
+
+.menu {
+  position: relative;
+}
+
+.menu-trigger {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.menu-trigger:hover,
+.menu-trigger[aria-expanded="true"] {
+  background: var(--surface-raised);
+}
+
+
+/* =========================
+   Sidebar
+   ========================= */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--space-4);
+  width: var(--sidebar-width);
+  padding: var(--space-4) var(--space-3);
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+  overflow-y: auto;
+}
+
+.sidebar-search {
+  position: relative;
+  display: block;
+  color: var(--text-faint);
+}
+
+.sidebar-search .icon {
+  position: absolute;
+  top: 50%;
+  left: var(--space-2);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.sidebar-search input {
+  width: 100%;
+  padding-left: 28px;
+}
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+}
+
+.empty p {
+  margin: 0;
+}
+
+.empty-actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.sidebar-empty {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--text-faint);
+}
+
+.sidebar .segmented {
+  display: flex;
+}
+
+.sidebar .segmented button {
+  flex: 1;
+}
+
+.sidebar ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.sidebar-title {
+  padding: 0 var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+.sidebar li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+  transition: background var(--transition);
+}
+
+.sidebar li:hover {
+  background: var(--hover);
+}
+
+/* The open item is tinted and marked on the left. */
+.sidebar li.active {
+  background: var(--accent-soft);
+}
+
+.sidebar li.active::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.sidebar li > .row-main {
+  flex: 1;
+  min-width: 0;
+  padding: 5px var(--space-2) 5px var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar li:hover > .row-main,
+.sidebar li.active > .row-main {
+  color: var(--text);
+}
+
+.sidebar li.active > .row-main {
+  font-weight: 500;
+}
+
+/* A folder's arrow turns down when its elements are shown. */
+.tree-arrow {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.tree-arrow .icon {
+  transition: transform var(--transition);
+}
+
+.tree-arrow[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+/* The elements in a folder are indented under it. */
+.sidebar li.tree-child {
+  margin-left: 28px;
+}
+
+.tree-label {
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+}
+
+.sidebar li.tree-label:hover {
+  background: none;
+}
+
+/* The delete button shows when the row is hovered or has focus. */
+.sidebar li > .icon-button {
+  margin-right: var(--space-1);
+  opacity: 0;
+}
+
+.sidebar li:hover > .icon-button,
+.sidebar li:focus-within > .icon-button {
+  opacity: 1;
+}
+
+
+/* The draggable edge of the sidebar. It takes no space of its own, so the layout does not change. */
+.resizer {
+  position: relative;
+  z-index: 10;
+  flex-shrink: 0;
+  width: 0;
+}
+
+.resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+}
+
+.resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: transparent;
+  transition: background var(--transition);
+  pointer-events: none;
+}
+
+.resizer:hover::after,
+.resizer.dragging::after,
+.resizer:focus-visible::after {
+  background: var(--accent);
+}
+
+.resizer:focus-visible {
+  outline: 0;
+}
+
+
+/* =========================
+   Side Panel
+   ========================= */
+
+/* Shared by the element panel and the task panel. */
+
+.properties {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: var(--panel-width);
+  padding: var(--space-4);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  overflow-y: auto;
+}
+
+.properties label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.attribute-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.link-row {
+  justify-content: space-between;
+  padding-left: var(--space-1);
+}
+
+
+/* =========================
+   Home
+   ========================= */
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  flex: 1;
+  padding-bottom: 8vh;
+  animation: page-in 260ms var(--ease);
+}
+
+.welcome h1 {
+  font-size: var(--text-xl);
+}
+
+.welcome-mark {
+  width: 64px;
+  height: 64px;
+}
+
+.welcome-actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}

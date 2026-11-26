@@ -1,0 +1,299 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme } from 'electron'
+import path from 'node:path'
+import fs from 'node:fs'
+import type Database from 'better-sqlite3'
+import * as project from './project'
+import { ModelSpec, toModelSpec } from '../shared/modelspec'
+import type { ActionId } from '../shared/actions'
+import type { DialogRequest } from '../shared/dialog'
+import type { Op, Snapshot } from '../shared/schema'
+
+
+/* =========================
+   State
+   ========================= */
+
+let win: BrowserWindow | null = null
+
+// Matches --titlebar-height in the UI's tokens.
+const TITLEBAR_HEIGHT = 36
+let db: Database.Database | null = null
+let currentFile: string | null = null
+
+// An untitled project lives in the app's data folder until the user saves it somewhere.
+let untitled = false
+let dirty = false
+
+function close() {
+  if (!db || !currentFile) return
+  db.close()
+  if (untitled) fs.rmSync(currentFile, { force: true })
+  else project.releaseLock(currentFile)
+  db = null
+  currentFile = null
+  untitled = false
+  dirty = false
+}
+
+// Opens or creates the file, then returns everything the UI needs.
+function start(file: string, create: boolean, isUntitled = false) {
+  close()
+  db = create ? project.createProject(file) : project.openProject(file)
+  currentFile = file
+  untitled = isUntitled
+  dirty = false
+  if (!untitled) project.writeLock(file)
+  return project.load(db, file, untitled)
+}
+
+function refreshMenu() {
+  for (const id of ['close', 'export']) menu.getMenuItemById(id)!.enabled = db !== null
+  menu.getMenuItemById('save')!.enabled = untitled
+}
+
+// The UI listens for this, whether the change came from a button or the menu.
+const send = (snapshot: Snapshot | null) => {
+  win?.webContents.send('project:loaded', snapshot)
+  refreshMenu()
+}
+
+const filters = [{ name: 'Aekumi project', extensions: ['aekumi'] }]
+
+
+/* =========================
+   Questions
+   ========================= */
+
+// Questions such as "Save changes?" are shown by the app itself, so they match it. If the window cannot
+// show one, the system's own box is used, so the app can never get stuck waiting.
+let rendererReady = false
+let nextQuestionId = 1
+const waiting = new Map<number, { resolve: (index: number) => void; cancel: number }>()
+
+type Question = Omit<DialogRequest, 'id'>
+
+function ask(question: Question): Promise<number> {
+  if (!win || !rendererReady || win.webContents.isDestroyed() || win.webContents.isCrashed()) {
+    return dialog
+      .showMessageBox(win!, { type: 'warning', message: question.title, detail: question.detail, buttons: question.buttons, defaultId: question.primary, cancelId: question.cancel })
+      .then((result) => result.response)
+  }
+  const id = nextQuestionId++
+  return new Promise((resolve) => {
+    waiting.set(id, { resolve, cancel: question.cancel })
+    win!.webContents.send('dialog:ask', { id, ...question })
+  })
+}
+
+// If the page reloads or goes away, anything still being asked counts as cancelled.
+function cancelWaiting() {
+  rendererReady = false
+  waiting.forEach(({ resolve, cancel }) => resolve(cancel))
+  waiting.clear()
+}
+
+
+/* =========================
+   Project actions
+   ========================= */
+
+// Moves an untitled project to a place the user picks. Returns false if they cancel.
+async function save() {
+  if (!db || !currentFile || !untitled) return true
+  const { filePath } = await dialog.showSaveDialog(win!, { defaultPath: 'Untitled.aekumi', filters })
+  if (!filePath) return false
+
+  const temp = currentFile
+  db.close() // Closing first makes sure everything is written before the copy.
+  fs.copyFileSync(temp, filePath) // The save dialog already asked about overwriting.
+  db = project.openProject(filePath)
+  currentFile = filePath
+  untitled = false
+  dirty = false
+  project.writeLock(filePath)
+  fs.rmSync(temp, { force: true })
+
+  win?.webContents.send('project:saved', filePath)
+  refreshMenu()
+  return true
+}
+
+// True when it is safe to leave the current project: nothing to lose, saved, or discarded on purpose.
+async function leaveProject() {
+  if (!untitled || !dirty) return true
+  const response = await ask({ title: 'Save changes to Untitled?', buttons: ['Save', "Don't Save", 'Cancel'], primary: 0, cancel: 2 })
+  if (response === 2) return false
+  return response === 0 ? save() : true
+}
+
+async function newProject() {
+  if (!(await leaveProject())) return
+  const dir = path.join(app.getPath('userData'), 'untitled')
+  fs.mkdirSync(dir, { recursive: true })
+  send(start(path.join(dir, `untitled-${Date.now()}.aekumi`), true, true))
+}
+
+async function openProject() {
+  const { filePaths } = await dialog.showOpenDialog(win!, { filters, properties: ['openFile'] })
+  if (!filePaths[0]) return
+
+  const holder = project.readLock(filePaths[0])
+  if (holder) {
+    const response = await ask({ title: `Already open on ${holder}`, buttons: ['Cancel', 'Open anyway'], primary: 0, cancel: 0 })
+    if (response === 0) return
+  }
+
+  if (!(await leaveProject())) return
+
+  try {
+    send(start(filePaths[0], false))
+  } catch (e) {
+    send(null)
+    await ask({ title: 'Cannot open project', detail: (e as Error).message, buttons: ['OK'], primary: 0, cancel: 0 })
+  }
+}
+
+async function closeProject() {
+  if (!(await leaveProject())) return
+  close()
+  send(null)
+}
+
+async function exportModelSpec() {
+  if (!db || !currentFile) return
+  const name = untitled ? 'Untitled' : path.basename(currentFile, '.aekumi')
+  const { filePath } = await dialog.showSaveDialog(win!, {
+    defaultPath: `${name}.modelspec.json`,
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  })
+  if (!filePath) return
+  fs.writeFileSync(filePath, JSON.stringify(ModelSpec.parse(toModelSpec(project.load(db, currentFile, untitled))), null, 2))
+}
+
+
+/* =========================
+   IPC
+   ========================= */
+
+ipcMain.handle('project:create', newProject)
+ipcMain.handle('project:open', openProject)
+ipcMain.handle('project:save', save)
+ipcMain.handle('dialog:answer', (_, id: number, index: number) => {
+  waiting.get(id)?.resolve(index)
+  waiting.delete(id)
+})
+
+// The toolbar menus ask for these by name.
+const actions: Record<ActionId, () => unknown> = {
+  new: newProject,
+  open: openProject,
+  save,
+  close: closeProject,
+  export: exportModelSpec,
+  quit: () => app.quit(),
+  fullscreen: () => win?.setFullScreen(!win.isFullScreen()),
+}
+ipcMain.handle('app:action', (_, id: ActionId) => actions[id]?.())
+
+// The UI tells the window what colour its title bar should be, so the colours live in one place.
+ipcMain.handle('app:titlebar', (_, color: string, symbolColor: string) => {
+  win?.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_HEIGHT })
+})
+
+// The UI asks for this once on load, to pick up a file given on the command line.
+ipcMain.handle('project:initial', () => {
+  rendererReady = true // The page has started, so it can show questions.
+  const file = process.argv.find((a) => a.endsWith('.aekumi'))
+  return file ? start(path.resolve(file), !fs.existsSync(file)) : null
+})
+
+// One command can be several ops, so they are saved together or not at all.
+ipcMain.handle('project:write', (_, ops: Op[]) => {
+  if (!db) return
+  db.transaction(() => ops.forEach((op) => project.apply(db!, op)))()
+  dirty = true
+})
+
+
+/* =========================
+   Window
+   ========================= */
+
+const menu = Menu.buildFromTemplate([
+  {
+    label: 'File',
+    submenu: [
+      { id: 'new', label: 'New project', accelerator: 'CmdOrCtrl+N', click: newProject },
+      { id: 'open', label: 'Open project', accelerator: 'CmdOrCtrl+O', click: openProject },
+      { id: 'save', label: 'Save', accelerator: 'CmdOrCtrl+S', click: save, enabled: false },
+      { id: 'close', label: 'Close project', accelerator: 'CmdOrCtrl+W', click: closeProject, enabled: false },
+      { type: 'separator' },
+      { id: 'export', label: 'Export model as JSON', click: exportModelSpec, enabled: false },
+      { type: 'separator' },
+      { role: 'quit' },
+    ],
+  },
+  {
+    // Undo and redo go to the app's own history, not the browser's text undo.
+    label: 'Edit',
+    submenu: [
+      { id: 'undo', label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: () => win?.webContents.send('edit', 'undo') },
+      { id: 'redo', label: 'Redo', accelerator: 'CmdOrCtrl+Shift+Z', click: () => win?.webContents.send('edit', 'redo') },
+      { label: 'Redo', accelerator: 'CmdOrCtrl+Y', visible: false, click: () => win?.webContents.send('edit', 'redo') },
+      { type: 'separator' },
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+      { role: 'selectAll' },
+    ],
+  },
+  { role: 'viewMenu' },
+])
+
+app.whenReady().then(() => {
+  // The title bar follows the app's light theme, not the system's.
+  nativeTheme.themeSource = 'light'
+  Menu.setApplicationMenu(menu)
+  win = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 960,
+    minHeight: 600,
+    // Tests set AEKUMI_HIDE_WINDOW so nothing pops up: '1' keeps the window hidden, and 'offscreen' shows it
+    // without focus, far off the screen, which a screenshot needs because a hidden window does not paint.
+    show: !process.env.AEKUMI_HIDE_WINDOW,
+    ...(process.env.AEKUMI_HIDE_WINDOW === 'offscreen' ? { x: -4000, y: -4000 } : {}),
+    // The system buttons stay, but the bar behind them is drawn by the app. The app sends its real
+    // colours on load, so these only cover the first moment.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#f4f6f7', symbolColor: '#1d2226', height: TITLEBAR_HEIGHT },
+    // The window and taskbar icon. The built app finds it beside the page, and the dev one in assets.
+    icon: path.join(__dirname, process.env.VITE_DEV_URL ? '../../assets/icons/aekumi-icon.ico' : '../frontend/icons/aekumi-icon.ico'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
+  })
+
+  win.once('ready-to-show', () => process.env.AEKUMI_HIDE_WINDOW === 'offscreen' && win?.showInactive())
+  win.webContents.on('did-start-loading', cancelWaiting)
+  win.webContents.on('render-process-gone', cancelWaiting)
+
+  // The menus live in the app's own toolbar. The native menu stays for the keyboard shortcuts.
+  win.setMenuBarVisibility(false)
+
+  // Closing the window with unsaved work asks first.
+  let closing = false
+  win.on('close', (e) => {
+    if (closing || !untitled || !dirty) return
+    e.preventDefault()
+    leaveProject().then((ok) => {
+      if (!ok) return
+      closing = true
+      win?.close()
+    })
+  })
+
+  if (process.env.VITE_DEV_URL) win.loadURL(process.env.VITE_DEV_URL)
+  else win.loadFile(path.join(__dirname, '../frontend/index.html'))
+})
+
+app.on('before-quit', close)
+app.on('window-all-closed', () => app.quit())

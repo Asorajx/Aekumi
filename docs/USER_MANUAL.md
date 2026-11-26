@@ -1,0 +1,114 @@
+# Aekumi User Manual
+
+Aekumi helps you design a software system and plan the work to build it, in one place. You draw diagrams of the system, keep tasks on a board, and link each task to the parts of the system it is about.
+
+Everything stays on your computer. A project is a single `.aekumi` file.
+
+
+## Getting started
+
+When Aekumi opens you see two choices:
+
+- **New project** starts an untitled project straight away. Nothing is saved to disk yet.
+- **Open project** opens an existing `.aekumi` file.
+
+For a new project, choose **File** > **Save** (Ctrl+S) when you want to keep it, and choose where to put the file. If you close it without saving, Aekumi asks whether to save.
+
+A project you opened from a file saves every change by itself.
+
+
+## The screen
+
+- **Title bar (top):** click the Aekumi logo to open File, Edit and View. Next to it is the file name.
+- **Undo and Redo** are above the diagram, next to the buttons that add things.
+- **Sidebar (left):** the **Model | Board** switch, a **Search** box for diagrams and elements, then a tree of your diagrams, each holding the elements drawn on it. Elements that are on no diagram are listed at the end under **Not on a diagram**. Use the arrow beside a diagram to show or hide its elements. Click an element to select it on the diagram and bring it into view. Right-click an element to delete it from the model. Drag its right edge to make it wider or narrower, and double-click the edge to reset it. Aekumi remembers the width.
+- **Main area (middle):** the open diagram, or the board.
+- **Task panel (right, on the Board only):** appears when you select a task.
+
+
+## Diagrams
+
+Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architecture diagram**. Double-click a diagram's name in the sidebar to rename it. Point at it and click **×** to delete it. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
+
+### Class diagram
+
+- **Add** (above the diagram) opens a list. **Add class** puts a new class on the diagram with its name selected, so you can type the name straight away. You can also right-click empty space on the page to open the same list and add one there.
+- To rename a class later, double-click its name, click the name of a class that is already selected, or press **F2**.
+- Click the **+** at the bottom of a class to add an attribute. Type it as `name: type`, for example `total: number`.
+  - **Tab** saves it and opens the next row, so you can type several attributes in a row. **Shift+Tab** goes back up. Press **Enter** to finish.
+  - A blank row is never saved. **Escape** cancels an edit.
+  - Double-click an attribute to change it. Press **Backspace** in an empty attribute to delete it, or use the **×** that shows when you point at it.
+- To connect two classes, point at one to show its anchor dots, then drag from a dot to the other class. The line snaps to the nearest dot and uses the side that faces the other class, so it moves round the edges as you move the classes.
+- To place the end of a line exactly where you want it, hold **Ctrl** while you drop it on the edge of a class. That end then stays where you put it.
+
+### Architecture diagram
+
+- **Add** offers System, Container, Component, External system, Datastore and Screen. Double-click its name to rename it. Select it and double-click the technology line to note what it is built with, such as React or PostgreSQL. Right-click empty space to add one at that spot.
+- Connect elements the same way as classes, with anchor dots and Ctrl. The connection means "uses".
+- Some connections are not allowed, so they will not snap into place: a datastore or external system cannot use anything, and nothing can use a screen.
+
+### Working on a diagram
+
+- Click an element to select it. Hold **Shift** and click to select several, or drag across empty space to select everything inside the box.
+- Drag an element to move it. When several are selected, they move together.
+- To move around the canvas, hold **Ctrl** and drag on empty space. The mouse wheel zooms.
+- The **Add** list also shows elements you already made on another diagram. It is the same element, so changing its name or details changes it everywhere.
+- Select one or more elements and press **Ctrl+C**, then **Ctrl+V** to paste new copies, named "... copy". Connections between the copied elements are copied too. Copies are new elements, not the same one shown again. They can be pasted into another diagram too, and **Paste** in the right-click menu on empty space puts them where you click.
+- Right-click an element for **Rename**, **Copy**, **Remove from diagram** and **Delete from model**.
+  - **Remove from diagram** (or the **Delete** key) takes it off this diagram only. The element stays in the model and on other diagrams.
+  - **Delete from model** removes it for good, from every diagram, with its connections and task links. The menu shows where it is used first.
+  - If the element has tasks, they are listed at the bottom of the menu. Click one to open it on the board.
+- Deleting a connection removes it from every diagram.
+- **Grid** and **Snap to grid** are in the View menu. Snap makes elements line up with the grid as you move them.
+
+The canvas is an A4 page. It grows by whole pages when an element is moved past its edge.
+
+
+## Board
+
+Switch to **Board** to plan the work. Tasks move from **Backlog** to **Ready**, **In Progress**, **Review** and **Done**.
+
+- **+** at the top of a column adds a task to it.
+- Drag a card to another column, or change its **Status** in the task panel.
+- Select a card to edit its title and description.
+- **Link element** ties the task to a class or building block. Linked elements show on the card.
+- **Delete task** removes it.
+
+
+## Undo and redo
+
+Use the arrows above the diagram, or **Edit** > Undo and Redo. Typing in one field counts as a single step. Undo also brings back things you deleted, with their connections and task links.
+
+
+## Saving and files
+
+- **Save** is for a new project. It asks where to put the file.
+- If you start a new project or close the window with unsaved changes, Aekumi asks whether to save, with **Save**, **Don't Save** and **Cancel**.
+- **Close project** takes you back to the start screen.
+- A project open on one computer is marked, so opening it on a second one shows a warning. Opening it anyway is possible, but changes made in both places could clash.
+- If you open a file from an older version of Aekumi, it is updated, and a backup copy is kept next to it (for example `Shop.aekumi.v1.bak`).
+- You can keep your projects in a folder that a cloud drive syncs, but avoid opening the same project on two computers at once.
+
+
+## Exporting
+
+**File** > **Export model as JSON** saves the elements, connections and diagram contents as a JSON file that other tools can read. It does not include the layout or the tasks.
+
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
+|---|---|
+| New project | Ctrl+N |
+| Open project | Ctrl+O |
+| Save | Ctrl+S |
+| Close project | Ctrl+W |
+| Undo | Ctrl+Z |
+| Redo | Ctrl+Y or Ctrl+Shift+Z |
+| Move around the canvas | Ctrl + drag |
+| Select several elements | Shift + click, or drag a box |
+| Rename the selected element | F2 |
+| Next or previous attribute | Tab or Shift+Tab |
+| Place a line end freely | Hold Ctrl while dropping the line |
+| Remove selection from diagram | Delete |
+| Full screen | F11 |

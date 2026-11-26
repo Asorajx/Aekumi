@@ -1,0 +1,177 @@
+import { Fragment, useState } from 'react'
+import ContextMenu from '../components/ContextMenu'
+import { ChevronRightIcon, CloseIcon, PlusIcon, SearchIcon } from '../components/icons'
+import { addDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
+import { describeUsage } from '../core/usage'
+
+
+/* =========================
+   Diagram row
+   ========================= */
+
+type RowProps = { id: string; active: boolean; open: boolean; onToggle: () => void; onOpen: () => void }
+
+// A folder in the tree. The arrow shows or hides its elements, and a click opens the diagram.
+// Double-click renames; Enter or leaving the field saves.
+function DiagramRow({ id, active, open, onToggle, onOpen }: RowProps) {
+  const { diagrams } = useModel()
+  const [editing, setEditing] = useState(false)
+  const diagram = diagrams[id]
+
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        aria-label="Diagram name"
+        defaultValue={diagram.name}
+        onBlur={(e) => { renameDiagram(id, e.target.value.trim() || diagram.name); setEditing(false) }}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
+    )
+  }
+
+  return (
+    <li className={active ? 'active' : ''}>
+      <button className="tree-arrow" aria-label={`${open ? 'Collapse' : 'Expand'} ${diagram.name}`} aria-expanded={open} onClick={onToggle}>
+        <ChevronRightIcon size={12} />
+      </button>
+      <button className="row-main" onClick={onOpen} onDoubleClick={() => setEditing(true)}>{diagram.name}</button>
+      <button className="icon-button" aria-label={`Delete ${diagram.name}`} onClick={() => deleteDiagram(id)}><CloseIcon /></button>
+    </li>
+  )
+}
+
+
+/* =========================
+   Sidebar
+   ========================= */
+
+type Props = {
+  view: 'model' | 'board'
+  onView: (view: 'model' | 'board') => void
+  activeId: string
+  selected: string | null
+  onOpenDiagram: (id: string) => void
+  onSelect: (elementId: string, diagramId?: string) => void
+}
+
+// Where an element is not on any diagram.
+const LOOSE = ''
+
+// The model as a tree: each diagram is a folder holding the elements drawn on it. Elements that are not on any
+// diagram are listed at the end. An element on several diagrams appears in each.
+export default function Sidebar({ view, onView, activeId, selected, onOpenDiagram, onSelect }: Props) {
+  const { diagrams, elements, relationships, tasks } = useModel()
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
+  const [query, setQuery] = useState('')
+  const [addMenu, setAddMenu] = useState<{ x: number; y: number } | null>(null)
+  const [closed, setClosed] = useState<Set<string>>(new Set())
+
+  const q = query.trim().toLowerCase()
+  const matches = (name: string) => !q || name.toLowerCase().includes(q)
+
+  // The folders to show. A folder whose own name matches shows everything in it, and otherwise only the matches.
+  const placed = new Set(Object.values(diagrams).flatMap((d) => d.nodes.map((n) => n.elementId)))
+  const folders = [
+    ...Object.values(diagrams).map((d) => ({ id: d.id, ids: d.nodes.map((n) => n.elementId).filter((e) => elements[e]), own: matches(d.name) })),
+    { id: LOOSE, ids: Object.keys(elements).filter((e) => !placed.has(e)), own: false },
+  ]
+    .map((f) => ({ ...f, shown: f.own ? f.ids : f.ids.filter((e) => matches(elements[e].name)) }))
+    .filter((f) => (f.id === LOOSE ? f.shown.length > 0 : !q || f.own || f.shown.length > 0))
+
+  const toggle = (id: string) =>
+    setClosed((prev) => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+
+  const elementRow = (folderId: string, elementId: string) => (
+    <li
+      key={`${folderId}-${elementId}`}
+      className={`tree-child${elementId === selected && (folderId === activeId || folderId === LOOSE) ? ' active' : ''}`}
+      onContextMenu={(ev) => {
+        ev.preventDefault()
+        setMenu({ x: ev.clientX, y: ev.clientY, id: elementId })
+      }}
+    >
+      <button className="row-main" onClick={() => onSelect(elementId, folderId || undefined)}>{elements[elementId].name}</button>
+    </li>
+  )
+
+  return (
+    <aside className="sidebar">
+      <div className="segmented">
+        <button aria-pressed={view === 'model'} onClick={() => onView('model')}>Model</button>
+        <button aria-pressed={view === 'board'} onClick={() => onView('board')}>Board</button>
+      </div>
+
+      <label className="sidebar-search">
+        <SearchIcon />
+        <input
+          type="search"
+          aria-label="Search"
+          placeholder="Search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+        />
+      </label>
+
+      {q && folders.length === 0 && <p className="sidebar-empty">No results</p>}
+
+      {(!q || folders.length > 0) && (
+        <div>
+          <div className="section-label sidebar-title">
+            Diagrams
+            <button
+              className="icon-button"
+              aria-label="Add diagram"
+              aria-haspopup="menu"
+              onClick={(e) => {
+                const box = e.currentTarget.getBoundingClientRect()
+                setAddMenu({ x: box.left, y: box.bottom + 4 })
+              }}
+            >
+              <PlusIcon />
+            </button>
+          </div>
+          <ul>
+            {folders.map((f) => {
+              const open = !!q || !closed.has(f.id)
+              return (
+                <Fragment key={f.id}>
+                  {f.id === LOOSE ? (
+                    <li className="tree-label">Not on a diagram</li>
+                  ) : (
+                    <DiagramRow id={f.id} active={f.id === activeId} open={open} onToggle={() => toggle(f.id)} onOpen={() => onOpenDiagram(f.id)} />
+                  )}
+                  {open && f.shown.map((e) => elementRow(f.id, e))}
+                </Fragment>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+      {addMenu && (
+        <ContextMenu
+          x={addMenu.x}
+          y={addMenu.y}
+          onClose={() => setAddMenu(null)}
+          items={[
+            { label: 'Class diagram', onSelect: () => onOpenDiagram(addDiagram('class')) },
+            { label: 'Architecture diagram', onSelect: () => onOpenDiagram(addDiagram('architecture')) },
+          ]}
+        />
+      )}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[{ label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, menu.id), onSelect: () => deleteElement(menu.id) }]}
+        />
+      )}
+    </aside>
+  )
+}

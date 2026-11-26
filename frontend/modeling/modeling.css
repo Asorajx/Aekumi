@@ -1,0 +1,246 @@
+/* =========================
+   Diagram
+   ========================= */
+
+.diagram {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  animation: page-in 180ms ease-out;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--toolbar-height);
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* The Add button comes first, then Undo and Redo. */
+.button-add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: var(--space-2);
+}
+
+/* React Flow follows the operating system theme unless told otherwise, so it is pinned to light and */
+/* given the app's colours. */
+/* The sheet is the white page under the nodes. The grid lines are drawn inside it. */
+.page {
+  position: absolute;
+  z-index: 0;
+  background: var(--surface);
+  outline: 1px solid var(--border-strong);
+  pointer-events: none;
+}
+
+.page-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+}
+
+.react-flow {
+  flex: 1;
+  color-scheme: light;
+  --xy-background-color: var(--surface-raised);
+  --xy-edge-stroke: var(--text-faint);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-edge-stroke-width: 1;
+  --xy-handle-background-color: var(--surface);
+  --xy-handle-border-color: var(--accent);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--surface-raised);
+  --xy-controls-button-border-color: var(--border);
+  --xy-controls-button-color: var(--text-muted);
+  --xy-controls-button-color-hover: var(--text);
+  --xy-controls-box-shadow: none;
+  --xy-controls-button-size: 26px;
+}
+
+/* The anchor dots show only while a line is being drawn, or when pointed at. */
+.anchor {
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--node-border);
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity var(--transition), background var(--transition), border-color var(--transition);
+}
+
+.connecting .anchor {
+  opacity: 0.7;
+}
+
+.anchor:hover,
+.anchor.connectingto {
+  border-color: var(--accent);
+  background: var(--accent);
+  opacity: 1;
+}
+
+.react-flow__attribution {
+  background: none;
+  color: var(--text-faint);
+}
+
+
+/* =========================
+   Class Node
+   ========================= */
+
+.class-node,
+.arch-node {
+  min-width: 160px;
+  border: 1px solid var(--node-border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.class-node:hover,
+.arch-node:hover {
+  border-color: var(--text-faint);
+}
+
+.class-node.selected,
+.arch-node.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent); /* A ring outside the border, so the node never changes size. */
+}
+
+.class-name {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--node-border);
+  border-radius: 2px 2px 0 0;
+  background: var(--surface-raised);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+}
+
+.class-attributes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 20px;
+}
+
+.class-attributes {
+  min-height: 18px;
+  padding: var(--space-2) var(--space-3);
+  list-style: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+
+/* =========================
+   Architecture Node
+   ========================= */
+
+.arch-node {
+  padding: var(--space-2) var(--space-4);
+  text-align: center;
+}
+
+.arch-type {
+  color: var(--complement);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.arch-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  font-weight: 600;
+}
+
+.arch-technology {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 18px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+
+/* =========================
+   Editing on the Node
+   ========================= */
+
+/* The text is edited in place, with only a caret. */
+.node-input {
+  min-width: 1ch;
+  outline: none;
+  caret-color: var(--accent);
+  white-space: pre;
+  cursor: text;
+}
+
+.node-input::selection {
+  background: var(--accent-soft);
+}
+
+.node-input:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-faint);
+}
+
+/* The small + and × only show when the node is hovered or selected. */
+.node-button {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-node);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.class-node:hover .node-button,
+.class-node.selected .node-button,
+.node-button:focus-visible {
+  opacity: 1;
+}
+
+.node-button:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.node-add {
+  display: grid;
+  margin: 0 auto var(--space-1);
+}
+
+.node-placeholder {
+  color: var(--text-faint);
+  font-style: italic;
+  opacity: 0;
+}
+
+.arch-node:hover .node-placeholder,
+.arch-node.selected .node-placeholder {
+  opacity: 1;
+}

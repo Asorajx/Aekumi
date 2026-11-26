@@ -1,0 +1,55 @@
+import type { ActionId } from '../../shared/actions'
+import { redo, undo, useHistoryState, useModel } from '../core/model'
+import { useGrid, useSnap } from '../core/viewSettings'
+import type { MenuSpec } from './MenuBar'
+
+
+/* =========================
+   Menus
+   ========================= */
+
+const mod = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+
+// Asks the main process to do something, such as open the file dialog.
+const act = (id: ActionId) => () => { window.aekumi.action(id) }
+
+// What File, Edit and View contain, for the project that is open.
+export function useMenus(): MenuSpec[] {
+  const model = useModel()
+  const { canUndo, canRedo } = useHistoryState()
+  const [grid, setGrid] = useGrid()
+  const [snap, setSnap] = useSnap()
+  const open = model.file !== null
+
+  return [
+    {
+      label: 'File',
+      items: [
+        { label: 'New project', shortcut: `${mod}N`, onSelect: act('new') },
+        { label: 'Open project', shortcut: `${mod}O`, onSelect: act('open') },
+        { label: 'Save', shortcut: `${mod}S`, onSelect: act('save'), disabled: !model.untitled },
+        { label: 'Close project', shortcut: `${mod}W`, onSelect: act('close'), disabled: !open },
+        'separator',
+        { label: 'Export model as JSON', onSelect: act('export'), disabled: !open },
+        'separator',
+        { label: 'Exit', onSelect: act('quit') },
+      ],
+    },
+    {
+      label: 'Edit',
+      items: [
+        { label: 'Undo', shortcut: `${mod}Z`, onSelect: undo, disabled: !canUndo },
+        { label: 'Redo', shortcut: `${mod}Y`, onSelect: redo, disabled: !canRedo },
+      ],
+    },
+    {
+      label: 'View',
+      items: [
+        { label: 'Grid', onSelect: () => setGrid(!grid), checked: grid, disabled: !open },
+        { label: 'Snap to grid', onSelect: () => setSnap(!snap), checked: snap, disabled: !open },
+        'separator',
+        { label: 'Full screen', shortcut: 'F11', onSelect: act('fullscreen') },
+      ],
+    },
+  ]
+}

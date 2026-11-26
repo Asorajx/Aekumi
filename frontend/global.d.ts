@@ -1,0 +1,22 @@
+import type { ActionId } from '../shared/actions'
+import type { DialogRequest } from '../shared/dialog'
+import type { Op, Snapshot } from '../shared/schema'
+
+declare global {
+  interface Window {
+    aekumi: {
+      create: () => Promise<void>
+      open: () => Promise<void>
+      save: () => Promise<boolean>
+      action: (id: ActionId) => Promise<void>
+      onDialog: (callback: (request: DialogRequest) => void) => () => void
+      answerDialog: (id: number, index: number) => Promise<void>
+      titlebar: (color: string, symbolColor: string) => Promise<void>
+      onSaved: (callback: (file: string) => void) => () => void
+      initial: () => Promise<Snapshot | null>
+      write: (ops: Op[]) => Promise<void>
+      onEdit: (callback: (action: 'undo' | 'redo') => void) => () => void
+      onLoaded: (callback: (snapshot: Snapshot | null) => void) => () => void
+    }
+  }
+}

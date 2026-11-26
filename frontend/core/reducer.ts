@@ -1,0 +1,82 @@
+import type { Diagram, Element, Op, Relationship, Snapshot, Task } from '../../shared/schema'
+
+
+/* =========================
+   Model
+   ========================= */
+
+export type Model = {
+  file: string | null
+  untitled: boolean
+  session: number // Changes each time a project is opened, so the UI can start fresh.
+  elements: Record<string, Element>
+  relationships: Record<string, Relationship>
+  diagrams: Record<string, Diagram>
+  tasks: Record<string, Task>
+}
+
+export const emptyModel: Model = { file: null, untitled: false, session: 0, elements: {}, relationships: {}, diagrams: {}, tasks: {} }
+
+const byId = <T extends { id: string }>(list: T[]) => Object.fromEntries(list.map((x) => [x.id, x]))
+
+export const fromSnapshot = (s: Snapshot, session = 0): Model => ({
+  file: s.file,
+  untitled: s.untitled,
+  session,
+  elements: byId(s.elements),
+  relationships: byId(s.relationships),
+  diagrams: byId(s.diagrams),
+  tasks: byId(s.tasks),
+})
+
+
+/* =========================
+   Operations
+   ========================= */
+
+// Every change is a list of ops. The same ops update this model and the project file.
+export function reduce(m: Model, op: Op): Model {
+  switch (op.t) {
+    case 'element':
+      return { ...m, elements: { ...m.elements, [op.element.id]: op.element } }
+    case 'elementDelete': {
+      const { [op.id]: _removed, ...elements } = m.elements
+      const relationships = Object.fromEntries(Object.entries(m.relationships).filter(([, r]) => r.from !== op.id && r.to !== op.id))
+      const diagrams = Object.fromEntries(
+        Object.entries(m.diagrams).map(([id, d]) => [id, { ...d, nodes: d.nodes.filter((n) => n.elementId !== op.id) }]),
+      )
+      const tasks = Object.fromEntries(
+        Object.entries(m.tasks).map(([id, t]) => [id, { ...t, elementIds: t.elementIds.filter((e) => e !== op.id) }]),
+      )
+      return { ...m, elements, relationships, diagrams, tasks }
+    }
+    case 'task':
+      return { ...m, tasks: { ...m.tasks, [op.task.id]: op.task } }
+    case 'taskDelete': {
+      const { [op.id]: _removed, ...tasks } = m.tasks
+      return { ...m, tasks }
+    }
+    case 'relationship':
+      return { ...m, relationships: { ...m.relationships, [op.relationship.id]: op.relationship } }
+    case 'relationshipDelete': {
+      const { [op.id]: _removed, ...relationships } = m.relationships
+      return { ...m, relationships }
+    }
+    case 'diagram':
+      return { ...m, diagrams: { ...m.diagrams, [op.diagram.id]: { ...op.diagram, nodes: m.diagrams[op.diagram.id]?.nodes ?? [] } } }
+    case 'diagramDelete': {
+      const { [op.id]: _removed, ...diagrams } = m.diagrams
+      return { ...m, diagrams }
+    }
+    case 'node': {
+      const d = m.diagrams[op.diagramId]
+      const exists = d.nodes.some((n) => n.elementId === op.node.elementId)
+      const nodes = exists ? d.nodes.map((n) => (n.elementId === op.node.elementId ? op.node : n)) : [...d.nodes, op.node]
+      return { ...m, diagrams: { ...m.diagrams, [op.diagramId]: { ...d, nodes } } }
+    }
+    case 'nodeDelete': {
+      const d = m.diagrams[op.diagramId]
+      return { ...m, diagrams: { ...m.diagrams, [op.diagramId]: { ...d, nodes: d.nodes.filter((n) => n.elementId !== op.elementId) } } }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { ActionId } from '../shared/actions'
+import type { DialogRequest } from '../shared/dialog'
+import type { Op, Snapshot } from '../shared/schema'
+
+contextBridge.exposeInMainWorld('aekumi', {
+  create: () => ipcRenderer.invoke('project:create'),
+  open: () => ipcRenderer.invoke('project:open'),
+  save: () => ipcRenderer.invoke('project:save'),
+  action: (id: ActionId) => ipcRenderer.invoke('app:action', id),
+  titlebar: (color: string, symbolColor: string) => ipcRenderer.invoke('app:titlebar', color, symbolColor),
+  initial: () => ipcRenderer.invoke('project:initial'),
+  write: (ops: Op[]) => ipcRenderer.invoke('project:write', ops),
+  onEdit: (callback: (action: 'undo' | 'redo') => void) => {
+    const listener = (_: unknown, action: 'undo' | 'redo') => callback(action)
+    ipcRenderer.on('edit', listener)
+    return () => ipcRenderer.removeListener('edit', listener)
+  },
+  // Questions from the main process, such as "Save changes?". Answer with the position of the button.
+  onDialog: (callback: (request: DialogRequest) => void) => {
+    const listener = (_: unknown, request: DialogRequest) => callback(request)
+    ipcRenderer.on('dialog:ask', listener)
+    return () => ipcRenderer.removeListener('dialog:ask', listener)
+  },
+  answerDialog: (id: number, index: number) => ipcRenderer.invoke('dialog:answer', id, index),
+  // Called when an untitled project has been saved to a file.
+  onSaved: (callback: (file: string) => void) => {
+    const listener = (_: unknown, file: string) => callback(file)
+    ipcRenderer.on('project:saved', listener)
+    return () => ipcRenderer.removeListener('project:saved', listener)
+  },
+  // Returns a function that stops listening.
+  onLoaded: (callback: (snapshot: Snapshot | null) => void) => {
+    const listener = (_: unknown, snapshot: Snapshot | null) => callback(snapshot)
+    ipcRenderer.on('project:loaded', listener)
+    return () => ipcRenderer.removeListener('project:loaded', listener)
+  },
+})
