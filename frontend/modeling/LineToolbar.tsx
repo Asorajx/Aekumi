@@ -81,7 +81,7 @@ export default function LineToolbar({ id, relationship, look, kinds, x, y }: Pro
         <EndPicture shape={look.end} />
       </button>
       {look.elbow ? (
-        <button className="icon-button" aria-label="Straight" onClick={() => updateRelationship(id, { elbow: false, elbowAt: undefined })}>
+        <button className="icon-button" aria-label="Straight" onClick={() => updateRelationship(id, { elbow: false, elbowAt: undefined, elbowOut: undefined })}>
           <StraightLineIcon />
         </button>
       ) : (

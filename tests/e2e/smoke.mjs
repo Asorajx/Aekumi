@@ -221,16 +221,16 @@ await eventually(async () => (await page.locator('.react-flow__edge-path').count
 await menuClick('undo')
 await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 2, 'Undo should bring the line back')
 
-// An elbow line has a handle in its middle that moves where it bends, and Straight takes the handle away.
+// The parts of an elbow line can be dragged to move where it bends, and Straight takes them away.
 const elbowLine = await onLine(0)
 await page.mouse.click(elbowLine.x, elbowLine.y)
-const elbowHandle = page.locator('.elbow-handle')
+const elbowHandle = page.locator('.elbow-segment[data-part="middle"]')
 await elbowHandle.waitFor()
 // The selected line is looked up by its state, because a selected line is drawn last and so is no longer the first one.
 const selectedPath = page.locator('.react-flow__edge.selected .react-flow__edge-path')
 const elbowBefore = await selectedPath.getAttribute('d')
-// Dragging the handle across the line moves the bend, and dragging it along the line slides the ends to other crosses
-// and keeps them there. Which way is which depends on how the line runs, so the handle is dragged both ways.
+// Dragging the middle part across the line moves the bend, and dragging it along the line slides the ends to other
+// crosses and keeps them there. Which way is which depends on how the line runs, so it is dragged both ways.
 const dragHandle = async (dx, dy) => {
   const grip = await elbowHandle.boundingBox()
   const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }
@@ -242,7 +242,7 @@ const dragHandle = async (dx, dy) => {
 }
 await dragHandle(40, 0)
 await dragHandle(0, 60)
-await eventually(async () => (await selectedPath.getAttribute('d')) !== elbowBefore, 'dragging the handle should change the line')
+await eventually(async () => (await selectedPath.getAttribute('d')) !== elbowBefore, 'dragging the line should change it')
 await page.getByRole('button', { name: 'Straight' }).click()
 await elbowHandle.waitFor({ state: 'detached' })
 await app.close()
@@ -250,7 +250,7 @@ await app.close()
 const archDb = new Database(archFile, { readonly: true })
 assert.deepEqual(archDb.prepare('SELECT type FROM relationship').all(), [{ type: 'uses' }, { type: 'uses' }])
 const archKept = archDb.prepare('SELECT properties FROM relationship').all().map((row) => JSON.parse(row.properties))
-assert.ok(archKept.some((l) => l.fromAnchor && l.toAnchor), 'sliding the handle along a line should keep the crosses its ends moved to')
+assert.ok(archKept.some((l) => l.fromAnchor && l.toAnchor), 'sliding a line along should keep the crosses its ends moved to')
 assert.deepEqual(archDb.prepare('SELECT type FROM element ORDER BY type').all().map((r) => r.type), ['container', 'datastore'])
 assert.equal(archDb.prepare("SELECT type FROM diagram WHERE name LIKE 'Architecture%'").get().type, 'architecture')
 archDb.close()

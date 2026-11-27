@@ -229,22 +229,21 @@ export function placeElement(diagramId: string, elementId: string, at?: Point) {
 }
 
 // Layout only: never touches the element. Nodes moved together are one undo step.
-export function moveNodes(diagramId: string, moves: DiagramNode[]) {
+export function moveNodes(diagramId: string, moves: DiagramNode[], ends: Record<string, Pick<Relationship, 'drawnFrom' | 'drawnTo'>> = {}) {
   const nodes = model.diagrams[diagramId].nodes
   // Nodes that are not here or did not actually move are skipped, so a drag reported twice is one step.
   const moved = moves.filter((m) => nodes.some((n) => n.elementId === m.elementId && (n.x !== m.x || n.y !== m.y)))
   if (moved.length === 0) return
   // Only the position changes, so a box keeps the size it was given.
   const before = (m: DiagramNode) => nodes.find((n) => n.elementId === m.elementId)!
-  // The ends of lines on a box that moved let go of the crosses they were drawn to, and choose ones that face the other box.
-  const movedIds = new Set(moved.map((m) => m.elementId))
-  const released = Object.values(model.relationships).filter((r) => (movedIds.has(r.from) || movedIds.has(r.to)) && (r.drawnFrom || r.drawnTo))
+  // The lines on the boxes keep the crosses they were drawn to, unless they were given others to choose from.
+  const changed = Object.keys(ends).map((id) => model.relationships[id]).filter(Boolean)
   run(
     [
       ...moved.map((m) => nodeOp(diagramId, { ...before(m), x: m.x, y: m.y })),
-      ...released.map((r): Op => ({ t: 'relationship', relationship: { ...r, drawnFrom: undefined, drawnTo: undefined } })),
+      ...changed.map((r): Op => ({ t: 'relationship', relationship: { ...r, ...ends[r.id] } })),
     ],
-    [...moved.map((m) => nodeOp(diagramId, before(m))), ...released.map((r): Op => ({ t: 'relationship', relationship: r }))],
+    [...moved.map((m) => nodeOp(diagramId, before(m))), ...changed.map((r): Op => ({ t: 'relationship', relationship: r }))],
   )
 }
 
@@ -306,7 +305,7 @@ export function deleteRelationship(id: string) {
 }
 
 // How a line looks. Typing a width counts as one step.
-export function updateRelationship(id: string, patch: Partial<Pick<Relationship, 'dashed' | 'width' | 'startEnd' | 'endEnd' | 'elbow' | 'elbowAt' | 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'>>) {
+export function updateRelationship(id: string, patch: Partial<Pick<Relationship, 'dashed' | 'width' | 'startEnd' | 'endEnd' | 'elbow' | 'elbowAt' | 'elbowOut' | 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'>>) {
   const before = model.relationships[id]
   if (!before) return
   run([{ t: 'relationship', relationship: { ...before, ...patch } }], [{ t: 'relationship', relationship: before }], `relationship:${id}`)

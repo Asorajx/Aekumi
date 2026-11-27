@@ -16,6 +16,7 @@ import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import { describeUsage } from '../core/usage'
 import { useGrid, useSnap } from '../core/viewSettings'
 import { anchorFromHandle, nearestOnEdge, spreadEnds } from './anchors'
+import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
 import { ArchNode, ClassNode, TYPE_LABELS } from './nodes'
 import { clipboard } from './clipboard'
@@ -269,8 +270,22 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
     onSelect(id)
   }
 
-  // A group that was dragged together is saved as one step.
-  const saveMoves = (dragged: Node[]) => moveNodes(diagramId, dragged.map((n) => ({ elementId: n.id, x: n.position.x, y: n.position.y })))
+  // A group that was dragged together is saved as one step. Lines keep the sides they had, except those that
+  // would now go through another box or lie on top of another line.
+  const saveMoves = (dragged: Node[]) => {
+    const moves = dragged.map((n) => ({ elementId: n.id, x: n.position.x, y: n.position.y }))
+    const before: Record<string, Rect> = {}
+    const after: Record<string, Rect> = {}
+    for (const node of getModel().diagrams[diagramId].nodes) {
+      const size = getInternalNode(node.elementId)?.measured
+      if (!size?.width || !size.height) continue
+      before[node.elementId] = { x: node.x, y: node.y, width: size.width, height: size.height }
+      const move = moves.find((m) => m.elementId === node.elementId)
+      after[node.elementId] = { ...before[node.elementId], ...(move && { x: move.x, y: move.y }) }
+    }
+    const lines = Object.values(getModel().relationships).filter((r) => before[r.from] && before[r.to])
+    moveNodes(diagramId, moves, keepEnds(before, after, new Set(moves.map((m) => m.elementId)), lines))
+  }
 
   // A new line starts out on the arrow or cross it was drawn from and the cross it was dropped on. When a box is moved,
   // its ends let go of them and choose crosses that face the other box.

@@ -2,9 +2,10 @@ import { useReactFlow } from '@xyflow/react'
 import type { Anchor } from '../../shared/schema'
 import { useSnap } from '../core/viewSettings'
 import { updateRelationship } from '../core/model'
-import { slotNear } from './anchors'
+import { slideEnd } from './anchors'
 import type { Point, Rect } from './anchors'
-import { dragMode, elbowFraction } from './elbow'
+import { dragMode, elbowFraction, outerOffset } from './elbow'
+import type { elbowSegments } from './elbow'
 import { GRID } from './page'
 
 
@@ -13,14 +14,15 @@ import { GRID } from './page'
    ========================= */
 
 // What a drag has changed so far: where the bend is, or the crosses the ends have moved to.
-export type Drag = { fraction?: number; fromAnchor?: Anchor; toAnchor?: Anchor }
+export type Drag = { fraction?: number; out?: number; fromAnchor?: Anchor; toAnchor?: Anchor }
 
 type Props = {
   id: string
-  axis: 'x' | 'y'
+  axis?: 'x' | 'y'
+  segments: ReturnType<typeof elbowSegments>
   start: Point
   end: Point
-  at: Point
+  outer?: 1 | -1
   fromBox: Rect
   toBox: Rect
   fromSide: Anchor['side']
@@ -31,47 +33,73 @@ type Props = {
 // How far the pointer moves before it is clear which way the drag goes.
 const START = 6
 
-// The handle in the middle of the moving part of a selected elbow line. Drag it across the line to move the
-// bend, which snaps to the grid when snapping is on. Drag it along the line to slide both ends to the crosses
-// under it, which keeps them there. A drag does one of these, not both. Double-click it to put the bend back in
-// the middle and let the ends choose their crosses again. The line follows the pointer while the handle is
-// dragged, and the change is saved when it is let go, as one step.
-export default function ElbowHandle({ id, axis, start, end, at, fromBox, toBox, fromSide, toSide, onDrag }: Props) {
+// How thick the area to grab around a part of the line is.
+const SEGMENT = 12
+
+// Any straight part of a selected elbow line can be dragged, and the one under the pointer is highlighted. Dragging
+// the moving part across the line, or either end part along it, moves the bend, which snaps to the grid when
+// snapping is on. Dragging the moving part along the line shifts the whole line sideways, and dragging an end part
+// along its box moves only that end. The ends hop to the crosses they reach and keep them. A drag does one of
+// these, not both. Double-click to put the bend back in the middle and let the ends choose their crosses again.
+// The line follows the pointer while it is dragged, and the change is saved when it is let go, as one step.
+export default function ElbowHandle({ id, axis, segments, start, end, outer, fromBox, toBox, fromSide, toSide, onDrag }: Props) {
   const { screenToFlowPosition } = useReactFlow()
   const [snap] = useSnap()
 
-  const grab = (e: React.PointerEvent) => {
+  const grab = (part: 'from' | 'middle' | 'to') => (e: React.PointerEvent) => {
     e.stopPropagation()
     const origin = screenToFlowPosition({ x: e.clientX, y: e.clientY })
     let mode: 'across' | 'along' | null = null
     let latest: Drag | null = null
     const move = (event: PointerEvent) => {
       const pointer = screenToFlowPosition({ x: event.clientX, y: event.clientY })
-      mode = mode ?? dragMode(axis, { x: pointer.x - origin.x, y: pointer.y - origin.y }, START)
-      if (mode === 'across') {
-        const fraction = elbowFraction(axis, start, end, pointer, snap ? GRID / 2 : 0)
-        if (fraction !== null) latest = { fraction }
+      const moved = { x: pointer.x - origin.x, y: pointer.y - origin.y }
+      // A line with one corner has no moving part, so a drag can only slide an end.
+      mode = mode ?? (axis ? dragMode(axis, moved, START) : Math.hypot(moved.x, moved.y) < START ? null : 'along')
+      if (mode === 'across' && axis) {
+        if (outer) {
+          const place = snap ? Math.round(pointer[axis] / (GRID / 2)) * (GRID / 2) : pointer[axis]
+          latest = { out: outerOffset(axis, outer, start, end, place) }
+        } else {
+          const fraction = elbowFraction(axis, start, end, pointer, snap ? GRID / 2 : 0)
+          if (fraction !== null) latest = { fraction }
+        }
       } else if (mode === 'along') {
-        latest = { fromAnchor: slotNear(fromBox, fromSide, pointer), toAnchor: slotNear(toBox, toSide, pointer) }
+        latest = {
+          ...(part !== 'to' && { fromAnchor: slideEnd(fromBox, fromSide, start, moved) }),
+          ...(part !== 'from' && { toAnchor: slideEnd(toBox, toSide, end, moved) }),
+        }
       }
       if (latest) onDrag(latest)
     }
     const release = () => {
       window.removeEventListener('pointermove', move)
       // Only what the drag changed is saved, so moving the bend does not undo crosses that were set, and the other way round.
-      if (latest) updateRelationship(id, latest.fraction === undefined ? { fromAnchor: latest.fromAnchor, toAnchor: latest.toAnchor } : { elbowAt: latest.fraction })
+      if (latest) updateRelationship(id, latest.fraction === undefined && latest.out === undefined ? { fromAnchor: latest.fromAnchor, toAnchor: latest.toAnchor } : { elbowAt: latest.fraction, elbowOut: latest.out })
       onDrag(null)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', release, { once: true })
   }
 
+  const reset = () => updateRelationship(id, { elbowAt: undefined, elbowOut: undefined, fromAnchor: undefined, toAnchor: undefined, drawnFrom: undefined, drawnTo: undefined })
+
   return (
-    <div
-      className="elbow-handle nodrag nopan"
-      style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}
-      onPointerDown={grab}
-      onDoubleClick={() => updateRelationship(id, { elbowAt: undefined, fromAnchor: undefined, toAnchor: undefined, drawnFrom: undefined, drawnTo: undefined })}
-    />
+    <>
+      {segments.map(({ part, a, b }) => {
+        const sideways = a.y === b.y
+        const size = { width: Math.abs(b.x - a.x) || SEGMENT, height: Math.abs(b.y - a.y) || SEGMENT }
+        return (
+          <div
+            key={part}
+            data-part={part}
+            className={`elbow-segment nodrag nopan ${sideways ? 'sideways' : 'upright'}`}
+            style={{ ...size, transform: `translate(${Math.min(a.x, b.x) - (sideways ? 0 : SEGMENT / 2)}px, ${Math.min(a.y, b.y) - (sideways ? SEGMENT / 2 : 0)}px)` }}
+            onPointerDown={grab(part)}
+            onDoubleClick={reset}
+          />
+        )
+      })}
+    </>
   )
 }

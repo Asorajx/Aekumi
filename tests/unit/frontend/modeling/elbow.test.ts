@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dragMode, elbowAxis, elbowFraction } from '../../../../frontend/modeling/elbow'
+import { dragMode, elbowAxis, elbowFraction, elbowSegments, outerBend, outerOffset, outerSide, pathCorners } from '../../../../frontend/modeling/elbow'
 
 
 /* =========================
@@ -52,6 +52,72 @@ describe('elbowFraction with a grid', () => {
 
   it('does not snap when there is no grid', () => {
     expect(elbowFraction('x', { x: 0, y: 0 }, { x: 200, y: 100 }, { x: 50, y: 0 })).toBe(0.25)
+  })
+})
+
+describe('elbowSegments', () => {
+  const start = { x: 0, y: 0 }
+  const end = { x: 100, y: 50 }
+
+  it('has a part leaving each box and a moving part between, for a sideways bend', () => {
+    expect(elbowSegments('x', start, end, 40)).toEqual([
+      { part: 'from', a: { x: 0, y: 0 }, b: { x: 40, y: 0 } },
+      { part: 'middle', a: { x: 40, y: 0 }, b: { x: 40, y: 50 } },
+      { part: 'to', a: { x: 40, y: 50 }, b: { x: 100, y: 50 } },
+    ])
+  })
+
+  it('has the same parts for an up and down bend', () => {
+    expect(elbowSegments('y', start, end, 20)).toEqual([
+      { part: 'from', a: { x: 0, y: 0 }, b: { x: 0, y: 20 } },
+      { part: 'middle', a: { x: 0, y: 20 }, b: { x: 100, y: 20 } },
+      { part: 'to', a: { x: 100, y: 20 }, b: { x: 100, y: 50 } },
+    ])
+  })
+
+  it('leaves out a part with no length', () => {
+    expect(elbowSegments('x', start, { x: 100, y: 0 }, 0).map((s) => s.part)).toEqual(['to'])
+  })
+})
+
+describe('outerSide', () => {
+  it('is the direction the line goes out when both ends are on the same side', () => {
+    expect(outerSide('bottom', 'bottom')).toEqual({ axis: 'y', sign: 1 })
+    expect(outerSide('top', 'top')).toEqual({ axis: 'y', sign: -1 })
+    expect(outerSide('right', 'right')).toEqual({ axis: 'x', sign: 1 })
+    expect(outerSide('left', 'left')).toEqual({ axis: 'x', sign: -1 })
+  })
+
+  it('has no outer part when the sides differ', () => {
+    expect(outerSide('bottom', 'top')).toBeNull()
+    expect(outerSide('right', 'bottom')).toBeNull()
+  })
+})
+
+describe('outerBend and outerOffset', () => {
+  const start = { x: 0, y: 100 }
+  const end = { x: 80, y: 160 }
+
+  it('puts the outer part beyond the end that is further out', () => {
+    expect(outerBend('y', 1, start, end, 20)).toBe(180)
+    expect(outerBend('y', -1, start, end, 20)).toBe(80)
+  })
+
+  it('is the distance from the further end to the place, never less than the least', () => {
+    expect(outerOffset('y', 1, start, end, 200)).toBe(40)
+    expect(outerOffset('y', -1, start, end, 60)).toBe(40)
+    expect(outerOffset('y', 1, start, end, 100)).toBe(10)
+  })
+})
+
+describe('pathCorners', () => {
+  it('finds the corners of a line with rounded corners', () => {
+    expect(pathCorners('M100 100L 100,197Q 100,200 103,200L200 200')).toEqual([{ x: 100, y: 200 }])
+    expect(pathCorners('M0 0L 17,0Q 20,0 20,3L 20,77Q 20,80 17,80L 53,80Q 50,80 50,83L50 100')).toHaveLength(3)
+  })
+
+  it('finds none in a straight line', () => {
+    expect(pathCorners('M1,2L3,4')).toEqual([])
   })
 })
 

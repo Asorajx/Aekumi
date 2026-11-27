@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anchorFromHandle, centreOf, endpoints, facing, nearestOnEdge, pointOn, slotNear, spreadEnds } from '../../../../frontend/modeling/anchors'
+import { anchorFromHandle, centreOf, endpoints, facing, nearestOnEdge, pointOn, slideEnd, slotNear, spreadEnds } from '../../../../frontend/modeling/anchors'
 
 
 /* =========================
@@ -155,5 +155,24 @@ describe('anchorFromHandle', () => {
     expect(anchorFromHandle(null)).toBeNull()
     expect(anchorFromHandle(undefined)).toBeNull()
     expect(anchorFromHandle('something-else')).toBeNull()
+  })
+})
+
+
+describe('slideEnd', () => {
+  // An end that is on the top of a 100 wide box, a quarter of the way along.
+  const placed = at(25, 0)
+
+  it('moves to the cross that is as far along as the end was moved', () => {
+    expect(slideEnd(node, 'top', placed, at(50, 80))).toEqual({ side: 'top', offset: 0.75 })
+    expect(slideEnd(node, 'top', placed, at(20, -30))).toEqual({ side: 'top', offset: 0.5 })
+  })
+
+  it('stays on the first cross when it is moved back past the edge of the side', () => {
+    expect(slideEnd(node, 'top', placed, at(-60, 0))).toEqual({ side: 'top', offset: 0.25 })
+  })
+
+  it('uses the height for a side on the left or right', () => {
+    expect(slideEnd(node, 'right', at(100, 15), at(0, 30))).toEqual({ side: 'right', offset: 0.75 })
   })
 })

@@ -108,6 +108,11 @@ export function slotNear(r: Rect, side: Side, p: Point): Anchor {
   return { side, offset: nearestSlot(clamp(along, 0, 1)) }
 }
 
+// The cross an end moves to when it is slid along its side by as much as the pointer moved. Both ends of a line
+// are moved by the same amount, so the line is shifted sideways and each end hops to the cross it reaches.
+export const slideEnd = (r: Rect, side: Side, current: Point, moved: Point): Anchor =>
+  slotNear(r, side, { x: current.x + moved.x, y: current.y + moved.y })
+
 // The anchor a handle stands for. A cross is named after its side and place, such as "top-0.25", and an arrow
 // is named after its side, such as "arrow-right", and stands for the middle of that side.
 export function anchorFromHandle(id?: string | null): Anchor | null {

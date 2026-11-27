@@ -130,7 +130,7 @@
   border: 0;
   border-radius: 0;
   background: none;
-  color: color-mix(in srgb, var(--accent) 45%, white);
+  color: color-mix(in srgb, var(--accent) 25%, white);
   opacity: 0;
   transition: opacity var(--transition), color var(--transition);
 }
@@ -174,16 +174,34 @@
 }
 
 /* The handle in the middle of the moving part of a selected elbow line. Dragging it moves the bend. */
-.elbow-handle {
+/* The area to grab on each straight part of a selected line. */
+.elbow-segment {
   position: absolute;
-  z-index: 9;
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid var(--accent);
-  border-radius: 50%;
-  background: var(--surface);
+  z-index: 8;
   pointer-events: all;
-  cursor: move;
+}
+
+.elbow-segment.sideways {
+  cursor: row-resize;
+}
+
+.elbow-segment.upright {
+  cursor: col-resize;
+}
+
+/* The part under the pointer is highlighted by a thin line along its middle. */
+.elbow-segment:hover::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+}
+
+.elbow-segment.sideways:hover::after {
+  inset: calc(50% - 1px) 0;
+}
+
+.elbow-segment.upright:hover::after {
+  inset: 0 calc(50% - 1px);
 }
 
 /* The toolbar beside a selected line. */

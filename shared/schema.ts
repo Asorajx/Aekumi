@@ -66,6 +66,8 @@ export const Relationship = z.object({
   elbow: z.boolean().optional(),
   // Where an elbow line bends, as how far along it is from the first box (0) to the second (1). It starts in the middle.
   elbowAt: z.number().min(0).max(1).optional(),
+  // How far out the outer part of a line is when both its ends are on the same side, beyond the end that is further out.
+  elbowOut: z.number().min(0).optional(),
 })
 
 // A box with no size fits its content. Once it is resized by hand it keeps the size it was given.

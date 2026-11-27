@@ -92,13 +92,16 @@ describe('store actions', () => {
     expect(line?.drawnTo).toEqual({ side: 'left', offset: 0.75 })
   })
 
-  it('moving a box lets the ends of its lines choose their crosses again, and undo puts them back', () => {
-    updateRelationship('r1', { fromAnchor: { side: 'top', offset: 0.5 }, drawnTo: { side: 'left', offset: 0.25 } })
+  it('moving a box keeps the crosses its lines were drawn to, and saves the ends it is given as one step', () => {
+    updateRelationship('r1', { drawnTo: { side: 'left', offset: 0.25 } })
     moveNodes('d1', [{ elementId: 'a', x: 500, y: 500 }])
+    expect(getModel().relationships.r1.drawnTo).toEqual({ side: 'left', offset: 0.25 })
+    moveNodes('d1', [{ elementId: 'a', x: 600, y: 600 }], { r1: { drawnFrom: { side: 'top', offset: 0.5 }, drawnTo: undefined } })
     expect(getModel().relationships.r1.drawnTo).toBeUndefined()
-    expect(getModel().relationships.r1.fromAnchor).toEqual({ side: 'top', offset: 0.5 }) // Set by hand, so it stays.
+    expect(getModel().relationships.r1.drawnFrom).toEqual({ side: 'top', offset: 0.5 })
     undo()
     expect(getModel().relationships.r1.drawnTo).toEqual({ side: 'left', offset: 0.25 })
+    expect(getModel().relationships.r1.drawnFrom).toBeUndefined()
   })
 
   it('updateRelationship saves where an elbow line bends, and undo puts it back', () => {

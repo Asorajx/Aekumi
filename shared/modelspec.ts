@@ -12,7 +12,7 @@ export const ModelSpec = z.object({
   format: z.literal('aekumi-modelspec'),
   version: z.literal(1),
   elements: z.array(Element),
-  relationships: z.array(Relationship.omit({ fromAnchor: true, toAnchor: true, drawnFrom: true, drawnTo: true, dashed: true, width: true, startEnd: true, endEnd: true, elbow: true, elbowAt: true })),
+  relationships: z.array(Relationship.omit({ fromAnchor: true, toAnchor: true, drawnFrom: true, drawnTo: true, dashed: true, width: true, startEnd: true, endEnd: true, elbow: true, elbowAt: true, elbowOut: true })),
   diagrams: z.array(z.object({ id: z.string(), type: z.enum(DIAGRAM_TYPES), name: z.string(), elementIds: z.array(z.string()) })),
 })
 

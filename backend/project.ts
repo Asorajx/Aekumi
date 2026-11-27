@@ -149,6 +149,7 @@ export function apply(db: Database.Database, op: Op) {
           endEnd: op.relationship.endEnd,
           elbow: op.relationship.elbow,
           elbowAt: op.relationship.elbowAt,
+          elbowOut: op.relationship.elbowOut,
         }),
       )
       break

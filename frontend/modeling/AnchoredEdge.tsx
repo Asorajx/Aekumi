@@ -6,7 +6,7 @@ import type { Anchor, LineEnd } from '../../shared/schema'
 import { useModel } from '../core/model'
 import { endpoints, pointOn } from './anchors'
 import type { Rect } from './anchors'
-import { elbowAxis } from './elbow'
+import { elbowAxis, elbowSegments, OUTER, outerBend, outerSide, pathCorners } from './elbow'
 import ElbowHandle from './ElbowHandle'
 import type { Drag } from './ElbowHandle'
 import { END_SHAPES } from './lineEnds'
@@ -67,7 +67,9 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
   const end = pointOn(to, ends.to)
 
   const look = lineOf(relationship)
-  const axis = look.elbow ? elbowAxis(ends.from.side, ends.to.side) : null
+  const outer = look.elbow ? outerSide(ends.from.side, ends.to.side) : null
+  const offset = dragged?.out ?? relationship.elbowOut ?? OUTER
+  const axis = look.elbow ? (elbowAxis(ends.from.side, ends.to.side) ?? outer?.axis ?? null) : null
   const [path, middleX, middleY] = look.elbow
     ? getSmoothStepPath({
         sourceX: start.x,
@@ -77,9 +79,22 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
         targetY: end.y,
         targetPosition: POSITION[ends.to.side],
         borderRadius: 3,
+        offset,
         stepPosition: dragged?.fraction ?? relationship.elbowAt ?? 0.5,
       })
     : [`M${start.x},${start.y}L${end.x},${end.y}`, (start.x + end.x) / 2, (start.y + end.y) / 2]
+
+  // The parts of the line that can be grabbed. A line with one corner has a part at each box, and no moving part.
+  const bend = outer ? outerBend(outer.axis, outer.sign, start, end, offset) : axis === 'x' ? middleX : middleY
+  const corners = look.elbow && !axis ? pathCorners(path) : []
+  const segments = axis
+    ? elbowSegments(axis, start, end, bend)
+    : corners.length === 1
+      ? [
+          { part: 'from' as const, a: start, b: corners[0] },
+          { part: 'to' as const, a: corners[0], b: end },
+        ]
+      : []
 
   // The ends are bigger than they were, and bigger again for a thicker line.
   const size = 14 + look.width * 2
@@ -102,13 +117,14 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
       />
       {selected && (
         <EdgeLabelRenderer>
-          {axis && (
+          {segments.length > 0 && (
             <ElbowHandle
               id={id}
-              axis={axis}
+              axis={axis ?? undefined}
+              segments={segments}
               start={start}
               end={end}
-              at={{ x: middleX, y: middleY }}
+              outer={outer?.sign}
               fromBox={from}
               toBox={to}
               fromSide={ends.from.side}
