@@ -7,8 +7,8 @@ import { allowedRelationshipTypes, canPlaceInDiagram } from '../../../shared/rel
    ========================= */
 
 describe('allowedRelationshipTypes', () => {
-  it('lets one class associate with another', () => {
-    expect(allowedRelationshipTypes('class', 'class')).toEqual(['association'])
+  it('lets one class be linked to another in the usual UML ways, starting with a plain association', () => {
+    expect(allowedRelationshipTypes('class', 'class')).toEqual(['association', 'aggregation', 'composition', 'generalisation', 'realisation', 'dependency'])
   })
 
   it('lets building blocks use each other', () => {

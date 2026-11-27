@@ -155,9 +155,84 @@
   pointer-events: none;
 }
 
-/* A selected line is drawn thicker, so it is easy to see which one will be deleted. */
-.react-flow__edge.selected .react-flow__edge-path {
-  stroke-width: 2;
+/* Lines are drawn in the colour of the text, and a selected one in the accent colour. Its ends take the same colour. */
+.react-flow__edge {
+  color: var(--text-faint);
+}
+
+.react-flow__edge.selected {
+  color: var(--accent);
+}
+
+.react-flow__edge-path {
+  stroke: currentColor;
+}
+
+/* The toolbar and the handles of a selected line sit above the line itself, so they can be reached. */
+.react-flow__edgelabel-renderer {
+  z-index: 2000;
+}
+
+/* The handle in the middle of the moving part of a selected elbow line. Dragging it moves the bend. */
+.elbow-handle {
+  position: absolute;
+  z-index: 9;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+  pointer-events: all;
+  cursor: move;
+}
+
+/* The toolbar beside a selected line. */
+.line-toolbar {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+  pointer-events: all;
+  cursor: default;
+}
+
+.line-toolbar .icon-button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.line-toolbar .icon-button.wide {
+  width: 40px;
+}
+
+.line-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  cursor: pointer;
+}
+
+.line-kind:hover {
+  background: var(--surface-raised);
+}
+
+.line-width {
+  width: 44px;
+  height: 24px;
+  padding: 0 var(--space-1);
+  text-align: center;
 }
 
 .react-flow__attribution {

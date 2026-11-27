@@ -1,8 +1,17 @@
-import { BaseEdge, getSmoothStepPath, Position, useInternalNode } from '@xyflow/react'
+import { useState } from 'react'
+import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, Position, useInternalNode } from '@xyflow/react'
 import type { EdgeProps, InternalNode } from '@xyflow/react'
-import type { Anchor } from '../../shared/schema'
+import { allowedRelationshipTypes } from '../../shared/relationshipRules'
+import type { Anchor, LineEnd } from '../../shared/schema'
+import { useModel } from '../core/model'
 import { endpoints, pointOn } from './anchors'
 import type { Rect } from './anchors'
+import { elbowAxis } from './elbow'
+import ElbowHandle from './ElbowHandle'
+import type { Drag } from './ElbowHandle'
+import { END_SHAPES } from './lineEnds'
+import LineToolbar from './LineToolbar'
+import { lineOf } from './lineStyle'
 
 
 /* =========================
@@ -21,34 +30,102 @@ export function rectOf(node: InternalNode): Rect | null {
 // The spread holds a new place along the side for an end that shares it with other lines.
 type EdgeData = { fromAnchor: Anchor | null; toAnchor: Anchor | null; spread?: { from?: number; to?: number } }
 
+// The shape at one end of a line. It is drawn in the colour of the line, and it grows with the line's width.
+function EndMarker({ id, shape, size }: { id: string; shape: Exclude<LineEnd, 'none'>; size: number }) {
+  const { path, fill } = END_SHAPES[shape]
+  return (
+    <marker id={id} viewBox="0 0 12 12" refX={12} refY={6} markerUnits="userSpaceOnUse" markerWidth={size} markerHeight={size} orient="auto-start-reverse">
+      <path d={path} fill={fill === 'line' ? 'currentColor' : fill === 'page' ? 'var(--surface)' : 'none'} stroke="currentColor" strokeWidth={1.4} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </marker>
+  )
+}
+
 // Draws a line between two nodes. An end with no anchor of its own meets the side that faces the other
-// node, so the line follows along the edges as the nodes are moved around.
-export default function AnchoredEdge({ id, source, target, data, markerEnd }: EdgeProps) {
+// node, so the line follows along the edges as the nodes are moved around. A selected line has a toolbar.
+export default function AnchoredEdge({ id, source, target, data, selected }: EdgeProps) {
+  const { relationships, elements } = useModel()
+  const [dragged, setDragged] = useState<Drag | null>(null) // What the handle has changed while it is dragged.
   const fromNode = useInternalNode(source)
   const toNode = useInternalNode(target)
-  if (!fromNode || !toNode) return null
+  const relationship = relationships[id]
+  if (!relationship || !fromNode || !toNode) return null
 
   const from = rectOf(fromNode)
   const to = rectOf(toNode)
   if (!from || !to) return null
 
-  const { fromAnchor, toAnchor, spread } = data as EdgeData
+  const { spread, ...kept } = data as EdgeData
+  const fromAnchor = dragged?.fromAnchor ?? kept.fromAnchor
+  const toAnchor = dragged?.toAnchor ?? kept.toAnchor
   const found = endpoints(from, to, fromAnchor, toAnchor)
+  // An end that has a cross of its own keeps it. The others share the crosses on their side with other lines.
   const ends = {
-    from: spread?.from === undefined ? found.from : { ...found.from, offset: spread.from },
-    to: spread?.to === undefined ? found.to : { ...found.to, offset: spread.to },
+    from: fromAnchor || spread?.from === undefined ? found.from : { ...found.from, offset: spread.from },
+    to: toAnchor || spread?.to === undefined ? found.to : { ...found.to, offset: spread.to },
   }
   const start = pointOn(from, ends.from)
   const end = pointOn(to, ends.to)
-  const [path] = getSmoothStepPath({
-    sourceX: start.x,
-    sourceY: start.y,
-    sourcePosition: POSITION[ends.from.side],
-    targetX: end.x,
-    targetY: end.y,
-    targetPosition: POSITION[ends.to.side],
-    borderRadius: 3,
-  })
 
-  return <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={14} />
+  const look = lineOf(relationship)
+  const axis = look.elbow ? elbowAxis(ends.from.side, ends.to.side) : null
+  const [path, middleX, middleY] = look.elbow
+    ? getSmoothStepPath({
+        sourceX: start.x,
+        sourceY: start.y,
+        sourcePosition: POSITION[ends.from.side],
+        targetX: end.x,
+        targetY: end.y,
+        targetPosition: POSITION[ends.to.side],
+        borderRadius: 3,
+        stepPosition: dragged?.fraction ?? relationship.elbowAt ?? 0.5,
+      })
+    : [`M${start.x},${start.y}L${end.x},${end.y}`, (start.x + end.x) / 2, (start.y + end.y) / 2]
+
+  // The ends are bigger than they were, and bigger again for a thicker line.
+  const size = 14 + look.width * 2
+  const startId = `${id}-start`
+  const endId = `${id}-end`
+
+  return (
+    <>
+      <defs>
+        {look.start !== 'none' && <EndMarker id={startId} shape={look.start} size={size} />}
+        {look.end !== 'none' && <EndMarker id={endId} shape={look.end} size={size} />}
+      </defs>
+      <BaseEdge
+        id={id}
+        path={path}
+        markerStart={look.start === 'none' ? undefined : `url(#${startId})`}
+        markerEnd={look.end === 'none' ? undefined : `url(#${endId})`}
+        style={{ strokeWidth: look.width, strokeDasharray: look.dashed ? '8 5' : undefined }}
+        interactionWidth={14}
+      />
+      {selected && (
+        <EdgeLabelRenderer>
+          {axis && (
+            <ElbowHandle
+              id={id}
+              axis={axis}
+              start={start}
+              end={end}
+              at={{ x: middleX, y: middleY }}
+              fromBox={from}
+              toBox={to}
+              fromSide={ends.from.side}
+              toSide={ends.to.side}
+              onDrag={setDragged}
+            />
+          )}
+          <LineToolbar
+            id={id}
+            relationship={relationship}
+            look={look}
+            kinds={allowedRelationshipTypes(elements[relationship.from].type, elements[relationship.to].type)}
+            x={middleX}
+            y={middleY}
+          />
+        </EdgeLabelRenderer>
+      )}
+    </>
+  )
 }

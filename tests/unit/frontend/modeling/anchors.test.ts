@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anchorFromHandle, centreOf, endpoints, facing, nearestOnEdge, pointOn, spreadEnds } from '../../../../frontend/modeling/anchors'
+import { anchorFromHandle, centreOf, endpoints, facing, nearestOnEdge, pointOn, slotNear, spreadEnds } from '../../../../frontend/modeling/anchors'
 
 
 /* =========================
@@ -84,10 +84,25 @@ describe('spreadEnds', () => {
     expect(spreadEnds([line('1', 'a', box(0, 0), 'b', box(400, 0))])).toEqual({})
   })
 
-  it('spreads lines that end on the same side of a box, so they do not lie on top of each other', () => {
+  it('puts lines that end on the same side of a box on different crosses, so they do not lie on top of each other', () => {
     const result = spreadEnds([line('1', 'a', box(0, 0), 'b', box(400, 0)), line('2', 'c', box(0, 200), 'b', box(400, 0))])
-    expect(result['1'].to).toBeCloseTo(1 / 3)
-    expect(result['2'].to).toBeCloseTo(2 / 3)
+    expect(result['1'].to).toBe(0.25)
+    expect(result['2'].to).toBe(0.75)
+  })
+
+  it('uses all three crosses for three lines', () => {
+    const result = spreadEnds([
+      line('1', 'a', box(0, 0), 'b', box(400, 0)),
+      line('2', 'c', box(0, 100), 'b', box(400, 0)),
+      line('3', 'd', box(0, 200), 'b', box(400, 0)),
+    ])
+    expect([result['1'].to, result['2'].to, result['3'].to]).toEqual([0.25, 0.5, 0.75])
+  })
+
+  it('spaces more than three lines evenly along the side', () => {
+    const lines = [0, 1, 2, 3].map((i) => line(String(i), `f${i}`, box(0, i * 40), 'b', box(400, 0)))
+    const result = spreadEnds(lines)
+    expect([0, 1, 2, 3].map((i) => result[String(i)].to)).toEqual([0.2, 0.4, 0.6, 0.8])
   })
 
   it('puts the line from the box that is higher up above the other, so the lines do not cross', () => {
@@ -97,8 +112,8 @@ describe('spreadEnds', () => {
 
   it('spreads both ends of lines between the same two boxes', () => {
     const result = spreadEnds([line('1', 'a', box(0, 0), 'b', box(400, 0)), line('2', 'a', box(0, 0), 'b', box(400, 0))])
-    expect(result['1']).toEqual({ from: 1 / 3, to: 1 / 3 })
-    expect(result['2']).toEqual({ from: 2 / 3, to: 2 / 3 })
+    expect(result['1']).toEqual({ from: 0.25, to: 0.25 })
+    expect(result['2']).toEqual({ from: 0.75, to: 0.75 })
   })
 
   it('leaves out an end that was placed by hand', () => {
@@ -108,6 +123,20 @@ describe('spreadEnds', () => {
 
   it('does not spread lines that end on different sides', () => {
     expect(spreadEnds([line('1', 'a', box(0, 0), 'b', box(400, 0)), line('2', 'c', box(400, -300), 'b', box(400, 0))])).toEqual({})
+  })
+})
+
+
+describe('slotNear', () => {
+  it('is the cross on the side that is nearest to a point, using the width for a top or bottom side', () => {
+    expect(slotNear(node, 'top', at(10, -50))).toEqual({ side: 'top', offset: 0.25 })
+    expect(slotNear(node, 'bottom', at(90, 200))).toEqual({ side: 'bottom', offset: 0.75 })
+    expect(slotNear(node, 'bottom', at(50, 200))).toEqual({ side: 'bottom', offset: 0.5 })
+  })
+
+  it('uses the height for a left or right side', () => {
+    expect(slotNear(node, 'left', at(-20, 5))).toEqual({ side: 'left', offset: 0.25 })
+    expect(slotNear(node, 'right', at(200, 55))).toEqual({ side: 'right', offset: 0.75 })
   })
 })
 

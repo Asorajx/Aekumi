@@ -65,8 +65,13 @@ export function endpoints(from: Rect, to: Rect, fromAnchor: Anchor | null, toAnc
 // A line between two boxes. An end with an anchor of its own is left out of the spreading.
 export type Line = { id: string; fromId: string; toId: string; from: Rect; to: Rect; fromAnchor?: Anchor | null; toAnchor?: Anchor | null }
 
+// The places for lines that share a side: two lines use the outer crosses, three use all of them, and more than
+// that are spaced evenly along the side.
+const sharedPlaces = (count: number) =>
+  count === 2 ? [0.25, 0.75] : count === 3 ? SLOTS : Array.from({ length: count }, (_, i) => (i + 1) / (count + 1))
+
 // Lines that end on the same side of the same box would lie on top of each other. This gives each of them its
-// own place along that side, evenly spaced, with the line from the box that is further up or left coming first so the
+// own place along that side, with the line from the box that is further up or left coming first so the
 // lines do not cross. It returns the new place for each end that was moved, and leaves a lone line where it is.
 export function spreadEnds(lines: Line[]): Record<string, { from?: number; to?: number }> {
   const groups = new Map<string, { id: string; end: 'from' | 'to'; along: number }[]>()
@@ -89,11 +94,18 @@ export function spreadEnds(lines: Line[]): Record<string, { from?: number; to?: 
   for (const group of groups.values()) {
     if (group.length < 2) continue
     group.sort((a, b) => a.along - b.along || a.id.localeCompare(b.id))
+    const places = sharedPlaces(group.length)
     group.forEach((e, i) => {
-      result[e.id] = { ...result[e.id], [e.end]: (i + 1) / (group.length + 1) }
+      result[e.id] = { ...result[e.id], [e.end]: places[i] }
     })
   }
   return result
+}
+
+// The cross on one side of a box that is nearest to a point.
+export function slotNear(r: Rect, side: Side, p: Point): Anchor {
+  const along = side === 'left' || side === 'right' ? (p.y - r.y) / r.height : (p.x - r.x) / r.width
+  return { side, offset: nearestSlot(clamp(along, 0, 1)) }
 }
 
 // The anchor a handle stands for. A cross is named after its side and place, such as "top-0.25", and an arrow

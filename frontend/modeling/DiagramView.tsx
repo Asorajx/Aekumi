@@ -164,7 +164,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
     const spread = spreadEnds(
       shown
         .filter((r) => boxes.get(r.from)!.width > 0 && boxes.get(r.to)!.width > 0)
-        .map((r) => ({ id: r.id, fromId: r.from, toId: r.to, from: boxes.get(r.from)!, to: boxes.get(r.to)!, fromAnchor: r.fromAnchor, toAnchor: r.toAnchor })),
+        .map((r) => ({ id: r.id, fromId: r.from, toId: r.to, from: boxes.get(r.from)!, to: boxes.get(r.to)!, fromAnchor: r.fromAnchor ?? r.drawnFrom, toAnchor: r.toAnchor ?? r.drawnTo })),
     )
     setEdges((previous) =>
       shown.map((r) => ({
@@ -173,8 +173,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
         target: r.to,
         type: 'anchored',
         selected: previous.find((e) => e.id === r.id)?.selected,
-        data: { fromAnchor: r.fromAnchor ?? null, toAnchor: r.toAnchor ?? null, spread: spread[r.id] },
-        markerEnd: { type: 'arrowclosed' as const, color: 'var(--text-faint)' },
+        data: { fromAnchor: r.fromAnchor ?? r.drawnFrom ?? null, toAnchor: r.toAnchor ?? r.drawnTo ?? null, spread: spread[r.id] },
       })),
     )
   }, [nodes, relationships, setEdges])
@@ -273,10 +272,10 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   // A group that was dragged together is saved as one step.
   const saveMoves = (dragged: Node[]) => moveNodes(diagramId, dragged.map((n) => ({ elementId: n.id, x: n.position.x, y: n.position.y })))
 
-  // A line keeps the arrow or cross it was drawn from, and the cross it was dropped on, so it does not move
-  // when other lines are added. An end that was dropped on the box itself meets the side that faces the other box.
+  // A new line starts out on the arrow or cross it was drawn from and the cross it was dropped on. When a box is moved,
+  // its ends let go of them and choose crosses that face the other box.
   const onConnect = (c: Connection) =>
-    addRelationship(c.source, c.target, { fromAnchor: anchorFromHandle(c.sourceHandle) ?? undefined, toAnchor: anchorFromHandle(c.targetHandle) ?? undefined })
+    addRelationship(c.source, c.target, { drawnFrom: anchorFromHandle(c.sourceHandle) ?? undefined, drawnTo: anchorFromHandle(c.targetHandle) ?? undefined })
 
   // A line dropped on a box, not on one of its dots, joins to that box and meets the side that faces the other box.
   // With Ctrl held the dots are ignored: the line ends exactly where it was dropped on the box's edge.
@@ -290,8 +289,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
     const rect = toNode && rectOf(toNode)
     if (!toId || !rect || toId === state.fromNode.id) return
     const dropPoint = screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    const fromAnchor = anchorFromHandle(state.fromHandle?.id) ?? undefined
-    addRelationship(state.fromNode.id, toId, { fromAnchor, ...(ctrlRef.current ? { toAnchor: nearestOnEdge(rect, dropPoint) } : {}) })
+    addRelationship(state.fromNode.id, toId, { drawnFrom: anchorFromHandle(state.fromHandle?.id) ?? undefined, ...(ctrlRef.current ? { toAnchor: nearestOnEdge(rect, dropPoint) } : {}) })
   }
 
   // Only connections the rules allow can be drawn, and none snap to an anchor while Ctrl is held.

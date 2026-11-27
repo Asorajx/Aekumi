@@ -12,7 +12,7 @@ const USES_TO: ElementType[] = ['system', 'container', 'component', 'external_sy
 
 export function allowedRelationshipTypes(from: ElementType, to: ElementType): RelationshipType[] {
   const types: RelationshipType[] = []
-  if (from === 'class' && to === 'class') types.push('association')
+  if (from === 'class' && to === 'class') types.push('association', 'aggregation', 'composition', 'generalisation', 'realisation', 'dependency')
   if (USES_FROM.includes(from) && USES_TO.includes(to)) types.push('uses')
   if (from === 'component' && to === 'class') types.push('realised_by')
   return types

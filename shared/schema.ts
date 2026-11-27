@@ -31,7 +31,10 @@ export const ArchProps = z.object({ technology: z.string() })
 
 export const ARCH_TYPES = ['system', 'container', 'component', 'external_system', 'datastore', 'screen'] as const
 export const DIAGRAM_TYPES = ['class', 'architecture'] as const
-export const RELATIONSHIP_TYPES = ['association', 'uses', 'realised_by'] as const
+export const RELATIONSHIP_TYPES = ['association', 'aggregation', 'composition', 'generalisation', 'realisation', 'dependency', 'uses', 'realised_by'] as const
+
+// What can be at either end of a line.
+export const LINE_ENDS = ['none', 'arrow', 'open', 'triangle', 'diamond', 'filledDiamond'] as const
 
 const elementBase = { id: z.string(), name: z.string(), description: z.string(), parentId: z.string().nullable() }
 
@@ -52,6 +55,17 @@ export const Relationship = z.object({
   to: z.string(),
   fromAnchor: Anchor.nullable().optional(),
   toAnchor: Anchor.nullable().optional(),
+  // The crosses the line was drawn between. They are where the line starts out, and are let go of when a box is moved.
+  drawnFrom: Anchor.nullable().optional(),
+  drawnTo: Anchor.nullable().optional(),
+  // How the line looks, when the user changed it from what its kind gives.
+  dashed: z.boolean().optional(),
+  width: z.number().min(0.5).optional(),
+  startEnd: z.enum(LINE_ENDS).optional(),
+  endEnd: z.enum(LINE_ENDS).optional(),
+  elbow: z.boolean().optional(),
+  // Where an elbow line bends, as how far along it is from the first box (0) to the second (1). It starts in the middle.
+  elbowAt: z.number().min(0).max(1).optional(),
 })
 
 // A box with no size fits its content. Once it is resized by hand it keeps the size it was given.
@@ -75,6 +89,7 @@ export type Task = z.infer<typeof Task>
 export type ArchType = (typeof ARCH_TYPES)[number]
 export type DiagramType = (typeof DIAGRAM_TYPES)[number]
 export type RelationshipType = (typeof RELATIONSHIP_TYPES)[number]
+export type LineEnd = (typeof LINE_ENDS)[number]
 export type ElementType = Element['type']
 export type Attribute = z.infer<typeof Attribute>
 export type Operation = z.infer<typeof Operation>

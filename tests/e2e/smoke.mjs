@@ -204,7 +204,7 @@ await eventually(async () => ((await page.locator('.react-flow__edge-path').firs
 await dragTo(nodeOf('New container').locator('.anchor[data-handleid="right-0.25"]'), nodeOf('New datastore').locator('.anchor[data-handleid="left-0.25"]'))
 await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 2, 'the second line should be drawn')
 const paths = await page.locator('.react-flow__edge-path').evaluateAll((els) => els.map((el) => el.getAttribute('d')))
-assert.notEqual(paths[0], paths[1], 'two lines between different crosses should not lie on top of each other')
+assert.notEqual(paths[0], paths[1], 'two lines between the same boxes should not lie on top of each other')
 
 // A line can be selected by clicking it, deleted with Delete, and brought back with Undo.
 const onLine = (index) =>
@@ -220,13 +220,37 @@ await page.keyboard.press('Delete')
 await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 1, 'Delete should remove the selected line')
 await menuClick('undo')
 await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 2, 'Undo should bring the line back')
+
+// An elbow line has a handle in its middle that moves where it bends, and Straight takes the handle away.
+const elbowLine = await onLine(0)
+await page.mouse.click(elbowLine.x, elbowLine.y)
+const elbowHandle = page.locator('.elbow-handle')
+await elbowHandle.waitFor()
+// The selected line is looked up by its state, because a selected line is drawn last and so is no longer the first one.
+const selectedPath = page.locator('.react-flow__edge.selected .react-flow__edge-path')
+const elbowBefore = await selectedPath.getAttribute('d')
+// Dragging the handle across the line moves the bend, and dragging it along the line slides the ends to other crosses
+// and keeps them there. Which way is which depends on how the line runs, so the handle is dragged both ways.
+const dragHandle = async (dx, dy) => {
+  const grip = await elbowHandle.boundingBox()
+  const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+}
+await dragHandle(40, 0)
+await dragHandle(0, 60)
+await eventually(async () => (await selectedPath.getAttribute('d')) !== elbowBefore, 'dragging the handle should change the line')
+await page.getByRole('button', { name: 'Straight' }).click()
+await elbowHandle.waitFor({ state: 'detached' })
 await app.close()
 
 const archDb = new Database(archFile, { readonly: true })
 assert.deepEqual(archDb.prepare('SELECT type FROM relationship').all(), [{ type: 'uses' }, { type: 'uses' }])
-// A line keeps the cross it was drawn from and the cross it was dropped on.
-const archLine = JSON.parse(archDb.prepare('SELECT properties FROM relationship').all()[0].properties)
-assert.deepEqual([archLine.fromAnchor, archLine.toAnchor], [{ side: 'right', offset: 0.5 }, { side: 'left', offset: 0.5 }])
+const archKept = archDb.prepare('SELECT properties FROM relationship').all().map((row) => JSON.parse(row.properties))
+assert.ok(archKept.some((l) => l.fromAnchor && l.toAnchor), 'sliding the handle along a line should keep the crosses its ends moved to')
 assert.deepEqual(archDb.prepare('SELECT type FROM element ORDER BY type').all().map((r) => r.type), ['container', 'datastore'])
 assert.equal(archDb.prepare("SELECT type FROM diagram WHERE name LIKE 'Architecture%'").get().type, 'architecture')
 archDb.close()
@@ -576,6 +600,21 @@ await dragMouse(startFrom, { x: dropOn.x + dropOn.width * 0.3, y: dropOn.y + dro
 await page.keyboard.up('Control')
 await page.locator('.react-flow__edge').waitFor({ state: 'attached' }) // A straight line has no width, so it never counts as visible.
 
+// A selected line has a toolbar. The kind of line can be changed, and so can how it looks.
+const linePath = page.locator('.react-flow__edge-path').first()
+await page.locator('.react-flow__edge').first().focus()
+await page.keyboard.press('Enter')
+await page.getByRole('button', { name: 'Association' }).click()
+await page.getByRole('menuitemradio', { name: 'Composition' }).click()
+await eventually(async () => (await linePath.getAttribute('marker-start')) !== null, 'a composition should have a diamond at its start')
+await page.getByLabel('Width').fill('3')
+await eventually(async () => (await linePath.evaluate((el) => el.style.strokeWidth)) === '3', 'the width should change')
+
+await page.getByRole('button', { name: 'Straight' }).click() // Lines bend at right angles to begin with, so the button offers to make this one straight.
+await page.getByRole('button', { name: 'Elbow' }).click()
+await page.getByRole('button', { name: 'Straight' }).waitFor()
+await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
+
 // The sidebar edge drags wider, resets on double-click, and nudges with the arrow keys.
 const sidebarWidth = async () => Math.round((await page.locator('.sidebar').boundingBox()).width)
 const edge = await page.locator('.resizer').boundingBox()
@@ -596,13 +635,13 @@ await page.locator('.sidebar').waitFor()
 await eventually(async () => (await sidebarWidth()) === 232, 'the width should be remembered')
 await app.close()
 
-// The line placed with Ctrl was saved with its own anchor on the bottom edge, and it keeps the cross it was drawn from.
+// The line placed with Ctrl was saved with its own anchor on the bottom edge, and a line that chose its own ends has none.
 const canvasDb = new Database(canvasFile, { readonly: true })
 const lines = canvasDb.prepare('SELECT type, properties FROM relationship').all()
 assert.equal(lines.length, 1)
 const saved = JSON.parse(lines[0].properties)
 assert.equal(saved.toAnchor.side, 'bottom')
-assert.deepEqual(saved.fromAnchor, { side: 'top', offset: 0.5 })
+assert.equal(saved.fromAnchor, null)
 canvasDb.close()
 fs.rmSync(canvasFile, { force: true })
 

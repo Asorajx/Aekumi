@@ -138,7 +138,18 @@ export function apply(db: Database.Database, op: Op) {
     case 'relationship':
       db.prepare('INSERT OR REPLACE INTO relationship (id, type, from_id, to_id, properties) VALUES (?, ?, ?, ?, ?)').run(
         op.relationship.id, op.relationship.type, op.relationship.from, op.relationship.to,
-        JSON.stringify({ fromAnchor: op.relationship.fromAnchor ?? null, toAnchor: op.relationship.toAnchor ?? null }),
+        JSON.stringify({
+          fromAnchor: op.relationship.fromAnchor ?? null,
+          toAnchor: op.relationship.toAnchor ?? null,
+          drawnFrom: op.relationship.drawnFrom ?? null,
+          drawnTo: op.relationship.drawnTo ?? null,
+          dashed: op.relationship.dashed,
+          width: op.relationship.width,
+          startEnd: op.relationship.startEnd,
+          endEnd: op.relationship.endEnd,
+          elbow: op.relationship.elbow,
+          elbowAt: op.relationship.elbowAt,
+        }),
       )
       break
     case 'relationshipDelete':

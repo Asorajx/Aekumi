@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import {
-  addClass, addMember, addTask, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, redo, removeMember, setStereotype, undo, updateElement, updateMember,
+  addClass, addMember, addRelationship, addTask, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, redo, removeMember, setRelationshipType, setStereotype, undo, updateElement, updateMember, updateRelationship,
 } from '../../../../frontend/core/model'
 
 
@@ -70,6 +70,49 @@ describe('store actions', () => {
     expect(classProps('a')?.stereotype).toBe('entity')
     setStereotype('a')
     expect(classProps('a')?.stereotype).toBeUndefined()
+  })
+
+  it('setRelationshipType changes the kind of a line and drops the changes made to how it looks', () => {
+    updateRelationship('r1', { dashed: true, endEnd: 'open' })
+    setRelationshipType('r1', 'composition')
+    expect(getModel().relationships.r1).toMatchObject({ type: 'composition' })
+    expect(getModel().relationships.r1.dashed).toBeUndefined()
+    expect(getModel().relationships.r1.endEnd).toBeUndefined()
+  })
+
+  it('setRelationshipType ignores a kind the two elements cannot have', () => {
+    setRelationshipType('r1', 'uses')
+    expect(getModel().relationships.r1.type).toBe('association')
+  })
+
+  it('a new line keeps the crosses it was drawn between', () => {
+    addRelationship('b', 'a', { drawnFrom: { side: 'right', offset: 0.25 }, drawnTo: { side: 'left', offset: 0.75 } })
+    const line = Object.values(getModel().relationships).find((r) => r.from === 'b')
+    expect(line?.drawnFrom).toEqual({ side: 'right', offset: 0.25 })
+    expect(line?.drawnTo).toEqual({ side: 'left', offset: 0.75 })
+  })
+
+  it('moving a box lets the ends of its lines choose their crosses again, and undo puts them back', () => {
+    updateRelationship('r1', { fromAnchor: { side: 'top', offset: 0.5 }, drawnTo: { side: 'left', offset: 0.25 } })
+    moveNodes('d1', [{ elementId: 'a', x: 500, y: 500 }])
+    expect(getModel().relationships.r1.drawnTo).toBeUndefined()
+    expect(getModel().relationships.r1.fromAnchor).toEqual({ side: 'top', offset: 0.5 }) // Set by hand, so it stays.
+    undo()
+    expect(getModel().relationships.r1.drawnTo).toEqual({ side: 'left', offset: 0.25 })
+  })
+
+  it('updateRelationship saves where an elbow line bends, and undo puts it back', () => {
+    updateRelationship('r1', { elbowAt: 0.25 })
+    expect(getModel().relationships.r1.elbowAt).toBe(0.25)
+    undo()
+    expect(getModel().relationships.r1.elbowAt).toBeUndefined()
+  })
+
+  it('updateRelationship changes how a line looks, and undo puts it back', () => {
+    updateRelationship('r1', { width: 3, elbow: true })
+    expect(getModel().relationships.r1).toMatchObject({ width: 3, elbow: true })
+    undo()
+    expect(getModel().relationships.r1.width).toBeUndefined()
   })
 
   it('pasteElements copies elements and the connection between them, and undo removes the copies', () => {

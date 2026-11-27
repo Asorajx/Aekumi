@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
-import type { Anchor, ArchType, Attribute, ClassProps, DiagramNode, DiagramType, Element, Op, Operation, Relationship, Snapshot, Status, Stereotype, Task } from '../../shared/schema'
+import type { ArchType, Attribute, ClassProps, DiagramNode, DiagramType, Element, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, reduce } from './reducer'
 import type { Model } from './reducer'
@@ -236,9 +236,15 @@ export function moveNodes(diagramId: string, moves: DiagramNode[]) {
   if (moved.length === 0) return
   // Only the position changes, so a box keeps the size it was given.
   const before = (m: DiagramNode) => nodes.find((n) => n.elementId === m.elementId)!
+  // The ends of lines on a box that moved let go of the crosses they were drawn to, and choose ones that face the other box.
+  const movedIds = new Set(moved.map((m) => m.elementId))
+  const released = Object.values(model.relationships).filter((r) => (movedIds.has(r.from) || movedIds.has(r.to)) && (r.drawnFrom || r.drawnTo))
   run(
-    moved.map((m) => nodeOp(diagramId, { ...before(m), x: m.x, y: m.y })),
-    moved.map((m) => nodeOp(diagramId, before(m))),
+    [
+      ...moved.map((m) => nodeOp(diagramId, { ...before(m), x: m.x, y: m.y })),
+      ...released.map((r): Op => ({ t: 'relationship', relationship: { ...r, drawnFrom: undefined, drawnTo: undefined } })),
+    ],
+    [...moved.map((m) => nodeOp(diagramId, before(m))), ...released.map((r): Op => ({ t: 'relationship', relationship: r }))],
   )
 }
 
@@ -299,8 +305,25 @@ export function deleteRelationship(id: string) {
   run([{ t: 'relationshipDelete', id }], [{ t: 'relationship', relationship: model.relationships[id] }])
 }
 
+// How a line looks. Typing a width counts as one step.
+export function updateRelationship(id: string, patch: Partial<Pick<Relationship, 'dashed' | 'width' | 'startEnd' | 'endEnd' | 'elbow' | 'elbowAt' | 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'>>) {
+  const before = model.relationships[id]
+  if (!before) return
+  run([{ t: 'relationship', relationship: { ...before, ...patch } }], [{ t: 'relationship', relationship: before }], `relationship:${id}`)
+}
+
+// Changing the kind of a line gives it the look of that kind, so the changes made to the old look are dropped.
+// A kind the two elements cannot have is ignored.
+export function setRelationshipType(id: string, type: RelationshipType) {
+  const before = model.relationships[id]
+  if (!before || before.type === type) return
+  if (!allowedRelationshipTypes(model.elements[before.from].type, model.elements[before.to].type).includes(type)) return
+  const { dashed: _dashed, startEnd: _startEnd, endEnd: _endEnd, ...rest } = before
+  run([{ t: 'relationship', relationship: { ...rest, type } }], [{ t: 'relationship', relationship: before }])
+}
+
 // The rules pick the type; a connection they do not allow is ignored.
-export function addRelationship(from: string, to: string, anchors: { fromAnchor?: Anchor; toAnchor?: Anchor } = {}) {
+export function addRelationship(from: string, to: string, anchors: Pick<Relationship, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'> = {}) {
   const type = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type)[0]
   if (!type || from === to) return
   const relationship: Relationship = { id: uid(), type, from, to, ...anchors }

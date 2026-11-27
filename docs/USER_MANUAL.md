@@ -44,8 +44,15 @@ Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architectu
 - Right-click a class for more:
   - **Turn into** changes it to a boundary, control or entity class, or to **None** for a plain class.
   - **Remove attributes** and **Remove operations** take that list off the class, with its lines, for a class that does not need one. Use **Undo** to bring it back. The menu then offers **Add attributes** or **Add operations** to show the list again.
-- To connect two classes, point at one to show an arrow on each side and small crosses along its edges. Drag from an arrow or a cross to the other class. The line starts at the arrow or cross you dragged from and ends at the cross you dropped it on, and it keeps those places when you add more lines. If you drop it anywhere else on the class, that end uses the side that faces the other class, so it moves round the edges as you move the classes. A selected class shows its resize handles instead of crosses, so start from one of its arrows. You can draw as many lines as you like between the same classes. Lines that end on the same side of a class are spaced out along it, so each one can be seen.
+- To connect two classes, point at one to show an arrow on each side and small crosses along its edges. Drag from an arrow or a cross to the other class, and drop it on one of its crosses, or anywhere on the class. The line starts out on the crosses you used. When you move a class, the ends of its lines let go of them and choose crosses that face the other class, and they keep choosing better ones as you move. You can draw as many lines as you like between the same classes. Lines that end on the same side of a class use different crosses, so each one can be seen. A selected class shows its resize handles instead of crosses, so start from one of its arrows.
 - To place the end of a line exactly where you want it, hold **Ctrl** while you drop it on the edge of a class. That end then stays where you put it.
+- Click a line to select it. A toolbar appears beside it with, from the left:
+  - The kind of line: **Association**, **Aggregation**, **Composition**, **Generalisation**, **Realisation** or **Dependency**. Each has its usual UML look, such as a diamond for aggregation and composition and a hollow triangle for generalisation. Architecture lines are always **Uses**, so they have no kind to choose.
+  - **Dashed** to switch the line between solid and dashed.
+  - **Width**, from 0.5 up. Lines start at 0.75, which is thin but easy to see.
+  - The shape at the start of the line and at its end: none, arrow, open arrow, triangle, diamond or filled diamond. Changing the kind puts these back to what that kind looks like.
+  - **Straight** to make the line straight, and **Elbow** to bend it at right angles again. Lines bend at right angles to begin with.
+- A selected elbow line has a round handle on the middle of the part that can move. Drag it across the line to change where the line bends. The bend snaps to the grid when snapping is on. Drag it along the line to slide both ends to the crosses under it, and they stay there. A drag does one of these, not both. Double-click it to put the bend back in the middle and let the ends choose their crosses again.
 
 ### Architecture diagram
 

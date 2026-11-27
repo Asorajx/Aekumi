@@ -58,6 +58,30 @@ export const SearchIcon = ({ size }: Props) => (
   </Icon>
 )
 
+export const ChevronDownIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M6 9l6 6 6-6" />
+  </Icon>
+)
+
+export const DashedLineIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M3 12h4M10 12h4M17 12h4" />
+  </Icon>
+)
+
+export const StraightLineIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4 18L20 6" />
+  </Icon>
+)
+
+export const ElbowLineIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4 18h8V6h8" />
+  </Icon>
+)
+
 export const CloseIcon = ({ size }: Props) => (
   <Icon size={size}>
     <path d="M6 6l12 12M18 6L6 18" />
