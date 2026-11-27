@@ -6,6 +6,7 @@ import * as project from './project'
 import { ModelSpec, toModelSpec } from '../shared/modelspec'
 import type { ActionId } from '../shared/actions'
 import type { DialogRequest } from '../shared/dialog'
+import { pushRecent } from '../shared/recent'
 import type { Op, Snapshot } from '../shared/schema'
 
 
@@ -42,13 +43,17 @@ function start(file: string, create: boolean, isUntitled = false) {
   currentFile = file
   untitled = isUntitled
   dirty = false
-  if (!untitled) project.writeLock(file)
+  if (!untitled) {
+    project.writeLock(file)
+    rememberRecent(file)
+  }
   return project.load(db, file, untitled)
 }
 
 function refreshMenu() {
   for (const id of ['close', 'export']) menu.getMenuItemById(id)!.enabled = db !== null
   menu.getMenuItemById('save')!.enabled = untitled
+  menu.getMenuItemById('saveAs')!.enabled = db !== null
 }
 
 // The UI listens for this, whether the change came from a button or the menu.
@@ -58,6 +63,26 @@ const send = (snapshot: Snapshot | null) => {
 }
 
 const filters = [{ name: 'Aekumi project', extensions: ['aekumi'] }]
+
+
+/* =========================
+   Recent projects
+   ========================= */
+
+const recentPath = () => path.join(app.getPath('userData'), 'recent.json')
+
+function readRecent(): string[] {
+  try {
+    const list = JSON.parse(fs.readFileSync(recentPath(), 'utf8'))
+    return Array.isArray(list) ? list.filter((f) => typeof f === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const writeRecent = (list: string[]) => fs.writeFileSync(recentPath(), JSON.stringify(list))
+const rememberRecent = (file: string) => writeRecent(pushRecent(readRecent(), file))
+const forgetRecent = (file: string) => writeRecent(readRecent().filter((f) => f !== file))
 
 
 /* =========================
@@ -97,24 +122,40 @@ function cancelWaiting() {
    Project actions
    ========================= */
 
-// Moves an untitled project to a place the user picks. Returns false if they cancel.
-async function save() {
-  if (!db || !currentFile || !untitled) return true
-  const { filePath } = await dialog.showSaveDialog(win!, { defaultPath: 'Untitled.aekumi', filters })
-  if (!filePath) return false
-
-  const temp = currentFile
-  db.close() // Closing first makes sure everything is written before the copy.
-  fs.copyFileSync(temp, filePath) // The save dialog already asked about overwriting.
+// Copies the open project to a new file and carries on working in the copy.
+function moveTo(filePath: string) {
+  const old = currentFile!
+  db!.close() // Closing first makes sure everything is written before the copy.
+  fs.copyFileSync(old, filePath) // The save dialog already asked about overwriting.
+  if (untitled) fs.rmSync(old, { force: true })
+  else project.releaseLock(old)
   db = project.openProject(filePath)
   currentFile = filePath
   untitled = false
   dirty = false
   project.writeLock(filePath)
-  fs.rmSync(temp, { force: true })
+  rememberRecent(filePath)
 
   win?.webContents.send('project:saved', filePath)
   refreshMenu()
+}
+
+// Moves an untitled project to a place the user picks. Returns false if they cancel.
+async function save() {
+  if (!db || !currentFile || !untitled) return true
+  const { filePath } = await dialog.showSaveDialog(win!, { defaultPath: 'Untitled.aekumi', filters })
+  if (!filePath) return false
+  moveTo(filePath)
+  return true
+}
+
+// Saves the open project under a new name or in a new place. Returns false if they cancel.
+async function saveAs() {
+  if (!db || !currentFile) return true
+  if (untitled) return save()
+  const { filePath } = await dialog.showSaveDialog(win!, { defaultPath: currentFile, filters })
+  if (!filePath) return false
+  if (path.resolve(filePath).toLowerCase() !== path.resolve(currentFile).toLowerCase()) moveTo(filePath)
   return true
 }
 
@@ -135,9 +176,11 @@ async function newProject() {
 
 async function openProject() {
   const { filePaths } = await dialog.showOpenDialog(win!, { filters, properties: ['openFile'] })
-  if (!filePaths[0]) return
+  if (filePaths[0]) await openFile(filePaths[0])
+}
 
-  const holder = project.readLock(filePaths[0])
+async function openFile(file: string) {
+  const holder = project.readLock(file)
   if (holder) {
     const response = await ask({ title: `Already open on ${holder}`, buttons: ['Cancel', 'Open anyway'], primary: 0, cancel: 0 })
     if (response === 0) return
@@ -146,8 +189,9 @@ async function openProject() {
   if (!(await leaveProject())) return
 
   try {
-    send(start(filePaths[0], false))
+    send(start(file, false))
   } catch (e) {
+    forgetRecent(file)
     send(null)
     await ask({ title: 'Cannot open project', detail: (e as Error).message, buttons: ['OK'], primary: 0, cancel: 0 })
   }
@@ -178,6 +222,15 @@ async function exportModelSpec() {
 ipcMain.handle('project:create', newProject)
 ipcMain.handle('project:open', openProject)
 ipcMain.handle('project:save', save)
+ipcMain.handle('project:openFile', (_, file: string) => openFile(file))
+
+// The projects opened lately, newest first. Files that no longer exist are dropped.
+ipcMain.handle('recent:list', () => {
+  const all = readRecent()
+  const found = all.filter((f) => fs.existsSync(f))
+  if (found.length !== all.length) writeRecent(found)
+  return found.map((file) => ({ file, name: path.basename(file, '.aekumi'), folder: path.dirname(file) }))
+})
 ipcMain.handle('dialog:answer', (_, id: number, index: number) => {
   waiting.get(id)?.resolve(index)
   waiting.delete(id)
@@ -188,6 +241,7 @@ const actions: Record<ActionId, () => unknown> = {
   new: newProject,
   open: openProject,
   save,
+  saveAs,
   close: closeProject,
   export: exportModelSpec,
   quit: () => app.quit(),
@@ -226,6 +280,7 @@ const menu = Menu.buildFromTemplate([
       { id: 'new', label: 'New project', accelerator: 'CmdOrCtrl+N', click: newProject },
       { id: 'open', label: 'Open project', accelerator: 'CmdOrCtrl+O', click: openProject },
       { id: 'save', label: 'Save', accelerator: 'CmdOrCtrl+S', click: save, enabled: false },
+      { id: 'saveAs', label: 'Save as', accelerator: 'CmdOrCtrl+Shift+S', click: saveAs, enabled: false },
       { id: 'close', label: 'Close project', accelerator: 'CmdOrCtrl+W', click: closeProject, enabled: false },
       { type: 'separator' },
       { id: 'export', label: 'Export model as JSON', click: exportModelSpec, enabled: false },

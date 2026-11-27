@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('aekumi', {
   create: () => ipcRenderer.invoke('project:create'),
   open: () => ipcRenderer.invoke('project:open'),
   save: () => ipcRenderer.invoke('project:save'),
+  openFile: (file: string) => ipcRenderer.invoke('project:openFile', file),
+  recent: () => ipcRenderer.invoke('recent:list'),
   action: (id: ActionId) => ipcRenderer.invoke('app:action', id),
   titlebar: (color: string, symbolColor: string) => ipcRenderer.invoke('app:titlebar', color, symbolColor),
   initial: () => ipcRenderer.invoke('project:initial'),

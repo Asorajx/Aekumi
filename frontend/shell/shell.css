@@ -393,3 +393,49 @@
   gap: var(--space-3);
   margin-top: var(--space-2);
 }
+
+.recent {
+  width: min(420px, 90%);
+  margin-top: var(--space-4);
+}
+
+.recent ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.recent button {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 6px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.recent button:hover {
+  background: var(--hover);
+}
+
+.recent-name {
+  flex-shrink: 0;
+  min-width: 96px;
+  color: var(--text);
+}
+
+.recent-folder {
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -75,7 +75,7 @@ export function openProject(file: string) {
   const db = new Database(file, { fileMustExist: true })
   db.pragma('foreign_keys = ON')
   const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined
-  if (!row) throw new Error('Not a Aekumi project')
+  if (!row) throw new Error('Not an Aekumi project')
   const version = Number(row.value)
   if (version > SCHEMA_VERSION) throw new Error('Project was made by a newer version')
 

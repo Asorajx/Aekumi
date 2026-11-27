@@ -8,6 +8,8 @@ declare global {
       create: () => Promise<void>
       open: () => Promise<void>
       save: () => Promise<boolean>
+      openFile: (file: string) => Promise<void>
+      recent: () => Promise<{ file: string; name: string; folder: string }[]>
       action: (id: ActionId) => Promise<void>
       onDialog: (callback: (request: DialogRequest) => void) => () => void
       answerDialog: (id: number, index: number) => Promise<void>

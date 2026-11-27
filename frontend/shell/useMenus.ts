@@ -28,6 +28,7 @@ export function useMenus(): MenuSpec[] {
         { label: 'New project', shortcut: `${mod}N`, onSelect: act('new') },
         { label: 'Open project', shortcut: `${mod}O`, onSelect: act('open') },
         { label: 'Save', shortcut: `${mod}S`, onSelect: act('save'), disabled: !model.untitled },
+        { label: 'Save as', shortcut: `${mod}Shift+S`, onSelect: act('saveAs'), disabled: !open },
         { label: 'Close project', shortcut: `${mod}W`, onSelect: act('close'), disabled: !open },
         'separator',
         { label: 'Export model as JSON', onSelect: act('export'), disabled: !open },

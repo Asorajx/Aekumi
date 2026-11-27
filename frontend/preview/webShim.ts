@@ -78,6 +78,11 @@ document.documentElement.dataset.shell = 'web'
 window.aekumi = {
   create: async () => loaded.forEach((cb) => cb(structuredClone(blank))),
   open: async () => loaded.forEach((cb) => cb(structuredClone(sample))),
+  openFile: async () => loaded.forEach((cb) => cb(structuredClone(sample))),
+  recent: async () => [
+    { file: 'C:\Projects\Orders.aekumi', name: 'Orders', folder: 'C:\Projects' },
+    { file: 'C:\Projects\Website.aekumi', name: 'Website', folder: 'C:\Projects' },
+  ],
   save: async () => {
     saved.forEach((cb) => cb('Preview.aekumi'))
     return true
@@ -85,7 +90,7 @@ window.aekumi = {
   action: async (id) => {
     if (id === 'new') loaded.forEach((cb) => cb(structuredClone(blank)))
     else if (id === 'open') loaded.forEach((cb) => cb(structuredClone(sample)))
-    else if (id === 'save') saved.forEach((cb) => cb('Preview.aekumi'))
+    else if (id === 'save' || id === 'saveAs') saved.forEach((cb) => cb('Preview.aekumi'))
     else if (id === 'close') loaded.forEach((cb) => cb(null))
     else if (id === 'fullscreen') await document.documentElement.requestFullscreen()
   },

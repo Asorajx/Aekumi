@@ -11,10 +11,11 @@ When Aekumi opens you see two choices:
 
 - **New project** starts an untitled project straight away. Nothing is saved to disk yet.
 - **Open project** opens an existing `.aekumi` file.
+- **Recent** lists the projects you opened or saved lately, newest first. Click one to open it. A project whose file was moved or deleted drops off the list.
 
 For a new project, choose **File** > **Save** (Ctrl+S) when you want to keep it, and choose where to put the file. If you close it without saving, Aekumi asks whether to save.
 
-A project you opened from a file saves every change by itself.
+A project you opened from a file saves every change by itself. To keep a copy under a new name or in another folder, choose **File** > **Save as** (Ctrl+Shift+S). Aekumi carries on in the new file, and the old one stays as it was.
 
 
 ## The screen
@@ -102,6 +103,7 @@ Use the arrows above the diagram, or **Edit** > Undo and Redo. Typing in one fie
 | New project | Ctrl+N |
 | Open project | Ctrl+O |
 | Save | Ctrl+S |
+| Save as | Ctrl+Shift+S |
 | Close project | Ctrl+W |
 | Undo | Ctrl+Z |
 | Redo | Ctrl+Y or Ctrl+Shift+Z |
