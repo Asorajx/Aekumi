@@ -74,6 +74,7 @@
   --text: var(--graphite);
   --text-muted: var(--graphite-muted);
   --text-faint: var(--graphite-faint);
+  --placeholder: #9a9da3; /* Hints in empty fields, clearly lighter than the text that replaces them. */
 
   /* The soft copper is a fill, with graphite text on it. Outlines and rings need the stronger copper to be
      seen against white, and copper text needs the deeper one. */

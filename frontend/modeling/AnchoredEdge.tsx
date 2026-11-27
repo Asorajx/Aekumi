@@ -18,7 +18,8 @@ export function rectOf(node: InternalNode): Rect | null {
   return { x: node.internals.positionAbsolute.x, y: node.internals.positionAbsolute.y, width, height }
 }
 
-type EdgeData = { fromAnchor: Anchor | null; toAnchor: Anchor | null }
+// The spread holds a new place along the side for an end that shares it with other lines.
+type EdgeData = { fromAnchor: Anchor | null; toAnchor: Anchor | null; spread?: { from?: number; to?: number } }
 
 // Draws a line between two nodes. An end with no anchor of its own meets the side that faces the other
 // node, so the line follows along the edges as the nodes are moved around.
@@ -31,8 +32,12 @@ export default function AnchoredEdge({ id, source, target, data, markerEnd }: Ed
   const to = rectOf(toNode)
   if (!from || !to) return null
 
-  const { fromAnchor, toAnchor } = data as EdgeData
-  const ends = endpoints(from, to, fromAnchor, toAnchor)
+  const { fromAnchor, toAnchor, spread } = data as EdgeData
+  const found = endpoints(from, to, fromAnchor, toAnchor)
+  const ends = {
+    from: spread?.from === undefined ? found.from : { ...found.from, offset: spread.from },
+    to: spread?.to === undefined ? found.to : { ...found.to, offset: spread.to },
+  }
   const start = pointOn(from, ends.from)
   const end = pointOn(to, ends.to)
   const [path] = getSmoothStepPath({

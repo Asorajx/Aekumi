@@ -5,21 +5,23 @@ import {
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
-import { ARCH_TYPES } from '../../shared/schema'
+import { ARCH_TYPES, STEREOTYPES } from '../../shared/schema'
 import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
-  addClass, addElement, addRelationship, deleteElement, deleteRelationship, getModel, moveNodes, pasteElements, placeElement, redo, removeFromDiagram, undo,
+  addClass, addElement, addRelationship, deleteElement, deleteRelationship, getModel, moveNodes, pasteElements, placeElement, redo, removeFromDiagram, resizeNode, setCompartment, setStereotype, undo,
   useHistoryState, useModel,
 } from '../core/model'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import { describeUsage } from '../core/usage'
 import { useGrid, useSnap } from '../core/viewSettings'
-import { nearestOnEdge } from './anchors'
+import { anchorFromHandle, nearestOnEdge, spreadEnds } from './anchors'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
 import { ArchNode, ClassNode, TYPE_LABELS } from './nodes'
 import { clipboard } from './clipboard'
 import { GRID, gridStep, pageBounds } from './page'
+import { nextBox } from './tabOrder'
+import type { Rect } from './anchors'
 import './modeling.css'
 
 const nodeTypes = { class: ClassNode, arch: ArchNode }
@@ -69,8 +71,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   // The view fits the content when a diagram opens, but an empty diagram stays put when its first element is added.
   const [startedWithNodes] = useState(diagram.nodes.length > 0)
-  const [edges, setEdges] = useEdgesState<Edge>([])
-  const { fitView, getInternalNode, screenToFlowPosition } = useReactFlow()
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
+  const { fitView, getInternalNode, getNodes, screenToFlowPosition } = useReactFlow()
 
   // Whether Ctrl is held. It is not React state, so pressing it does not redraw the diagram.
   // While it is held, lines ignore the anchors.
@@ -97,6 +99,9 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   const [paneMenu, setPaneMenu] = useState<{ x: number; y: number; at: { x: number; y: number } } | null>(null)
   const [renameId, setRenameId] = useState<string | null>(null)
 
+  // The boxes Tab has been through since the last click, so it does not bounce between two of them.
+  const tabTrail = useRef<string[]>([])
+
   // An element that was just added or chosen is selected once its node exists.
   const pendingSelect = useRef<string | null>(null)
   // Pasted elements are all selected once their nodes exist.
@@ -115,7 +120,18 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
           id: n.elementId,
           type: getModel().elements[n.elementId]?.type === 'class' ? 'class' : 'arch',
           position: { x: n.x, y: n.y },
-          data: { elementId: n.elementId, renaming: renameId === n.elementId, onEditDone: () => setRenameId(null) },
+          // A resized box keeps its width, and its height is the least it can be. The sizes React Flow sets while a handle
+          // is dragged are cleared, because the model now holds them.
+          width: undefined,
+          height: undefined,
+          style: { width: n.width, minHeight: n.height },
+          data: {
+            elementId: n.elementId,
+            renaming: renameId === n.elementId,
+            onEditDone: () => setRenameId(null),
+            onResize: (box: { x: number; y: number; width: number; height: number }) => resizeNode(diagramId, n.elementId, box),
+            onTabOut: (direction: 1 | -1) => tabTo(n.elementId, direction),
+          },
           selected: pasted.size ? pasted.has(n.elementId) : pending ? n.elementId === pending : old?.selected,
         }
       }),
@@ -140,22 +156,28 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus])
 
-  // An edge shows only when both ends are in this diagram.
+  // An edge shows only when both ends are in this diagram. Lines that end on the same side of a box are spread out,
+  // and they follow the boxes while these are dragged.
   useEffect(() => {
-    const ids = new Set(diagram.nodes.map((n) => n.elementId))
-    setEdges(
-      Object.values(relationships)
-        .filter((r) => ids.has(r.from) && ids.has(r.to))
-        .map((r) => ({
-          id: r.id,
-          source: r.from,
-          target: r.to,
-          type: 'anchored',
-          data: { fromAnchor: r.fromAnchor ?? null, toAnchor: r.toAnchor ?? null },
-          markerEnd: { type: 'arrowclosed' as const, color: 'var(--text-faint)' },
-        })),
+    const boxes = new Map(nodes.map((n) => [n.id, { x: n.position.x, y: n.position.y, width: n.measured?.width ?? 0, height: n.measured?.height ?? 0 }]))
+    const shown = Object.values(relationships).filter((r) => boxes.has(r.from) && boxes.has(r.to))
+    const spread = spreadEnds(
+      shown
+        .filter((r) => boxes.get(r.from)!.width > 0 && boxes.get(r.to)!.width > 0)
+        .map((r) => ({ id: r.id, fromId: r.from, toId: r.to, from: boxes.get(r.from)!, to: boxes.get(r.to)!, fromAnchor: r.fromAnchor, toAnchor: r.toAnchor })),
     )
-  }, [diagram.nodes, relationships, setEdges])
+    setEdges((previous) =>
+      shown.map((r) => ({
+        id: r.id,
+        source: r.from,
+        target: r.to,
+        type: 'anchored',
+        selected: previous.find((e) => e.id === r.id)?.selected,
+        data: { fromAnchor: r.fromAnchor ?? null, toAnchor: r.toAnchor ?? null, spread: spread[r.id] },
+        markerEnd: { type: 'arrowclosed' as const, color: 'var(--text-faint)' },
+      })),
+    )
+  }, [nodes, relationships, setEdges])
 
   // The page grows when a node is dropped past its edge, not while it is being dragged.
   const page = pageBounds(
@@ -185,9 +207,44 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
     if (added.length === 1) onSelect(added[0])
   }
 
+  // Selects a box and opens its name for typing.
+  const editBox = (id: string) => {
+    setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === id })))
+    onSelect(id)
+    setRenameId(id)
+  }
+
+  // Tab after the last field of a box goes to the next box: one that this box points to, then the nearest.
+  // Shift+Tab goes back the way it came.
+  const tabTo = (from: string, direction: 1 | -1) => {
+    const boxes: Record<string, Rect> = {}
+    getNodes().forEach((n) => (boxes[n.id] = { x: n.position.x, y: n.position.y, width: n.measured?.width ?? 0, height: n.measured?.height ?? 0 }))
+    const lines = Object.values(getModel().relationships).filter((r) => r.from in boxes && r.to in boxes)
+    const trail = tabTrail.current.at(-1) === from ? tabTrail.current : [from]
+    let target: string
+    if (direction === -1 && trail.length > 1) {
+      target = trail[trail.length - 2]
+      tabTrail.current = trail.slice(0, -1)
+    } else {
+      target = nextBox(from, boxes, lines, trail) ?? from
+      tabTrail.current = trail.includes(target) ? [target] : [...trail, target]
+    }
+    editBox(target)
+  }
+
   // F2 renames the selected element, and Ctrl+C and Ctrl+V copy and paste.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Tab on the canvas stays on the canvas. It goes to the next box instead of out to the buttons around it.
+      const inCanvas = (e.target as HTMLElement).closest('.react-flow') && !(e.target as HTMLElement).closest('[contenteditable]')
+      if (e.key === 'Tab' && inCanvas) {
+        e.preventDefault()
+        const chosen = nodes.find((n) => n.selected) ?? nodes[0]
+        if (!chosen) return
+        if (chosen.selected) tabTo(chosen.id, e.shiftKey ? -1 : 1)
+        else editBox(chosen.id)
+        return
+      }
       if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'c' || e.key === 'v')) {
         if (e.key === 'c' ? copySelected() : clipboard.ids.length > 0) {
@@ -216,19 +273,25 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   // A group that was dragged together is saved as one step.
   const saveMoves = (dragged: Node[]) => moveNodes(diagramId, dragged.map((n) => ({ elementId: n.id, x: n.position.x, y: n.position.y })))
 
-  // A line dropped on an anchor snaps there. It then meets the side that faces the other node.
-  const onConnect = (c: Connection) => addRelationship(c.source, c.target)
+  // A line keeps the arrow or cross it was drawn from, and the cross it was dropped on, so it does not move
+  // when other lines are added. An end that was dropped on the box itself meets the side that faces the other box.
+  const onConnect = (c: Connection) =>
+    addRelationship(c.source, c.target, { fromAnchor: anchorFromHandle(c.sourceHandle) ?? undefined, toAnchor: anchorFromHandle(c.targetHandle) ?? undefined })
 
-  // With Ctrl held the anchors are ignored: the line ends exactly where it was dropped on the node's edge.
+  // A line dropped on a box, not on one of its dots, joins to that box and meets the side that faces the other box.
+  // With Ctrl held the dots are ignored: the line ends exactly where it was dropped on the box's edge.
   const dropFree = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
     setConnecting(false)
-    if (!ctrlRef.current || !state.fromNode || !('clientX' in event)) return
+    if (!state.fromNode || !('clientX' in event)) return
+    if (!ctrlRef.current && state.toNode) return // Dropped on a dot, so the line was already made, or the rules refused it.
     const under = document.elementsFromPoint(event.clientX, event.clientY).find((el) => el.classList.contains('react-flow__node'))
     const toId = under?.getAttribute('data-id')
     const toNode = toId ? getInternalNode(toId) : undefined
     const rect = toNode && rectOf(toNode)
     if (!toId || !rect || toId === state.fromNode.id) return
-    addRelationship(state.fromNode.id, toId, { toAnchor: nearestOnEdge(rect, screenToFlowPosition({ x: event.clientX, y: event.clientY })) })
+    const dropPoint = screenToFlowPosition({ x: event.clientX, y: event.clientY })
+    const fromAnchor = anchorFromHandle(state.fromHandle?.id) ?? undefined
+    addRelationship(state.fromNode.id, toId, { fromAnchor, ...(ctrlRef.current ? { toAnchor: nearestOnEdge(rect, dropPoint) } : {}) })
   }
 
   // Only connections the rules allow can be drawn, and none snap to an anchor while Ctrl is held.
@@ -243,7 +306,10 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
     const place = snapped(at)
     const create: ContextItem[] =
       diagram.type === 'class'
-        ? [{ label: 'Add class', onSelect: () => justAdded(addClass(diagramId, place)) }]
+        ? [
+            { label: 'Add class', onSelect: () => justAdded(addClass(diagramId, place)) },
+            ...STEREOTYPES.map((s) => ({ label: `Add ${s} class`, onSelect: () => justAdded(addClass(diagramId, place, s)) })),
+          ]
         : ARCH_TYPES.map((t) => ({ label: `Add ${TYPE_LABELS[t].toLowerCase()}`, onSelect: () => justAdded(addElement(diagramId, t, place)) }))
     const existing: ContextItem[] = hidden.map((e) => ({
       label: `Add ${e.name}`,
@@ -265,9 +331,26 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
 
   const menuItems = (id: string): ContextItem[] => {
     const linked = Object.values(tasks).filter((t) => t.elementIds.includes(id))
+    const el = elements[id]
+    // A class can be turned into a boundary, control or entity class, and can leave out its attributes or operations.
+    const classItems: ContextItem[] =
+      el?.type === 'class'
+        ? [
+            {
+              label: 'Turn into',
+              items: [
+                ...STEREOTYPES.map((s) => ({ label: s[0].toUpperCase() + s.slice(1), checked: el.properties.stereotype === s, onSelect: () => setStereotype(id, s) })),
+                { label: 'None', checked: !el.properties.stereotype, onSelect: () => setStereotype(id) },
+              ],
+            },
+            { label: el.properties.hideAttributes ? 'Add attributes' : 'Remove attributes', onSelect: () => setCompartment(id, 'attributes', !!el.properties.hideAttributes) },
+            { label: el.properties.hideOperations ? 'Add operations' : 'Remove operations', onSelect: () => setCompartment(id, 'operations', !!el.properties.hideOperations) },
+          ]
+        : []
     return [
       { label: 'Rename', onSelect: () => setRenameId(id) },
       { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => Object.assign(clipboard, { diagramId, ids: selectedIds().includes(id) ? selectedIds() : [id], pastes: 0 }) },
+      ...classItems,
       { label: 'Remove from diagram', shortcut: 'Delete', onSelect: () => removeFromDiagram(diagramId, id) },
       { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, id), onSelect: () => deleteElement(id) },
       ...(linked.length ? (['separator', ...linked.map((t): ContextItem => ({ label: t.title, detail: 'Open task', onSelect: () => onOpenTask(t.id) }))] as ContextItem[]) : []),
@@ -295,10 +378,17 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
         edgeTypes={edgeTypes}
         className={connecting ? 'connecting' : undefined}
         onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
         onNodeDragStop={(_, __, dragged) => saveMoves(dragged)}
         onSelectionDragStop={(_, dragged) => saveMoves(dragged)}
-        onNodeClick={(_, n) => onSelect(n.id)}
-        onPaneClick={() => onSelect(null)}
+        onNodeClick={(_, n) => {
+          tabTrail.current = []
+          onSelect(n.id)
+        }}
+        onPaneClick={() => {
+          tabTrail.current = []
+          onSelect(null)
+        }}
         onPaneContextMenu={(e) => {
           e.preventDefault()
           const event = e as React.MouseEvent

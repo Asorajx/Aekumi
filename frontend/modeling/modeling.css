@@ -65,25 +65,99 @@
   --xy-controls-button-size: 26px;
 }
 
-/* The anchor dots show only while a line is being drawn, or when pointed at. */
+/* The anchor marks show when a box that is not selected is pointed at, and on every box while a line is being drawn.
+   Each one is a small cross, so it is not mistaken for a resize handle. */
 .anchor {
-  width: 6px;
-  height: 6px;
-  border: 1px solid var(--node-border);
-  background: var(--surface);
+  z-index: 5; /* Above the edges used for resizing. */
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
   opacity: 0;
-  transition: opacity var(--transition), background var(--transition), border-color var(--transition);
+  transition: opacity var(--transition);
+}
+
+.anchor::before,
+.anchor::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 1.5px;
+  background: var(--text-faint);
+  transform: translate(-50%, -50%) rotate(45deg);
+  transition: background var(--transition);
+}
+
+.anchor::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.hovering:not(.selected) .anchor {
+  opacity: 0.8;
+}
+
+/* A selected box has its resize handles on the edges, so a line is started from its arrows instead. */
+.selected .anchor {
+  pointer-events: none;
 }
 
 .connecting .anchor {
-  opacity: 0.7;
+  opacity: 0.8;
+  pointer-events: auto;
 }
 
 .anchor:hover,
 .anchor.connectingto {
-  border-color: var(--accent);
-  background: var(--accent);
   opacity: 1;
+}
+
+.anchor:hover::before,
+.anchor:hover::after,
+.anchor.connectingto::before,
+.anchor.connectingto::after {
+  background: var(--accent);
+}
+
+/* The arrows outside a box. Dragging one starts a line. */
+.arrow {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: color-mix(in srgb, var(--accent) 45%, white);
+  opacity: 0;
+  transition: opacity var(--transition), color var(--transition);
+}
+
+.arrow path {
+  fill: currentColor;
+}
+
+.arrow:hover {
+  color: var(--accent);
+}
+
+.hovering .arrow,
+.selected .arrow {
+  opacity: 1;
+}
+
+/* The arrows are put away while a line is being drawn, so only the dots are left to drop it on. */
+.connecting .class-node .arrow,
+.connecting .arch-node .arrow {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* A selected line is drawn thicker, so it is easy to see which one will be deleted. */
+.react-flow__edge.selected .react-flow__edge-path {
+  stroke-width: 2;
 }
 
 .react-flow__attribution {
@@ -116,33 +190,81 @@
   box-shadow: 0 0 0 1px var(--accent); /* A ring outside the border, so the node never changes size. */
 }
 
-.class-name {
+/* A box can be given a size by hand, so it stretches to fill the space it is given. */
+.react-flow__node-class,
+.react-flow__node-arch {
+  display: flex;
+}
+
+.react-flow__node-class > .class-node,
+.react-flow__node-arch > .arch-node {
+  flex: 1;
+}
+
+/* The handles for resizing a selected box: the four corners and the middle of each side. The edges can be dragged too, though they are not drawn. */
+.react-flow__resize-control.resize-handle {
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: var(--surface);
+}
+
+.react-flow__resize-control.resize-line {
+  border-color: transparent;
+}
+
+/* A wider strip along each edge, so the edge is easy to catch with the mouse. */
+.react-flow__resize-control.resize-line.left,
+.react-flow__resize-control.resize-line.right {
+  width: 9px;
+}
+
+.react-flow__resize-control.resize-line.top,
+.react-flow__resize-control.resize-line.bottom {
+  height: 9px;
+}
+
+/* The top of a class: its stereotype, if it has one, above its name. */
+.class-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--node-border);
   border-radius: 2px 2px 0 0;
   background: var(--surface-raised);
+}
+
+.class-stereotype {
+  color: var(--complement);
+  font-size: var(--text-sm);
+}
+
+.class-name {
   font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 32px;
 }
 
-.class-attributes li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 20px;
-}
-
-.class-attributes {
-  min-height: 18px;
-  padding: var(--space-2) var(--space-3);
+/* The attributes and the operations. Each one is a list of lines that is edited by clicking it and typing. */
+.class-members {
+  min-height: 24px;
+  padding: var(--space-1) var(--space-3);
   list-style: none;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+}
+
+.class-members li {
+  min-height: 20px;
+  line-height: 20px;
+  white-space: pre;
+}
+
+.class-attributes + .class-operations {
+  border-top: 1px solid var(--node-border);
 }
 
 
@@ -185,11 +307,15 @@
    Editing on the Node
    ========================= */
 
-/* The text is edited in place, with only a caret. */
+/* The text is edited in place, with only a caret. It is as tall as a full line so the caret is easy to see. */
 .node-input {
+  position: relative;
+  display: inline-block;
   min-width: 1ch;
+  min-height: 20px;
+  vertical-align: top;
   outline: none;
-  caret-color: var(--accent);
+  caret-color: var(--text);
   white-space: pre;
   cursor: text;
 }
@@ -198,40 +324,40 @@
   background: var(--accent-soft);
 }
 
+/* The hint sits beside the caret, not in front of it, so the caret shows while the box is empty. */
 .node-input:empty::before {
   content: attr(data-placeholder);
-  color: var(--text-faint);
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--placeholder);
+  pointer-events: none;
 }
 
-/* The small + and × only show when the node is hovered or selected. */
-.node-button {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-node);
-  background: none;
-  color: var(--text-faint);
-  cursor: pointer;
-  opacity: 0;
+/* Centred text has its hint centred on the caret. */
+.class-name .node-input:empty::before,
+.arch-name .node-input:empty::before,
+.arch-technology .node-input:empty::before {
+  left: 50%;
+  transform: translateX(-50%);
 }
 
-.class-node:hover .node-button,
-.class-node.selected .node-button,
-.node-button:focus-visible {
-  opacity: 1;
+/* In the attributes and operations, the whole line is the field, so it can be clicked anywhere. */
+.class-members .node-input {
+  display: block;
+  min-width: 0;
 }
 
-.node-button:hover {
-  background: var(--surface-raised);
-  color: var(--text);
+/* The line being typed on is tinted across the whole class, so it is clear that the whole field is selected. */
+.class-members li:has(.node-input:focus) {
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 0 var(--space-3);
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.node-add {
-  display: grid;
-  margin: 0 auto var(--space-1);
+.class-members .node-input::selection {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 .node-placeholder {

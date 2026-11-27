@@ -9,7 +9,6 @@
     "start": "electron .",
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "vitest run tests/unit",
-    "test:tdd": "vitest run tests/TDD",
     "test:e2e": "npm run build && node tests/e2e/smoke.mjs",
     "dev:web": "vite --port 5180 --strictPort",
     "dist": "npm run build && electron-builder --win",

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import {
-  addClass, addTask, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, redo, undo, updateElement,
+  addClass, addMember, addTask, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, redo, removeMember, setStereotype, undo, updateElement, updateMember,
 } from '../../../../frontend/core/model'
 
 
@@ -9,7 +9,7 @@ import {
    Fixtures
    ========================= */
 
-const a: Element = { id: 'a', type: 'class', name: 'Order', description: '', parentId: null, properties: { attributes: [] } }
+const a: Element = { id: 'a', type: 'class', name: 'Order', description: '', parentId: null, properties: { attributes: [], operations: [] } }
 const b: Element = { ...a, id: 'b', name: 'Line' }
 
 const snapshot: Snapshot = {
@@ -35,7 +35,43 @@ beforeEach(() => {
    Tests
    ========================= */
 
+// The properties of a class, or null when the element is not one.
+const classProps = (id: string) => {
+  const el = getModel().elements[id]
+  return el.type === 'class' ? el.properties : null
+}
+
 describe('store actions', () => {
+  it('addClass can make a boundary, control or entity class', () => {
+    const id = addClass('d1', undefined, 'boundary')
+    const el = getModel().elements[id]
+    expect(el.name).toBe('NewBoundary')
+    expect(classProps(id)?.stereotype).toBe('boundary')
+  })
+
+  it('attributes and operations are separate lists that undo together with the rest', () => {
+    const attribute = addMember('a', 'attributes', { name: 'total', type: 'number', visibility: 'private' })
+    const operation = addMember('a', 'operations', { name: 'pay', params: 'amount', type: 'void' })
+    const props = () => classProps('a')
+    expect(props()?.attributes.map((m) => m.id)).toEqual([attribute])
+    expect(props()?.operations.map((m) => m.id)).toEqual([operation])
+
+    updateMember('a', 'operations', operation, { name: 'refund' })
+    expect(props()?.operations[0].name).toBe('refund')
+    removeMember('a', 'attributes', attribute)
+    expect(props()?.attributes).toEqual([])
+
+    undo()
+    expect(props()?.attributes).toHaveLength(1)
+  })
+
+  it('a stereotype can be set and removed', () => {
+    setStereotype('a', 'entity')
+    expect(classProps('a')?.stereotype).toBe('entity')
+    setStereotype('a')
+    expect(classProps('a')?.stereotype).toBeUndefined()
+  })
+
   it('pasteElements copies elements and the connection between them, and undo removes the copies', () => {
     const added = pasteElements('d1', ['a', 'b'], 'd1', 20)
     const m = getModel()

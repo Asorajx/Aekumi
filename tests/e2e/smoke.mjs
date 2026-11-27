@@ -62,8 +62,10 @@ await page.locator('.class-node').getByText('NewClass').waitFor()
 await menuClick('redo')
 await page.locator('.class-node').getByText('Order').waitFor()
 
-await page.getByRole('button', { name: 'Add attribute' }).click()
+// Clicking the attributes of the selected class starts a new line. Enter saves it, and Enter on a blank line finishes.
+await page.locator('.class-attributes').click()
 await page.getByLabel('Edit attribute').fill('id: string')
+await page.keyboard.press('Enter')
 await page.keyboard.press('Enter')
 
 // Deleting from the model and undoing restores the class with its attribute.
@@ -164,6 +166,7 @@ const nodeOf = (name) => page.locator('.react-flow__node').filter({ hasText: nam
 // Drags in small steps, which React Flow needs to notice the movement.
 const centre = async (locator) => { const b = await locator.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
 const dragTo = async (from, to) => {
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }) // A selected box has no dots to start from, so nothing is selected.
   const a = await centre(from)
   const b = await centre(to)
   await page.mouse.move(a.x, a.y)
@@ -194,11 +197,36 @@ await dragTo(sourceHandle('New datastore'), targetHandle('New container')) // No
 await page.waitForTimeout(300)
 assert.equal(await page.locator('.react-flow__edge').count(), 0)
 await dragTo(sourceHandle('New container'), targetHandle('New datastore')) // Allowed: a container uses a datastore.
-await page.locator('.react-flow__edge').waitFor()
+await page.locator('.react-flow__edge').waitFor({ state: 'attached' }) // A straight line has no width, so it never counts as visible.
+await eventually(async () => ((await page.locator('.react-flow__edge-path').first().getAttribute('d')) ?? '').length > 10, 'the line should be drawn')
+
+// A second line between other crosses of the same two boxes is drawn beside the first one.
+await dragTo(nodeOf('New container').locator('.anchor[data-handleid="right-0.25"]'), nodeOf('New datastore').locator('.anchor[data-handleid="left-0.25"]'))
+await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 2, 'the second line should be drawn')
+const paths = await page.locator('.react-flow__edge-path').evaluateAll((els) => els.map((el) => el.getAttribute('d')))
+assert.notEqual(paths[0], paths[1], 'two lines between different crosses should not lie on top of each other')
+
+// A line can be selected by clicking it, deleted with Delete, and brought back with Undo.
+const onLine = (index) =>
+  page.locator('.react-flow__edge-path').nth(index).evaluate((path) => {
+    const point = path.getPointAtLength(path.getTotalLength() / 2)
+    const screen = path.ownerSVGElement.getScreenCTM()
+    return { x: point.x * screen.a + screen.e, y: point.y * screen.d + screen.f }
+  })
+const firstLine = await onLine(0)
+await page.mouse.click(firstLine.x, firstLine.y)
+await eventually(async () => (await page.locator('.react-flow__edge.selected').count()) === 1, 'clicking a line should select it')
+await page.keyboard.press('Delete')
+await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 1, 'Delete should remove the selected line')
+await menuClick('undo')
+await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 2, 'Undo should bring the line back')
 await app.close()
 
 const archDb = new Database(archFile, { readonly: true })
-assert.deepEqual(archDb.prepare('SELECT type FROM relationship').all(), [{ type: 'uses' }])
+assert.deepEqual(archDb.prepare('SELECT type FROM relationship').all(), [{ type: 'uses' }, { type: 'uses' }])
+// A line keeps the cross it was drawn from and the cross it was dropped on.
+const archLine = JSON.parse(archDb.prepare('SELECT properties FROM relationship').all()[0].properties)
+assert.deepEqual([archLine.fromAnchor, archLine.toAnchor], [{ side: 'right', offset: 0.5 }, { side: 'left', offset: 0.5 }])
 assert.deepEqual(archDb.prepare('SELECT type FROM element ORDER BY type').all().map((r) => r.type), ['container', 'datastore'])
 assert.equal(archDb.prepare("SELECT type FROM diagram WHERE name LIKE 'Architecture%'").get().type, 'architecture')
 archDb.close()
@@ -443,28 +471,91 @@ assert.match(await orphanDelete.textContent(), /On no diagram/)
 await orphanDelete.click()
 await eventually(async () => (await orphanRow.count()) === 0, 'the element should be deleted from the model')
 
-// Editing a class: Tab walks down the name and the attributes, and ends on a blank row.
+// Editing a class: Tab walks down the name, the attributes and the operations, and ends on a blank row.
 await page.keyboard.press('Escape')
 await classNodes.nth(0).click({ position: { x: 20, y: 10 } })
 await page.keyboard.press('F2') // Renames the selected class.
 await page.getByLabel('Edit name').fill('Invoice')
 await page.keyboard.press('Tab') // To a new attribute, because there are none yet.
+
+// The hint in an empty row is clearly lighter than the text, and the row being typed on is tinted.
+const look = await page.getByLabel('Edit attribute').evaluate((el) => ({
+  hint: getComputedStyle(el, '::before').color,
+  text: getComputedStyle(el.closest('ul')).color,
+  row: getComputedStyle(el.closest('li')).backgroundColor,
+  focused: document.hasFocus(),
+}))
+const brightness = (rgb) => rgb.match(/\d+/g).slice(0, 3).reduce((total, n) => total + Number(n), 0)
+assert.ok(brightness(look.hint) > brightness(look.text) + 90, `the hint ${look.hint} should be lighter than the text ${look.text}`)
+if (look.focused) assert.notEqual(look.row, 'rgba(0, 0, 0, 0)', 'the row being typed on should be tinted') // A window without focus has no focused row.
+
 await page.getByLabel('Edit attribute').fill('id: string')
 await page.keyboard.press('Tab') // Saves it and opens another blank row.
 await page.getByLabel('Edit attribute').fill('total: number')
 await page.keyboard.press('Tab')
-await page.keyboard.press('Tab') // A blank row ends the list.
-await page.getByLabel('Edit attribute').waitFor({ state: 'detached' })
+await page.keyboard.press('Tab') // A blank attribute row moves on to the operations.
+await page.getByLabel('Edit operation').waitFor()
+await page.keyboard.press('Tab') // A blank row at the very end goes on to the next class, which is this one when it is alone.
+await page.getByLabel('Edit operation').waitFor({ state: 'detached' })
+await page.getByLabel('Edit name').waitFor()
+assert.equal(await page.evaluate(() => !!document.activeElement.closest('.react-flow')), true, 'Tab should stay on the diagram')
+await page.keyboard.press('Escape')
 await classNodes.nth(0).getByText('id: string').waitFor()
 await classNodes.nth(0).getByText('total: number').waitFor()
 assert.equal(await classNodes.nth(0).locator('.class-attributes li').count(), 2)
 
-// Shift+Tab goes back up, and Backspace on an empty attribute deletes it.
+// Clicking the operations of the selected class starts a new line, and a visibility symbol is kept in front.
+await classNodes.nth(0).locator('.class-operations').click()
+await page.getByLabel('Edit operation').fill('+ add(item): void')
+await page.keyboard.press('Enter')
+await page.keyboard.press('Enter')
+await classNodes.nth(0).getByText('+ add(item): void').waitFor()
+
+// Backspace on an empty attribute deletes it.
 await classNodes.nth(0).getByText('total: number').dblclick()
 await page.getByLabel('Edit attribute').fill('')
 await page.keyboard.press('Backspace')
 await classNodes.nth(0).getByText('total: number').waitFor({ state: 'detached' })
 await page.keyboard.press('Escape')
+
+// A class can be turned into a boundary, control or entity class from its right-click menu, and back to none.
+const rightClickClass = (name) => classNodes.nth(0).click({ button: 'right', position: { x: 20, y: 10 } }).then(() => page.getByRole('menuitem', { name }).click())
+await rightClickClass('Turn into')
+await page.getByRole('menuitemradio', { name: 'Boundary' }).click()
+await classNodes.nth(0).locator('.class-stereotype').getByText('«boundary»').waitFor()
+await rightClickClass('Turn into')
+await page.getByRole('menuitemradio', { name: 'None' }).click()
+await classNodes.nth(0).locator('.class-stereotype').waitFor({ state: 'detached' })
+
+// A class does not have to have attributes or operations. They can be removed from the right-click menu and added back.
+await rightClickClass('Remove operations')
+await classNodes.nth(0).locator('.class-operations').waitFor({ state: 'detached' })
+await classNodes.nth(0).locator('.class-attributes').waitFor()
+await rightClickClass('Add operations')
+await classNodes.nth(0).locator('.class-operations').waitFor()
+
+// Double-clicking an empty list starts a new line, even on a class that was not selected.
+await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
+await classNodes.nth(0).locator('.class-operations').dblclick() // Empty, because the list was just added back.
+await page.getByLabel('Edit operation').waitFor()
+await page.keyboard.press('Escape')
+
+// Dragging a top corner inwards cannot make a class smaller than its content, and it does not move the class.
+await classNodes.nth(0).click({ position: { x: 20, y: 10 } })
+const topBefore = (await classNodes.nth(0).boundingBox()).y
+const topLeft = await middleOf(page.locator('.react-flow__resize-control.handle.top.left'))
+await dragMouse(topLeft, { x: topLeft.x + 30, y: topLeft.y + 40 })
+await page.waitForTimeout(300)
+assert.ok(Math.abs((await classNodes.nth(0).boundingBox()).y - topBefore) < 3, 'a class at its least height should stay where it is')
+
+// A selected class can be resized by its corners and edges, and one Undo puts it back.
+await classNodes.nth(0).click({ position: { x: 20, y: 10 } })
+const widthBefore = (await classNodes.nth(0).boundingBox()).width
+const corner = await middleOf(page.locator('.react-flow__resize-control.handle.bottom.right'))
+await dragMouse(corner, { x: corner.x + 80, y: corner.y + 40 })
+await eventually(async () => (await classNodes.nth(0).boundingBox()).width > widthBefore + 60, 'dragging a corner should make the class wider')
+await menuClick('undo')
+await eventually(async () => Math.abs((await classNodes.nth(0).boundingBox()).width - widthBefore) < 2, 'Undo should bring back the old size')
 
 // Clicking the name of a selected class renames it, and Escape leaves it as it was.
 await classNodes.nth(0).locator('.class-name').click()
@@ -478,6 +569,7 @@ await page.waitForFunction(() => document.activeElement?.classList.contains('nod
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
 const dropOn = await classNodes.nth(1).boundingBox()
+await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection, because a selected box has no dots to start from.
 const startFrom = await middleOf(classNodes.nth(0).locator('.anchor[data-handleid="top-0.5"]'))
 await page.keyboard.down('Control')
 await dragMouse(startFrom, { x: dropOn.x + dropOn.width * 0.3, y: dropOn.y + dropOn.height - 5 })
@@ -504,13 +596,13 @@ await page.locator('.sidebar').waitFor()
 await eventually(async () => (await sidebarWidth()) === 232, 'the width should be remembered')
 await app.close()
 
-// The line placed with Ctrl was saved with its own anchor on the bottom edge, and a snapped line has none.
+// The line placed with Ctrl was saved with its own anchor on the bottom edge, and it keeps the cross it was drawn from.
 const canvasDb = new Database(canvasFile, { readonly: true })
 const lines = canvasDb.prepare('SELECT type, properties FROM relationship').all()
 assert.equal(lines.length, 1)
 const saved = JSON.parse(lines[0].properties)
 assert.equal(saved.toAnchor.side, 'bottom')
-assert.equal(saved.fromAnchor, null)
+assert.deepEqual(saved.fromAnchor, { side: 'top', offset: 0.5 })
 canvasDb.close()
 fs.rmSync(canvasFile, { force: true })
 
@@ -541,7 +633,8 @@ await app.close()
 
 assert.equal(fs.existsSync(`${legacy}.v1.bak`), true, 'backup of the old file should exist')
 const upgraded = new Database(legacy, { readonly: true })
-assert.equal(upgraded.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '2')
+assert.equal(upgraded.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '3')
+assert.ok(upgraded.prepare('PRAGMA table_info(diagram_node)').all().some((c) => c.name === 'width'), 'boxes should be able to have a size')
 assert.equal(upgraded.prepare('SELECT COUNT(*) AS n FROM task').get().n, 1)
 upgraded.close()
 for (const f of [legacy, `${legacy}.v1.bak`]) fs.rmSync(f)

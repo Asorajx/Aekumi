@@ -5,8 +5,23 @@ import { z } from 'zod'
    Element properties
    ========================= */
 
-export const Attribute = z.object({ id: z.string(), name: z.string(), type: z.string() })
-export const ClassProps = z.object({ attributes: z.array(Attribute) })
+export const VISIBILITIES = ['public', 'private', 'protected', 'package'] as const
+export const STEREOTYPES = ['boundary', 'control', 'entity'] as const
+
+const Visibility = z.enum(VISIBILITIES)
+
+export const Attribute = z.object({ id: z.string(), name: z.string(), type: z.string(), visibility: Visibility.optional() })
+export const Operation = z.object({ id: z.string(), name: z.string(), params: z.string(), type: z.string(), visibility: Visibility.optional() })
+
+// Projects saved before operations existed have none, so they start with an empty list.
+export const ClassProps = z.object({
+  attributes: z.array(Attribute),
+  operations: z.array(Operation).default([]),
+  stereotype: z.enum(STEREOTYPES).optional(),
+  // A class does not have to show both lists.
+  hideAttributes: z.boolean().optional(),
+  hideOperations: z.boolean().optional(),
+})
 export const ArchProps = z.object({ technology: z.string() })
 
 
@@ -39,7 +54,8 @@ export const Relationship = z.object({
   toAnchor: Anchor.nullable().optional(),
 })
 
-export const DiagramNode = z.object({ elementId: z.string(), x: z.number(), y: z.number() })
+// A box with no size fits its content. Once it is resized by hand it keeps the size it was given.
+export const DiagramNode = z.object({ elementId: z.string(), x: z.number(), y: z.number(), width: z.number().optional(), height: z.number().optional() })
 export const Diagram = z.object({ id: z.string(), type: z.enum(DIAGRAM_TYPES), name: z.string(), nodes: z.array(DiagramNode) })
 
 export const STATUSES = ['backlog', 'ready', 'in_progress', 'review', 'done'] as const
@@ -61,6 +77,10 @@ export type DiagramType = (typeof DIAGRAM_TYPES)[number]
 export type RelationshipType = (typeof RELATIONSHIP_TYPES)[number]
 export type ElementType = Element['type']
 export type Attribute = z.infer<typeof Attribute>
+export type Operation = z.infer<typeof Operation>
+export type Visibility = (typeof VISIBILITIES)[number]
+export type Stereotype = (typeof STEREOTYPES)[number]
+export type ClassProps = z.infer<typeof ClassProps>
 export type Element = z.infer<typeof Element>
 export type Anchor = z.infer<typeof Anchor>
 export type Relationship = z.infer<typeof Relationship>

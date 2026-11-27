@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
-import type { Anchor, ArchType, Attribute, DiagramNode, DiagramType, Element, Op, Relationship, Snapshot, Status, Task } from '../../shared/schema'
+import type { Anchor, ArchType, Attribute, ClassProps, DiagramNode, DiagramType, Element, Op, Operation, Relationship, Snapshot, Status, Stereotype, Task } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, reduce } from './reducer'
 import type { Model } from './reducer'
@@ -104,25 +104,46 @@ export function updateElement(id: string, patch: ElementPatch, coalesce = false)
   run([{ t: 'element', element: { ...before, ...patch } as Element }], [{ t: 'element', element: before }], coalesce ? `element:${id}` : undefined)
 }
 
-const attributesOf = (elementId: string) => {
+const classProps = (elementId: string) => {
   const el = model.elements[elementId]
-  return el.type === 'class' ? el.properties.attributes : []
+  if (el.type !== 'class') throw new Error('Only a class has attributes and operations')
+  return el.properties
 }
 
-const setAttributes = (elementId: string, attributes: Attribute[], coalesce = false) =>
-  updateElement(elementId, { properties: { attributes } }, coalesce)
+// Attributes and operations are edited the same way, so one set of functions serves both lists.
+export type ListName = 'attributes' | 'operations'
+type Member = Attribute | Operation
 
-export function addAttribute(elementId: string, attribute: { name: string; type: string }) {
+const membersOf = (elementId: string, list: ListName): Member[] => classProps(elementId)[list]
+
+const setMembers = (elementId: string, list: ListName, members: Member[], coalesce = false) =>
+  updateElement(elementId, { properties: { ...classProps(elementId), [list]: members } as ClassProps }, coalesce)
+
+export function addMember(elementId: string, list: ListName, member: Omit<Attribute, 'id'> | Omit<Operation, 'id'>) {
   const id = uid()
-  setAttributes(elementId, [...attributesOf(elementId), { id, ...attribute }])
+  setMembers(elementId, list, [...membersOf(elementId, list), { id, ...member } as Member])
   return id
 }
 
-export const updateAttribute = (elementId: string, attrId: string, patch: Partial<Attribute>) =>
-  setAttributes(elementId, attributesOf(elementId).map((a) => (a.id === attrId ? { ...a, ...patch } : a)), true)
+export const updateMember = (elementId: string, list: ListName, memberId: string, patch: Partial<Attribute> | Partial<Operation>) =>
+  setMembers(elementId, list, membersOf(elementId, list).map((m) => (m.id === memberId ? { ...m, ...patch } : m)), true)
 
-export const removeAttribute = (elementId: string, attrId: string) =>
-  setAttributes(elementId, attributesOf(elementId).filter((a) => a.id !== attrId))
+export const removeMember = (elementId: string, list: ListName, memberId: string) =>
+  setMembers(elementId, list, membersOf(elementId, list).filter((m) => m.id !== memberId))
+
+// Hiding a list also clears it, so a hidden list never holds lines nobody can see. Undo brings both back.
+export const setCompartment = (elementId: string, list: ListName, shown: boolean) =>
+  updateElement(elementId, {
+    properties: {
+      ...classProps(elementId),
+      ...(shown ? {} : { [list]: [] }),
+      [list === 'attributes' ? 'hideAttributes' : 'hideOperations']: shown ? undefined : true,
+    },
+  })
+
+// A class with no stereotype is a plain class.
+export const setStereotype = (elementId: string, stereotype?: Stereotype) =>
+  updateElement(elementId, { properties: { ...classProps(elementId), stereotype } })
 
 export const setTechnology = (elementId: string, technology: string) =>
   updateElement(elementId, { properties: { technology } }, true)
@@ -157,9 +178,10 @@ const nextNode = (diagramId: string, elementId: string, at?: Point): DiagramNode
 }
 
 // Creates a new class and places it in one diagram.
-export function addClass(diagramId: string, at?: Point) {
+export function addClass(diagramId: string, at?: Point, stereotype?: Stereotype) {
   const id = uid()
-  const element: Element = { id, type: 'class', name: 'NewClass', description: '', parentId: null, properties: { attributes: [] } }
+  const name = stereotype ? `New${stereotype[0].toUpperCase()}${stereotype.slice(1)}` : 'NewClass'
+  const element: Element = { id, type: 'class', name, description: '', parentId: null, properties: { attributes: [], operations: [], stereotype } }
   run([{ t: 'element', element }, nodeOp(diagramId, nextNode(diagramId, id, at))], [{ t: 'elementDelete', id }])
   return id
 }
@@ -183,13 +205,13 @@ export function pasteElements(fromDiagramId: string, ids: string[], diagramId: s
 
   const newId = new Map(copied.map((id) => [id, uid()]))
   const ops: Op[] = []
-  const spot = (id: string) => source?.nodes.find((n) => n.elementId === id) ?? { x: 60, y: 60 }
+  const spot = (id: string): Omit<DiagramNode, 'elementId'> => source?.nodes.find((n) => n.elementId === id) ?? { x: 60, y: 60 }
   const dx = at ? at.x - Math.min(...copied.map((id) => spot(id).x)) : shift
   const dy = at ? at.y - Math.min(...copied.map((id) => spot(id).y)) : shift
   copied.forEach((id) => {
     const original = model.elements[id]
     ops.push({ t: 'element', element: { ...structuredClone(original), id: newId.get(id)!, name: `${original.name} copy` } })
-    ops.push(nodeOp(diagramId, { elementId: newId.get(id)!, x: spot(id).x + dx, y: spot(id).y + dy }))
+    ops.push(nodeOp(diagramId, { elementId: newId.get(id)!, x: spot(id).x + dx, y: spot(id).y + dy, width: spot(id).width, height: spot(id).height }))
   })
   Object.values(model.relationships)
     .filter((r) => newId.has(r.from) && newId.has(r.to))
@@ -212,10 +234,20 @@ export function moveNodes(diagramId: string, moves: DiagramNode[]) {
   // Nodes that are not here or did not actually move are skipped, so a drag reported twice is one step.
   const moved = moves.filter((m) => nodes.some((n) => n.elementId === m.elementId && (n.x !== m.x || n.y !== m.y)))
   if (moved.length === 0) return
+  // Only the position changes, so a box keeps the size it was given.
+  const before = (m: DiagramNode) => nodes.find((n) => n.elementId === m.elementId)!
   run(
-    moved.map((m) => nodeOp(diagramId, m)),
-    moved.map((m) => nodeOp(diagramId, nodes.find((n) => n.elementId === m.elementId)!)),
+    moved.map((m) => nodeOp(diagramId, { ...before(m), x: m.x, y: m.y })),
+    moved.map((m) => nodeOp(diagramId, before(m))),
   )
+}
+
+// A box was resized by hand. Dragging a top or left edge moves the box too, so the position is saved with the size.
+export function resizeNode(diagramId: string, elementId: string, box: { x: number; y: number; width: number; height: number }) {
+  const before = model.diagrams[diagramId].nodes.find((n) => n.elementId === elementId)
+  if (!before) return
+  if (before.x === box.x && before.y === box.y && before.width === box.width && before.height === box.height) return
+  run([nodeOp(diagramId, { ...before, ...box })], [nodeOp(diagramId, before)])
 }
 
 // Removes the element from one diagram only; the model keeps it.

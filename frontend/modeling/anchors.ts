@@ -61,3 +61,46 @@ export function endpoints(from: Rect, to: Rect, fromAnchor: Anchor | null, toAnc
   const toPoint = toAnchor ? pointOn(to, toAnchor) : centreOf(to)
   return { from: fromAnchor ?? facing(from, toPoint), to: toAnchor ?? facing(to, fromPoint) }
 }
+
+// A line between two boxes. An end with an anchor of its own is left out of the spreading.
+export type Line = { id: string; fromId: string; toId: string; from: Rect; to: Rect; fromAnchor?: Anchor | null; toAnchor?: Anchor | null }
+
+// Lines that end on the same side of the same box would lie on top of each other. This gives each of them its
+// own place along that side, evenly spaced, with the line from the box that is further up or left coming first so the
+// lines do not cross. It returns the new place for each end that was moved, and leaves a lone line where it is.
+export function spreadEnds(lines: Line[]): Record<string, { from?: number; to?: number }> {
+  const groups = new Map<string, { id: string; end: 'from' | 'to'; along: number }[]>()
+
+  for (const line of lines) {
+    const ends = endpoints(line.from, line.to, line.fromAnchor ?? null, line.toAnchor ?? null)
+    const ours = [
+      { end: 'from' as const, box: line.fromId, side: ends.from.side, own: line.fromAnchor, other: centreOf(line.to) },
+      { end: 'to' as const, box: line.toId, side: ends.to.side, own: line.toAnchor, other: centreOf(line.from) },
+    ]
+    for (const e of ours) {
+      if (e.own) continue
+      const key = `${e.box}:${e.side}`
+      const along = e.side === 'top' || e.side === 'bottom' ? e.other.x : e.other.y
+      groups.set(key, [...(groups.get(key) ?? []), { id: line.id, end: e.end, along }])
+    }
+  }
+
+  const result: Record<string, { from?: number; to?: number }> = {}
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    group.sort((a, b) => a.along - b.along || a.id.localeCompare(b.id))
+    group.forEach((e, i) => {
+      result[e.id] = { ...result[e.id], [e.end]: (i + 1) / (group.length + 1) }
+    })
+  }
+  return result
+}
+
+// The anchor a handle stands for. A cross is named after its side and place, such as "top-0.25", and an arrow
+// is named after its side, such as "arrow-right", and stands for the middle of that side.
+export function anchorFromHandle(id?: string | null): Anchor | null {
+  const side = SIDES.find((s) => id?.startsWith(`${s}-`) || id === `arrow-${s}`)
+  if (!side || !id) return null
+  const offset = id.startsWith('arrow-') ? 0.5 : Number(id.slice(side.length + 1))
+  return Number.isFinite(offset) ? { side, offset } : null
+}

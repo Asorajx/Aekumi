@@ -7,7 +7,7 @@ import type { Element, Snapshot } from '../../shared/schema'
 
 const cls = (id: string, name: string, attributes: [string, string][]): Element => ({
   id, type: 'class', name, description: '', parentId: null,
-  properties: { attributes: attributes.map(([n, t], i) => ({ id: `${id}-a${i}`, name: n, type: t })) },
+  properties: { attributes: attributes.map(([n, t], i) => ({ id: `${id}-a${i}`, name: n, type: t })), operations: [] },
 })
 
 const block = (id: string, type: 'container' | 'datastore', name: string, technology: string): Element => ({

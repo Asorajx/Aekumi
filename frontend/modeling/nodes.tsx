@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Handle, Position } from '@xyflow/react'
+import { Handle, NodeResizer, Position } from '@xyflow/react'
 import type { NodeProps } from '@xyflow/react'
 import type { ArchType } from '../../shared/schema'
-import { CloseIcon, PlusIcon } from '../components/icons'
-import { addAttribute, removeAttribute, setTechnology, updateAttribute, updateElement, useModel } from '../core/model'
+import { addMember, removeMember, setTechnology, updateElement, updateMember, useModel } from '../core/model'
+import type { ListName } from '../core/model'
 import { SIDES, SLOTS } from './anchors'
-import { formatAttribute, parseAttribute } from './attributeText'
+import { formatMember, parseMember } from './attributeText'
 
 
 /* =========================
@@ -14,11 +14,27 @@ import { formatAttribute, parseAttribute } from './attributeText'
 
 const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left }
 
+// Four arrows outside the box, one on each side, shown when pointing at it or when it is selected.
+// Dragging one starts a line, which can be dropped on another box.
+const ARROWS = [
+  { side: 'top', turn: 0, place: { top: -34, left: 'calc(50% - 12px)' } },
+  { side: 'right', turn: 90, place: { right: -34, top: 'calc(50% - 12px)' } },
+  { side: 'bottom', turn: 180, place: { bottom: -34, left: 'calc(50% - 12px)' } },
+  { side: 'left', turn: 270, place: { left: -34, top: 'calc(50% - 12px)' } },
+] as const
+
 // Small dots along each edge, shown when pointing at the node. Dragging from one starts a line,
 // and a line dropped near one snaps to it. Every dot can start or end a line.
 function Anchors() {
   return (
     <>
+      {ARROWS.map(({ side, turn, place }) => (
+        <Handle key={`arrow-${side}`} id={`arrow-${side}`} type="source" position={POSITION[side]} className="arrow" style={{ ...place, transform: 'none' }}>
+          <svg viewBox="0 0 24 24" width={22} height={22} style={{ transform: `rotate(${turn}deg)` }} aria-hidden="true">
+            <path d="M12 3l9 10h-6v8H9v-8H3z" />
+          </svg>
+        </Handle>
+      ))}
       {SIDES.flatMap((side) =>
         SLOTS.map((slot) => (
           <Handle
@@ -36,6 +52,25 @@ function Anchors() {
 }
 
 
+// True while the pointer is over the box or the arrows around it. It lingers a moment, so the pointer
+// can cross the small gap between the box and an arrow.
+function useHover() {
+  const [hovering, setHovering] = useState(false)
+  const timer = useRef(0)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return {
+    hovering,
+    onMouseEnter: () => {
+      clearTimeout(timer.current)
+      setHovering(true)
+    },
+    onMouseLeave: () => {
+      timer.current = window.setTimeout(() => setHovering(false), 250)
+    },
+  }
+}
+
+
 /* =========================
    Inline text box
    ========================= */
@@ -46,13 +81,14 @@ type InputProps = {
   placeholder?: string
   onSave: (text: string) => void
   onDone: () => void
+  onEnter?: (text: string) => void // Replaces the default of finishing, for lists where Enter starts the next line.
   onTab?: (direction: 1 | -1, text: string) => void
   onEmptyBackspace?: () => void
 }
 
 // The text is edited in place, with only a caret. It saves on Enter, Tab or when it loses focus, and cancels on
 // Escape. All the text is selected when it opens.
-function InlineInput({ label, value, placeholder, onSave, onDone, onTab, onEmptyBackspace }: InputProps) {
+function InlineInput({ label, value, placeholder, onSave, onDone, onEnter, onTab, onEmptyBackspace }: InputProps) {
   const settled = useRef(false)
   const inputRef = useRef<HTMLSpanElement>(null)
 
@@ -108,7 +144,8 @@ function InlineInput({ label, value, placeholder, onSave, onDone, onTab, onEmpty
         if (e.key === 'Enter') {
           e.preventDefault()
           finish(text, true)
-          onDone()
+          if (onEnter) onEnter(text)
+          else onDone()
         } else if (e.key === 'Escape') {
           finish(text, false)
           onDone()
@@ -126,9 +163,9 @@ function InlineInput({ label, value, placeholder, onSave, onDone, onTab, onEmpty
   )
 }
 
-// Clicking the name of a node that was already selected starts editing it, like renaming a file.
+// Clicking a node that was already selected starts editing the part that was clicked, like renaming a file.
 // A drag does not count, and neither does the first click on a node that was not selected.
-function useRenameOnClick(selected: boolean, start: () => void) {
+function useEditOnClick(selected: boolean, start: (click: React.MouseEvent) => void) {
   const press = useRef({ x: 0, y: 0, wasSelected: false })
 
   return {
@@ -137,7 +174,7 @@ function useRenameOnClick(selected: boolean, start: () => void) {
     },
     onClick: (e: React.MouseEvent) => {
       const { x, y, wasSelected } = press.current
-      if (wasSelected && e.detail === 1 && Math.hypot(e.clientX - x, e.clientY - y) < 4) start()
+      if (wasSelected && e.detail === 1 && Math.hypot(e.clientX - x, e.clientY - y) < 4) start(e)
     },
   }
 }
@@ -149,28 +186,77 @@ const saveName = (id: string, current: string, text: string) => {
 }
 
 // The diagram can ask a node to start renaming, for example from the right-click menu or when it is created.
-type NodeData = { elementId: string; renaming?: boolean; onEditDone?: () => void }
+type NodeData = { elementId: string; renaming?: boolean; onEditDone?: () => void; onResize?: (box: { x: number; y: number; width: number; height: number }) => void; onTabOut?: (direction: 1 | -1) => void }
+
+// The height a box needs for its content: its parts one under the other, plus its padding and border.
+function naturalHeight(box: HTMLElement) {
+  const style = getComputedStyle(box)
+  const parts = [...box.children].filter((child) => getComputedStyle(child).position !== 'absolute')
+  const inside = parts.reduce((total, part) => total + (part as HTMLElement).offsetHeight, 0)
+  return Math.ceil(inside + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + (box.offsetHeight - box.clientHeight))
+}
+
+// The handles to drag a selected box bigger or smaller, like the edges and corners of a window.
+// A box cannot be made smaller than it starts out, and it grows by itself when its content needs more room.
+function Resizer({ visible, onResize, content }: { visible: boolean; onResize?: NodeData['onResize']; content: React.RefObject<HTMLElement | null> }) {
+  // The least height is what the content needs, measured when a handle is first pressed.
+  const [minHeight, setMinHeight] = useState(40)
+  return (
+    <NodeResizer
+      isVisible={visible}
+      minWidth={160}
+      minHeight={minHeight}
+      onResizeStart={() => content.current && setMinHeight(naturalHeight(content.current))}
+      onResizeEnd={(_, box) => onResize?.(box)}
+      handleClassName="resize-handle"
+      lineClassName="resize-line"
+    />
+  )
+}
 
 
 /* =========================
    Class node
    ========================= */
 
-// Double-click, or click a selected name, to edit. Tab walks down the name and the attributes and ends
-// on a blank row for a new one. The + below the attributes starts a new row too.
+// What is being edited: 'name', or a row of one list. A row is 'attributes:id' or 'operations:id', and
+// 'attributes:new' or 'operations:new' is a blank row being typed at the end of the list.
+const LISTS: ListName[] = ['attributes', 'operations']
+
+const LABELS = { attributes: 'Edit attribute', operations: 'Edit operation' }
+const PLACEHOLDERS = { attributes: 'name: type', operations: 'name(): type' }
+
+// Click a selected class, or double-click it, to edit the part you point at, even if that part is empty. Typing a line and pressing
+// Enter starts the next one, and Enter on a blank line finishes. Tab moves down through the name, the
+// attributes and the operations, and Backspace on a blank line removes it.
 export function ClassNode({ data, selected }: NodeProps) {
   const { elements } = useModel()
-  const { elementId, renaming, onEditDone } = data as NodeData
+  const { elementId, renaming, onEditDone, onResize, onTabOut } = data as NodeData
   const el = elements[elementId]
-  const [editing, setEditing] = useState<string | null>(null) // 'name', 'new' (a row being typed) or an attribute's id
+  const [editing, setEditing] = useState<string | null>(null)
   const [draftKey, setDraftKey] = useState(0)
-  const renameOnClick = useRenameOnClick(selected, () => setEditing('name'))
+  const box = useRef<HTMLDivElement>(null)
+  const { hovering, ...hover } = useHover()
+
+  const target = (e: React.MouseEvent) => (e.target as HTMLElement).closest('[data-edit]')?.getAttribute('data-edit')
+  const editOnClick = useEditOnClick(selected, (e) => {
+    const next = target(e)
+    if (next) setEditing(next)
+  })
+  const editOnDoubleClick = (e: React.MouseEvent) => {
+    const next = target(e)
+    if (next) setEditing(next)
+  }
 
   // The node list updates a moment later, so the element can be missing for one frame.
   if (!el || el.type !== 'class') return null
 
-  const attributes = el.properties.attributes
-  const order = ['name', ...attributes.map((a) => a.id)]
+  const { attributes, operations, stereotype, hideAttributes, hideOperations } = el.properties
+  const members = { attributes, operations }
+
+  // A class can leave out its attributes or its operations.
+  const shown = LISTS.filter((list) => !(list === 'attributes' ? hideAttributes : hideOperations))
+  const order = ['name', ...shown.flatMap((list) => [...members[list].map((m) => `${list}:${m.id}`), `${list}:new`])]
 
   const stop = () => {
     setEditing(null)
@@ -179,78 +265,89 @@ export function ClassNode({ data, selected }: NodeProps) {
   const go = (next: string) => {
     onEditDone?.()
     setEditing(next)
-    if (next === 'new') setDraftKey((k) => k + 1) // A fresh, empty box each time.
+    if (next.endsWith(':new')) setDraftKey((k) => k + 1) // A fresh, empty box each time.
   }
-  const neighbour = (current: string, direction: 1 | -1) => {
-    const next = order[order.indexOf(current) + direction]
-    return next ?? (direction === 1 ? 'new' : null)
+  const neighbour = (current: string, direction: 1 | -1) => order[order.indexOf(current) + direction] ?? null
+  // Tab never leaves the diagram. After the last field it goes on to the next box, and before the first one, back.
+  const tab = (current: string, direction: 1 | -1) => {
+    const next = neighbour(current, direction)
+    if (next) go(next)
+    else {
+      stop()
+      onTabOut?.(direction)
+    }
   }
 
-  return (
-    <div className={`class-node${selected ? ' selected' : ''}`}>
-      <Anchors />
-      <div className="class-name" onDoubleClick={() => setEditing('name')} {...renameOnClick}>
-        {editing === 'name' || renaming ? (
-          <InlineInput
-            label="Edit name"
-            value={el.name}
-            onSave={(text) => saveName(el.id, el.name, text)}
-            onDone={stop}
-            onTab={(direction) => {
-              const next = neighbour('name', direction)
-              next ? go(next) : stop()
-            }}
-          />
-        ) : (
-          el.name
-        )}
-      </div>
-      <ul className="class-attributes">
-        {attributes.map((a) => (
-          <li key={a.id} onDoubleClick={() => setEditing(a.id)}>
-            {editing === a.id ? (
+  // One list of rows, with a blank row at the end while one is being typed.
+  const rows = (list: ListName) => (
+    <ul key={list} className={`class-members class-${list}`} data-edit={`${list}:new`}>
+      {members[list].map((m) => {
+        const key = `${list}:${m.id}`
+        return (
+          <li key={m.id} data-edit={key}>
+            {editing === key ? (
               <InlineInput
-                label="Edit attribute"
-                value={formatAttribute(a)}
-                onSave={(text) => updateAttribute(el.id, a.id, parseAttribute(text, a))}
+                label={LABELS[list]}
+                value={formatMember(list, m)}
+                // A row with its text cleared is removed.
+                onSave={(text) => (text.trim() ? updateMember(el.id, list, m.id, parseMember(list, text, m)) : removeMember(el.id, list, m.id))}
                 onDone={stop}
-                onTab={(direction) => {
-                  const next = neighbour(a.id, direction)
-                  next ? go(next) : stop()
-                }}
+                onEnter={() => go(`${list}:new`)}
+                onTab={(direction) => tab(key, direction)}
                 onEmptyBackspace={() => {
-                  removeAttribute(el.id, a.id)
-                  go(neighbour(a.id, -1) ?? 'name')
+                  removeMember(el.id, list, m.id)
+                  go(neighbour(key, -1) ?? 'name')
                 }}
               />
             ) : (
-              <>
-                <span>{formatAttribute(a)}</span>
-                <button className="node-button nodrag" aria-label="Remove attribute" onClick={() => removeAttribute(el.id, a.id)}><CloseIcon size={12} /></button>
-              </>
+              formatMember(list, m)
             )}
           </li>
-        ))}
-        {editing === 'new' && (
-          <li>
+        )
+      })}
+      {editing === `${list}:new` && (
+        <li>
+          <InlineInput
+            key={draftKey}
+            label={LABELS[list]}
+            value=""
+            placeholder={PLACEHOLDERS[list]}
+            // A new row only exists once something is typed, so giving up leaves nothing behind.
+            onSave={(text) => {
+              const typed = parseMember(list, text, { name: '', type: 'string' })
+              if (typed.name) addMember(el.id, list, typed)
+            }}
+            onDone={stop}
+            onEnter={(text) => (text.trim() ? go(`${list}:new`) : stop())}
+            onTab={(direction, text) => (direction === 1 && text.trim() ? go(`${list}:new`) : tab(`${list}:new`, direction))}
+            onEmptyBackspace={() => go(neighbour(`${list}:new`, -1) ?? 'name')}
+          />
+        </li>
+      )}
+    </ul>
+  )
+
+  return (
+    <div ref={box} className={`class-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} onDoubleClick={editOnDoubleClick} {...editOnClick} {...hover}>
+      <Anchors />
+      <Resizer visible={selected} onResize={onResize} content={box} />
+      <div className="class-head">
+        {stereotype && <span className="class-stereotype">«{stereotype}»</span>}
+        <div className="class-name" data-edit="name">
+          {editing === 'name' || renaming ? (
             <InlineInput
-              key={draftKey}
-              label="Edit attribute"
-              value=""
-              placeholder="name: type"
-              // A new attribute only exists once something is typed, so giving up leaves nothing behind.
-              onSave={(text) => {
-                const typed = parseAttribute(text, { name: '', type: 'string' })
-                if (typed.name) addAttribute(el.id, typed)
-              }}
+              label="Edit name"
+              value={el.name}
+              onSave={(text) => saveName(el.id, el.name, text)}
               onDone={stop}
-              onTab={(direction, text) => (direction === 1 ? (text.trim() ? go('new') : stop()) : go(order[order.length - 1]))}
-              onEmptyBackspace={() => go(order[order.length - 1])}
+              onTab={(direction) => tab('name', direction)}
             />
-          </li>
-        )}
-      </ul>
-      <button className="node-button node-add nodrag" aria-label="Add attribute" onClick={() => go('new')}><PlusIcon size={12} /></button>
+          ) : (
+            el.name
+          )}
+        </div>
+      </div>
+      {shown.map((list) => rows(list))}
     </div>
   )
 }
@@ -272,10 +369,12 @@ export const TYPE_LABELS: Record<ArchType, string> = {
 // Double-click, or click a selected name, to edit it. Tab moves from the name to the technology line.
 export function ArchNode({ data, selected }: NodeProps) {
   const { elements } = useModel()
-  const { elementId, renaming, onEditDone } = data as NodeData
+  const { elementId, renaming, onEditDone, onResize, onTabOut } = data as NodeData
   const el = elements[elementId]
   const [editing, setEditing] = useState<'name' | 'technology' | null>(null)
-  const renameOnClick = useRenameOnClick(selected, () => setEditing('name'))
+  const renameOnClick = useEditOnClick(selected, () => setEditing('name'))
+  const box = useRef<HTMLDivElement>(null)
+  const { hovering, ...hover } = useHover()
 
   if (!el || el.type === 'class') return null
 
@@ -289,8 +388,9 @@ export function ArchNode({ data, selected }: NodeProps) {
   }
 
   return (
-    <div className={`arch-node${selected ? ' selected' : ''}`}>
+    <div ref={box} className={`arch-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
       <Anchors />
+      <Resizer visible={selected} onResize={onResize} content={box} />
       <div className="arch-type">{TYPE_LABELS[el.type]}</div>
       <div className="arch-name" onDoubleClick={() => setEditing('name')} {...renameOnClick}>
         {editing === 'name' || renaming ? (
@@ -299,7 +399,13 @@ export function ArchNode({ data, selected }: NodeProps) {
             value={el.name}
             onSave={(text) => saveName(el.id, el.name, text)}
             onDone={stop}
-            onTab={(direction) => (direction === 1 ? go('technology') : stop())}
+            onTab={(direction) => {
+              if (direction === 1) go('technology')
+              else {
+                stop()
+                onTabOut?.(-1)
+              }
+            }}
           />
         ) : (
           el.name
@@ -314,7 +420,13 @@ export function ArchNode({ data, selected }: NodeProps) {
             placeholder="Technology"
             onSave={(text) => setTechnology(el.id, text.trim())}
             onDone={stop}
-            onTab={(direction) => (direction === -1 ? go('name') : stop())}
+            onTab={(direction) => {
+              if (direction === -1) go('name')
+              else {
+                stop()
+                onTabOut?.(1)
+              }
+            }}
           />
         ) : (
           el.properties.technology || <span className="node-placeholder">Technology</span>

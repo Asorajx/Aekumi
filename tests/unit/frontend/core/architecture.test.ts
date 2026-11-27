@@ -9,7 +9,7 @@ import {
    Fixtures
    ========================= */
 
-const order: Element = { id: 'order', type: 'class', name: 'Order', description: '', parentId: null, properties: { attributes: [] } }
+const order: Element = { id: 'order', type: 'class', name: 'Order', description: '', parentId: null, properties: { attributes: [], operations: [] } }
 
 const snapshot: Snapshot = {
   file: 'x.aekumi',

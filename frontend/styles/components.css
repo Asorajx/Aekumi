@@ -87,6 +87,17 @@
   color: var(--text);
 }
 
+/* A button with nothing to do, such as Undo with no steps left, is faded and does not react. */
+.icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.icon-button:disabled:hover {
+  background: none;
+  color: var(--text-faint);
+}
+
 
 /* =========================
    Icons
@@ -245,7 +256,7 @@ textarea {
   grid-template-columns: 1fr auto;
 }
 
-.menu-parent[aria-expanded="true"] {
+.menu-item[aria-expanded="true"] {
   background: var(--surface-raised);
 }
 

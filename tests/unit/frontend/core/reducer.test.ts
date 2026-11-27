@@ -8,7 +8,7 @@ import type { Model } from '../../../../frontend/core/reducer'
    Fixtures
    ========================= */
 
-const element = (id: string): Element => ({ id, type: 'class', name: id, description: '', parentId: null, properties: { attributes: [] } })
+const element = (id: string): Element => ({ id, type: 'class', name: id, description: '', parentId: null, properties: { attributes: [], operations: [] } })
 const task = (id: string, elementIds: string[]): Task => ({ id, title: id, description: '', status: 'backlog', position: 1, elementIds })
 
 // Two elements in one diagram, one relationship between them, and a task linked to both.

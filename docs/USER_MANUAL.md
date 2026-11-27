@@ -35,23 +35,29 @@ Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architectu
 
 - **Add** (above the diagram) opens a list. **Add class** puts a new class on the diagram with its name selected, so you can type the name straight away. You can also right-click empty space on the page to open the same list and add one there.
 - To rename a class later, double-click its name, click the name of a class that is already selected, or press **F2**.
-- Click the **+** at the bottom of a class to add an attribute. Type it as `name: type`, for example `total: number`.
-  - **Tab** saves it and opens the next row, so you can type several attributes in a row. **Shift+Tab** goes back up. Press **Enter** to finish.
-  - A blank row is never saved. **Escape** cancels an edit.
-  - Double-click an attribute to change it. Press **Backspace** in an empty attribute to delete it, or use the **×** that shows when you point at it.
-- To connect two classes, point at one to show its anchor dots, then drag from a dot to the other class. The line snaps to the nearest dot and uses the side that faces the other class, so it moves round the edges as you move the classes.
+- A class has a name, a list of attributes and a list of operations. Double-click the one you want to change, even if it is empty, or click it while the class is selected, then type. Each line is one attribute or operation.
+  - Type an attribute as `name: type`, for example `total: number`, and an operation as `name(parameters): type`, for example `add(item, count): void`.
+  - Start a line with **+**, **-**, **#** or **~** to mark it public, private, protected or package, for example `- total: number`.
+  - **Enter** saves the line and starts the next one. **Enter** on a blank line finishes. **Tab** saves it and moves down through the name, the attributes and the operations, and **Shift+Tab** goes back up. After the last field, **Tab** goes on to the name of the next class: one that this class points to, otherwise the nearest. **Shift+Tab** goes back the way it came. Tab stays on the diagram, so it never moves to the buttons around it until you click one. Typed lines are fields that fill the whole line, so you can click anywhere along a line to edit it.
+  - Clear a line and save it, or press **Backspace** in a blank line, to delete it. **Escape** cancels an edit.
+- **Add** also offers **Add boundary class**, **Add control class** and **Add entity class**. These show the stereotype, such as «boundary», above the name.
+- Right-click a class for more:
+  - **Turn into** changes it to a boundary, control or entity class, or to **None** for a plain class.
+  - **Remove attributes** and **Remove operations** take that list off the class, with its lines, for a class that does not need one. Use **Undo** to bring it back. The menu then offers **Add attributes** or **Add operations** to show the list again.
+- To connect two classes, point at one to show an arrow on each side and small crosses along its edges. Drag from an arrow or a cross to the other class. The line starts at the arrow or cross you dragged from and ends at the cross you dropped it on, and it keeps those places when you add more lines. If you drop it anywhere else on the class, that end uses the side that faces the other class, so it moves round the edges as you move the classes. A selected class shows its resize handles instead of crosses, so start from one of its arrows. You can draw as many lines as you like between the same classes. Lines that end on the same side of a class are spaced out along it, so each one can be seen.
 - To place the end of a line exactly where you want it, hold **Ctrl** while you drop it on the edge of a class. That end then stays where you put it.
 
 ### Architecture diagram
 
 - **Add** offers System, Container, Component, External system, Datastore and Screen. Double-click its name to rename it. Select it and double-click the technology line to note what it is built with, such as React or PostgreSQL. Right-click empty space to add one at that spot.
-- Connect elements the same way as classes, with anchor dots and Ctrl. The connection means "uses".
+- Connect elements the same way as classes, with the arrows, crosses and Ctrl. The connection means "uses".
 - Some connections are not allowed, so they will not snap into place: a datastore or external system cannot use anything, and nothing can use a screen.
 
 ### Working on a diagram
 
 - Click an element to select it. Hold **Shift** and click to select several, or drag across empty space to select everything inside the box.
 - Drag an element to move it. When several are selected, they move together.
+- Select an element and drag one of its eight handles (the corners and the middle of each side), or any edge, to resize it like a window. It cannot be made smaller than 160 wide or smaller than its content, and it grows by itself when its content needs more room. **Undo** puts the old size back.
 - To move around the canvas, hold **Ctrl** and drag on empty space. The mouse wheel zooms.
 - The **Add** list also shows elements you already made on another diagram. It is the same element, so changing its name or details changes it everywhere.
 - Select one or more elements and press **Ctrl+C**, then **Ctrl+V** to paste new copies, named "... copy". Connections between the copied elements are copied too. Copies are new elements, not the same one shown again. They can be pasted into another diagram too, and **Paste** in the right-click menu on empty space puts them where you click.
@@ -59,7 +65,7 @@ Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architectu
   - **Remove from diagram** (or the **Delete** key) takes it off this diagram only. The element stays in the model and on other diagrams.
   - **Delete from model** removes it for good, from every diagram, with its connections and task links. The menu shows where it is used first.
   - If the element has tasks, they are listed at the bottom of the menu. Click one to open it on the board.
-- Deleting a connection removes it from every diagram.
+- Click a line to select it, then press **Delete** or **Backspace** to remove it. Deleting a connection removes it from every diagram, and **Undo** brings it back.
 - **Grid** and **Snap to grid** are in the View menu. Snap makes elements line up with the grid as you move them.
 
 The canvas is an A4 page. It grows by whole pages when an element is moved past its edge.
