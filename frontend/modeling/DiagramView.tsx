@@ -19,6 +19,7 @@ import { anchorFromHandle, nearestOnEdge, spreadEnds } from './anchors'
 import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
 import ConnectionLine from './ConnectionLine'
+import { ConnectingContext } from './connecting'
 import { ArchNode, ClassNode, TYPE_LABELS } from './nodes'
 import { clipboard } from './clipboard'
 import { GRID, gridStep, pageBounds } from './page'
@@ -385,6 +386,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
         <button className="icon-button" aria-label="Undo" disabled={!canUndo} onClick={undo}><UndoIcon /></button>
         <button className="icon-button" aria-label="Redo" disabled={!canRedo} onClick={redo}><RedoIcon /></button>
       </header>
+      <ConnectingContext.Provider value={setConnecting}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -435,6 +437,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
       >
         <Sheet page={page} grid={grid} />
       </ReactFlow>
+      </ConnectingContext.Provider>
       {addMenu && <ContextMenu x={addMenu.x} y={addMenu.y} items={addItems()} onClose={() => setAddMenu(null)} />}
       {paneMenu && <ContextMenu x={paneMenu.x} y={paneMenu.y} items={paneItems(paneMenu.at)} onClose={() => setPaneMenu(null)} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.id)} onClose={() => setMenu(null)} />}

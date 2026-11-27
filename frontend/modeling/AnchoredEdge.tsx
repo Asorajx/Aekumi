@@ -8,6 +8,7 @@ import { endpoints, pointOn } from './anchors'
 import type { Rect } from './anchors'
 import { elbowAxis, elbowSegments, OUTER, outerBend, outerSide, pathCorners } from './elbow'
 import ElbowHandle from './ElbowHandle'
+import EndHandle from './EndHandle'
 import type { Drag } from './ElbowHandle'
 import { END_SHAPES } from './lineEnds'
 import { roundedPath, trimEnds } from './linePath'
@@ -20,6 +21,7 @@ import { lineOf } from './lineStyle'
    ========================= */
 
 const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left }
+const OPPOSITE = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' } as const
 
 // The measured box of a node, in diagram coordinates. Null until the node has been measured.
 export function rectOf(node: InternalNode): Rect | null {
@@ -65,21 +67,27 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
     from: fromAnchor || spread?.from === undefined ? found.from : { ...found.from, offset: spread.from },
     to: toAnchor || spread?.to === undefined ? found.to : { ...found.to, offset: spread.to },
   }
-  const start = pointOn(from, ends.from)
-  const end = pointOn(to, ends.to)
+  // An end that is being dragged follows the pointer, and meets its class from the side that faces the other end.
+  const moving = dragged?.moving
+  const sides = {
+    from: moving?.end === 'from' ? (moving.side ?? OPPOSITE[ends.to.side]) : ends.from.side,
+    to: moving?.end === 'to' ? (moving.side ?? OPPOSITE[ends.from.side]) : ends.to.side,
+  }
+  const start = moving?.end === 'from' ? moving.point : pointOn(from, ends.from)
+  const end = moving?.end === 'to' ? moving.point : pointOn(to, ends.to)
 
   const look = lineOf(relationship)
-  const outer = look.elbow ? outerSide(ends.from.side, ends.to.side) : null
+  const outer = look.elbow ? outerSide(sides.from, sides.to) : null
   const offset = dragged?.out ?? relationship.elbowOut ?? OUTER
-  const axis = look.elbow ? (elbowAxis(ends.from.side, ends.to.side) ?? outer?.axis ?? null) : null
+  const axis = look.elbow ? (elbowAxis(sides.from, sides.to) ?? outer?.axis ?? null) : null
   const [path, middleX, middleY] = look.elbow
     ? getSmoothStepPath({
         sourceX: start.x,
         sourceY: start.y,
-        sourcePosition: POSITION[ends.from.side],
+        sourcePosition: POSITION[sides.from],
         targetX: end.x,
         targetY: end.y,
-        targetPosition: POSITION[ends.to.side],
+        targetPosition: POSITION[sides.to],
         borderRadius: 3,
         offset,
         stepPosition: dragged?.fraction ?? relationship.elbowAt ?? 0.5,
@@ -126,7 +134,7 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
       />
       {selected && (
         <EdgeLabelRenderer>
-          {segments.length > 0 && (
+          {!moving && segments.length > 0 && (
             <ElbowHandle
               id={id}
               axis={axis ?? undefined}
@@ -136,11 +144,13 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
               outer={outer?.sign}
               fromBox={from}
               toBox={to}
-              fromSide={ends.from.side}
-              toSide={ends.to.side}
+              fromSide={sides.from}
+              toSide={sides.to}
               onDrag={setDragged}
             />
           )}
+          <EndHandle id={id} end="from" at={start} onDrag={setDragged} />
+          <EndHandle id={id} end="to" at={end} onDrag={setDragged} />
           <LineToolbar
             id={id}
             relationship={relationship}

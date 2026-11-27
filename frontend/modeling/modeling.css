@@ -204,6 +204,27 @@
   inset: 0 calc(50% - 1px);
 }
 
+/* The handle on each end of a selected line, to join the line to another class. The circle is small, and the area
+   around it can be grabbed too. */
+.line-end-handle {
+  position: absolute;
+  z-index: 9;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  pointer-events: all;
+  cursor: crosshair;
+}
+
+.line-end-handle::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+}
+
 /* The toolbar beside a selected line. */
 .line-toolbar {
   position: absolute;

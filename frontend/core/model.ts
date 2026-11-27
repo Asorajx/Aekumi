@@ -321,6 +321,32 @@ export function setRelationshipType(id: string, type: RelationshipType) {
   run([{ t: 'relationship', relationship: { ...rest, type } }], [{ t: 'relationship', relationship: before }])
 }
 
+// Whether an end of a line can be moved to an element: not onto the element at its other end, and only where the rules
+// allow a line between the two.
+export function canReconnect(id: string, end: 'from' | 'to', elementId: string): boolean {
+  const line = model.relationships[id]
+  if (!line || !model.elements[elementId]) return false
+  const from = end === 'from' ? elementId : line.from
+  const to = end === 'to' ? elementId : line.to
+  return from !== to && allowedRelationshipTypes(model.elements[from].type, model.elements[to].type).length > 0
+}
+
+// One end of a line is moved to another class, or to another cross of the same one. The end lets go of the crosses it had
+// and takes the ones it is given, if any, and the other end is left as it was. The kind and look of the line stay.
+// A line from a class to itself, or between two elements the rules do not allow, is ignored.
+export function reconnectRelationship(id: string, end: 'from' | 'to', elementId: string, ends: Pick<Relationship, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'>) {
+  const before = model.relationships[id]
+  if (!before || !canReconnect(id, end, elementId)) return
+  const from = end === 'from' ? elementId : before.from
+  const to = end === 'to' ? elementId : before.to
+  const kinds = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type)
+  const side = end === 'from' ? { fromAnchor: undefined, drawnFrom: undefined } : { toAnchor: undefined, drawnTo: undefined }
+  const type = kinds.includes(before.type) ? before.type : kinds[0]
+  const relationship: Relationship = { ...before, type, from, to, ...side, ...ends }
+  if (JSON.stringify(relationship) === JSON.stringify(before)) return
+  run([{ t: 'relationship', relationship }], [{ t: 'relationship', relationship: before }])
+}
+
 // The rules pick the type; a connection they do not allow is ignored.
 export function addRelationship(from: string, to: string, anchors: Pick<Relationship, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'> = {}) {
   const type = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type)[0]

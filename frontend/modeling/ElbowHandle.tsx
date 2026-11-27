@@ -13,8 +13,9 @@ import { GRID } from './page'
    Elbow handle
    ========================= */
 
-// What a drag has changed so far: where the bend is, or the crosses the ends have moved to.
-export type Drag = { fraction?: number; out?: number; fromAnchor?: Anchor; toAnchor?: Anchor }
+// What a drag has changed so far: where the bend is, the crosses the ends have moved to, or where an end is being
+// dragged to.
+export type Drag = { fraction?: number; out?: number; fromAnchor?: Anchor; toAnchor?: Anchor; moving?: { end: 'from' | 'to'; point: Point; side?: Anchor['side'] } }
 
 type Props = {
   id: string

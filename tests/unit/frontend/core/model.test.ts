@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import {
-  addClass, addMember, addRelationship, addTask, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, redo, removeMember, setRelationshipType, setStereotype, undo, updateElement, updateMember, updateRelationship,
+  addClass, addMember, addRelationship, addTask, canReconnect, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, reconnectRelationship, redo, removeMember, setRelationshipType, setStereotype, undo, updateElement, updateMember, updateRelationship,
 } from '../../../../frontend/core/model'
 
 
@@ -11,6 +11,8 @@ import {
 
 const a: Element = { id: 'a', type: 'class', name: 'Order', description: '', parentId: null, properties: { attributes: [], operations: [] } }
 const b: Element = { ...a, id: 'b', name: 'Line' }
+const c: Element = { ...a, id: 'c', name: 'Customer' }
+const database: Element = { id: 'db', type: 'datastore', name: 'Database', description: '', parentId: null, properties: { technology: '' } }
 
 const snapshot: Snapshot = {
   file: 'x.aekumi',
@@ -102,6 +104,56 @@ describe('store actions', () => {
     undo()
     expect(getModel().relationships.r1.drawnTo).toEqual({ side: 'left', offset: 0.25 })
     expect(getModel().relationships.r1.drawnFrom).toBeUndefined()
+  })
+
+  describe('reconnectRelationship', () => {
+    beforeEach(() => loadModel({ ...structuredClone(snapshot), elements: [a, b, c, database] }))
+
+    it('moves one end of a line to another class, and undo puts it back', () => {
+      updateRelationship('r1', { fromAnchor: { side: 'top', offset: 0.5 }, drawnTo: { side: 'left', offset: 0.25 } })
+      reconnectRelationship('r1', 'to', 'c', { drawnTo: { side: 'bottom', offset: 0.75 } })
+      const line = getModel().relationships.r1
+      expect([line.from, line.to]).toEqual(['a', 'c'])
+      expect(line.drawnTo).toEqual({ side: 'bottom', offset: 0.75 })
+      expect(line.fromAnchor).toEqual({ side: 'top', offset: 0.5 }) // The other end is left as it was.
+      undo()
+      expect(getModel().relationships.r1.to).toBe('b')
+      expect(getModel().relationships.r1.drawnTo).toEqual({ side: 'left', offset: 0.25 })
+    })
+
+    it('lets go of the crosses of the end that moved, unless it is given new ones', () => {
+      updateRelationship('r1', { toAnchor: { side: 'left', offset: 0.5 }, drawnTo: { side: 'left', offset: 0.25 } })
+      reconnectRelationship('r1', 'to', 'c', {})
+      expect(getModel().relationships.r1.toAnchor).toBeUndefined()
+      expect(getModel().relationships.r1.drawnTo).toBeUndefined()
+    })
+
+    it('can put the same end on another cross of the same class', () => {
+      reconnectRelationship('r1', 'from', 'a', { drawnFrom: { side: 'bottom', offset: 0.25 } })
+      expect(getModel().relationships.r1.drawnFrom).toEqual({ side: 'bottom', offset: 0.25 })
+    })
+
+    it('ignores a line that would join a class to itself, or two elements the rules do not allow', () => {
+      write.mockClear()
+      reconnectRelationship('r1', 'to', 'a', {})
+      reconnectRelationship('r1', 'to', 'db', {})
+      expect(getModel().relationships.r1.to).toBe('b')
+      expect(write).not.toHaveBeenCalled()
+    })
+
+    it('says which classes an end can be moved to', () => {
+      expect(canReconnect('r1', 'to', 'c')).toBe(true)
+      expect(canReconnect('r1', 'to', 'a')).toBe(false) // A line from a class to itself.
+      expect(canReconnect('r1', 'to', 'db')).toBe(false) // The rules do not allow it.
+      expect(canReconnect('r1', 'to', 'nowhere')).toBe(false)
+    })
+
+    it('keeps the kind and the look of the line', () => {
+      setRelationshipType('r1', 'composition')
+      updateRelationship('r1', { dashed: true, width: 3 })
+      reconnectRelationship('r1', 'from', 'c', {})
+      expect(getModel().relationships.r1).toMatchObject({ type: 'composition', dashed: true, width: 3, from: 'c' })
+    })
   })
 
   it('updateRelationship saves where an elbow line bends, and undo puts it back', () => {
