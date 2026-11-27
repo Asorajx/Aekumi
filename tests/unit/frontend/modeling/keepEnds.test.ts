@@ -42,6 +42,14 @@ describe('keepEnds', () => {
     expect(keepEnds(before, after, new Set(['b']), [line(drawn)])).toEqual({ r: { drawnFrom: undefined, drawnTo: undefined } })
   })
 
+  it('does not count a frame the line passes through, such as a system boundary round both ends', () => {
+    const before = { a: box(20, 20), b: box(300, 120), frame: { x: 0, y: 0, width: 500, height: 300 } }
+    const after = { a: box(20, 20), b: box(300, 20), frame: before.frame }
+    const drawn = { drawnFrom: { side: 'right' as const, offset: 0.5 }, drawnTo: { side: 'left' as const, offset: 0.5 } }
+    expect(keepEnds(before, after, new Set(['b']), [line(drawn)])).toEqual({ r: { drawnFrom: undefined, drawnTo: undefined } }) // A frame is a box like any other...
+    expect(keepEnds(before, after, new Set(['b']), [line(drawn)], new Set(['frame']))).toEqual({}) // ...unless it is named as a frame.
+  })
+
   it('lets the ends choose again when the line would lie on top of another line', () => {
     const before = { a: box(0, 0), b: box(300, 300), c: box(0, 100), d: box(300, 100) }
     const after = { a: box(0, 0), b: box(300, 0), c: box(0, 0), d: box(300, 0) }

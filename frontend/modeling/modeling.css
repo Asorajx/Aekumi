@@ -161,7 +161,8 @@
 
 /* The arrows are put away while a line is being drawn, so only the dots are left to drop it on. */
 .connecting .class-node .arrow,
-.connecting .arch-node .arrow {
+.connecting .arch-node .arrow,
+.connecting .usecase-node .arrow {
   opacity: 0;
   pointer-events: none;
 }
@@ -213,6 +214,17 @@
 
 .elbow-segment.upright:hover::after {
   inset: 0 calc(50% - 1px);
+}
+
+/* What a kind of line is called, written on the line, such as include. */
+.line-label {
+  position: absolute;
+  z-index: 8;
+  padding: 0 var(--space-1);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  pointer-events: none;
 }
 
 /* The handle on each end of a selected line, to join the line to another class. The circle is small, and the area
@@ -496,4 +508,146 @@
 .arch-node:hover .node-placeholder,
 .arch-node.selected .node-placeholder {
   opacity: 1;
+}
+
+
+/* =========================
+   Use Case Nodes
+   ========================= */
+
+.react-flow__node-actor,
+.react-flow__node-usecase,
+.react-flow__node-boundary {
+  display: flex;
+}
+
+.react-flow__node-actor > .usecase-node,
+.react-flow__node-usecase > .usecase-node,
+.react-flow__node-boundary > .usecase-node {
+  flex: 1;
+}
+
+.usecase-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--node-border);
+  text-align: center;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.usecase-node:hover {
+  border-color: var(--text-faint);
+}
+
+.usecase-node.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.usecase-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  font-weight: 600;
+}
+
+/* A use case is an oval. */
+.usecase-node.use_case {
+  min-width: 160px;
+  min-height: 64px;
+  padding: var(--space-2) var(--space-5);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+/* An actor is a figure with its name under it, and only shows a frame when pointed at or selected. */
+.usecase-node.actor {
+  min-width: 88px;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-color: transparent;
+  border-radius: var(--radius-node);
+  color: var(--text-muted);
+}
+
+.usecase-node.actor .usecase-name {
+  color: var(--text);
+}
+
+.usecase-node.actor:hover {
+  border-color: var(--border-strong);
+}
+
+.usecase-node.actor.selected {
+  border-color: var(--accent);
+}
+
+/* A system boundary is a frame with its name at the top. Only its title bar, its frame and its resize handles take the
+   pointer, so the use cases inside it, and the empty space around them, can still be clicked. */
+/* React Flow sets the pointer on every node itself, so this has to override it. */
+.react-flow__node-boundary {
+  pointer-events: none !important;
+}
+
+.usecase-node.system_boundary {
+  min-width: 160px;
+  min-height: 120px;
+  justify-content: flex-start;
+  align-items: stretch;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-node);
+  background: none;
+  pointer-events: none;
+}
+
+.usecase-node.system_boundary .usecase-name,
+.usecase-node.system_boundary .react-flow__resize-control {
+  pointer-events: all;
+}
+
+/* The title bar spans the whole width of the frame, and the name is in the middle of it. */
+.usecase-node.system_boundary .usecase-name {
+  min-height: 30px;
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3)) 0;
+  padding: 0 var(--space-3);
+}
+
+/* A strip along the edge of the frame, with the middle cut out so the use cases inside can still be clicked. */
+.boundary-frame {
+  position: absolute;
+  inset: -4px;
+  pointer-events: all;
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 8px 8px, 8px calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), calc(100% - 8px) 8px, 8px 8px);
+}
+
+
+/* =========================
+   Suggested Class
+   ========================= */
+
+.react-flow__node-suggested {
+  display: flex;
+}
+
+/* A suggestion is faint and dashed until it is accepted. */
+.suggested-node {
+  min-width: 160px;
+  border-style: dashed;
+  opacity: 0.75;
+}
+
+.suggested-node:hover {
+  opacity: 1;
+}
+
+.suggested-actions {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border-top: 1px dashed var(--node-border);
 }

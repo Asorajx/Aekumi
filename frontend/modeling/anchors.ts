@@ -10,7 +10,8 @@ import type { Anchor } from '../../shared/schema'
 
 type Side = Anchor['side']
 export type Point = { x: number; y: number }
-export type Rect = { x: number; y: number; width: number; height: number }
+// An oval is measured by the box around it, and is marked so lines meet its curve and not the corners of the box.
+export type Rect = { x: number; y: number; width: number; height: number; ellipse?: boolean }
 
 // Three anchor points on each side.
 export const SLOTS = [0.25, 0.5, 0.75]
@@ -21,12 +22,18 @@ const nearestSlot = (t: number) => SLOTS.reduce((best, slot) => (Math.abs(slot -
 
 export const centreOf = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
 
-// The point on a rectangle's edge for an anchor.
+// How far in from the side of its box an oval is at a place along that side, as a part of the box (0 in the middle, and
+// more towards the corners). It is the same for the width and the height.
+export const ovalInset = (offset: number) => (1 - Math.sqrt(Math.max(0, 1 - (2 * offset - 1) ** 2))) / 2
+
+// The point on a rectangle's edge for an anchor. On an oval it is where a line straight in from that place on the side of
+// the box meets the curve.
 export function pointOn(r: Rect, a: Anchor): Point {
-  if (a.side === 'top') return { x: r.x + r.width * a.offset, y: r.y }
-  if (a.side === 'bottom') return { x: r.x + r.width * a.offset, y: r.y + r.height }
-  if (a.side === 'left') return { x: r.x, y: r.y + r.height * a.offset }
-  return { x: r.x + r.width, y: r.y + r.height * a.offset }
+  const inset = r.ellipse ? ovalInset(a.offset) : 0
+  if (a.side === 'top') return { x: r.x + r.width * a.offset, y: r.y + r.height * inset }
+  if (a.side === 'bottom') return { x: r.x + r.width * a.offset, y: r.y + r.height * (1 - inset) }
+  if (a.side === 'left') return { x: r.x + r.width * inset, y: r.y + r.height * a.offset }
+  return { x: r.x + r.width * (1 - inset), y: r.y + r.height * a.offset }
 }
 
 // The anchor that faces a point: the side the line from the centre leaves through, at the nearest anchor point.

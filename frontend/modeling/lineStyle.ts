@@ -17,6 +17,8 @@ const KINDS: Record<Relationship['type'], Pick<Look, 'dashed' | 'start' | 'end'>
   dependency: { dashed: true, start: 'none', end: 'open' },
   uses: { dashed: false, start: 'none', end: 'arrow' },
   realised_by: { dashed: true, start: 'none', end: 'open' },
+  include: { dashed: true, start: 'none', end: 'open' },
+  extend: { dashed: true, start: 'none', end: 'open' },
 }
 
 // The kind gives the look, and anything the user changed on the line itself wins over it.

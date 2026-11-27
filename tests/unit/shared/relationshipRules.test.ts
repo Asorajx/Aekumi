@@ -35,6 +35,26 @@ describe('allowedRelationshipTypes', () => {
     expect(allowedRelationshipTypes('class', 'component')).toEqual([])
   })
 
+  it('links an actor to a use case in either direction with a plain association', () => {
+    expect(allowedRelationshipTypes('actor', 'use_case')).toEqual(['association'])
+    expect(allowedRelationshipTypes('use_case', 'actor')).toEqual(['association'])
+  })
+
+  it('lets one use case include or extend another, or be a special case of it', () => {
+    expect(allowedRelationshipTypes('use_case', 'use_case')).toEqual(['include', 'extend', 'generalisation'])
+  })
+
+  it('lets one actor be a special case of another, and nothing else', () => {
+    expect(allowedRelationshipTypes('actor', 'actor')).toEqual(['generalisation'])
+  })
+
+  it('does not link a system boundary to anything, or mix use cases with classes', () => {
+    expect(allowedRelationshipTypes('system_boundary', 'use_case')).toEqual([])
+    expect(allowedRelationshipTypes('actor', 'system_boundary')).toEqual([])
+    expect(allowedRelationshipTypes('actor', 'class')).toEqual([])
+    expect(allowedRelationshipTypes('class', 'use_case')).toEqual([])
+  })
+
   it('does not mix classes and building blocks otherwise', () => {
     expect(allowedRelationshipTypes('class', 'container')).toEqual([])
     expect(allowedRelationshipTypes('datastore', 'class')).toEqual([])
@@ -52,5 +72,15 @@ describe('canPlaceInDiagram', () => {
       expect(canPlaceInDiagram('architecture', type)).toBe(true)
       expect(canPlaceInDiagram('class', type)).toBe(false)
     }
+  })
+
+  it('puts actors, use cases and system boundaries in use case diagrams only', () => {
+    for (const type of ['actor', 'use_case', 'system_boundary'] as const) {
+      expect(canPlaceInDiagram('usecase', type)).toBe(true)
+      expect(canPlaceInDiagram('class', type)).toBe(false)
+      expect(canPlaceInDiagram('architecture', type)).toBe(false)
+    }
+    expect(canPlaceInDiagram('usecase', 'class')).toBe(false)
+    expect(canPlaceInDiagram('usecase', 'container')).toBe(false)
   })
 })

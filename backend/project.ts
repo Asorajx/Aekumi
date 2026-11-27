@@ -23,7 +23,7 @@ export const releaseLock = (file: string) => fs.rmSync(lockPath(file), { force: 
    Open and create
    ========================= */
 
-const SCHEMA_VERSION = 3
+const SCHEMA_VERSION = 4
 
 const TASK_SCHEMA = `
   CREATE TABLE task (
@@ -42,6 +42,8 @@ const TASK_SCHEMA = `
 const MIGRATIONS: Record<number, string> = {
   2: TASK_SCHEMA,
   3: 'ALTER TABLE diagram_node ADD COLUMN width REAL; ALTER TABLE diagram_node ADD COLUMN height REAL;',
+  // A diagram can follow another one, and remembers the suggestions that were dismissed.
+  4: "ALTER TABLE diagram ADD COLUMN source_id TEXT; ALTER TABLE diagram ADD COLUMN dismissed TEXT NOT NULL DEFAULT '[]';",
 }
 
 const SCHEMA = `
@@ -56,7 +58,7 @@ const SCHEMA = `
     to_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE,
     properties TEXT NOT NULL DEFAULT '{}'
   );
-  CREATE TABLE diagram (id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL);
+  CREATE TABLE diagram (id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL, source_id TEXT, dismissed TEXT NOT NULL DEFAULT '[]');
   CREATE TABLE diagram_node (
     diagram_id TEXT NOT NULL REFERENCES diagram(id) ON DELETE CASCADE,
     element_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE,
@@ -71,7 +73,7 @@ export function createProject(file: string) {
   db.pragma('foreign_keys = ON')
   db.exec(SCHEMA + TASK_SCHEMA)
   db.prepare('INSERT INTO meta VALUES (?, ?)').run('schema_version', String(SCHEMA_VERSION))
-  db.prepare('INSERT INTO diagram VALUES (?, ?, ?)').run('d1', 'class', 'Diagram 1')
+  db.prepare('INSERT INTO diagram (id, type, name) VALUES (?, ?, ?)').run('d1', 'class', 'Diagram 1')
   return db
 }
 
@@ -107,8 +109,15 @@ export function load(db: Database.Database, file: string, untitled = false): Sna
     Relationship.parse({ id: r.id, type: r.type, from: r.from_id, to: r.to_id, ...JSON.parse(r.properties) }),
   )
   const nodes = db.prepare('SELECT * FROM diagram_node').all() as { diagram_id: string; element_id: string; x: number; y: number; width: number | null; height: number | null }[]
-  const diagrams = (db.prepare('SELECT * FROM diagram').all() as { id: string; type: DiagramType; name: string }[]).map(
-    (d): Diagram => ({ ...d, nodes: nodes.filter((n) => n.diagram_id === d.id).map((n) => ({ elementId: n.element_id, x: n.x, y: n.y, ...(n.width === null ? {} : { width: n.width }), ...(n.height === null ? {} : { height: n.height }) })) }),
+  const diagrams = (db.prepare('SELECT * FROM diagram').all() as { id: string; type: DiagramType; name: string; source_id: string | null; dismissed: string }[]).map(
+    (d): Diagram => ({
+      id: d.id,
+      type: d.type,
+      name: d.name,
+      ...(d.source_id ? { sourceId: d.source_id } : {}),
+      ...(JSON.parse(d.dismissed).length ? { dismissed: JSON.parse(d.dismissed) as string[] } : {}),
+      nodes: nodes.filter((n) => n.diagram_id === d.id).map((n) => ({ elementId: n.element_id, x: n.x, y: n.y, ...(n.width === null ? {} : { width: n.width }), ...(n.height === null ? {} : { height: n.height }) })),
+    }),
   )
   const links = db.prepare('SELECT * FROM task_element ORDER BY rowid').all() as { task_id: string; element_id: string }[]
   const tasks = (db.prepare('SELECT * FROM task').all() as Record<string, string | number>[]).map((r) =>
@@ -159,8 +168,8 @@ export function apply(db: Database.Database, op: Op) {
     // Updates the row if it exists instead of replacing it, because replacing would also delete the diagram's nodes.
     case 'diagram':
       db.prepare(
-        'INSERT INTO diagram (id, type, name) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name',
-      ).run(op.diagram.id, op.diagram.type, op.diagram.name)
+        'INSERT INTO diagram (id, type, name, source_id, dismissed) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, source_id = excluded.source_id, dismissed = excluded.dismissed',
+      ).run(op.diagram.id, op.diagram.type, op.diagram.name, op.diagram.sourceId ?? null, JSON.stringify(op.diagram.dismissed ?? []))
       break
     case 'task': {
       const t = Task.parse(op.task)

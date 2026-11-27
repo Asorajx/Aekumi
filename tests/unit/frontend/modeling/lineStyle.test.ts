@@ -23,6 +23,11 @@ describe('lineOf', () => {
     expect(lineOf(line('aggregation')).end).toBe('none')
   })
 
+  it('draws include and extend as dashed lines with an open arrowhead', () => {
+    expect(lineOf(line('include'))).toMatchObject({ dashed: true, start: 'none', end: 'open' })
+    expect(lineOf(line('extend'))).toMatchObject({ dashed: true, start: 'none', end: 'open' })
+  })
+
   it('draws generalisation with a hollow triangle, and realisation the same but dashed', () => {
     expect(lineOf(line('generalisation'))).toMatchObject({ dashed: false, end: 'triangle' })
     expect(lineOf(line('realisation'))).toMatchObject({ dashed: true, end: 'triangle' })

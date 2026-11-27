@@ -14,6 +14,26 @@ const block = (id: string, type: 'container' | 'datastore', name: string, techno
   id, type, name, description: '', parentId: null, properties: { technology },
 })
 
+const useCase = (id: string, type: 'actor' | 'use_case' | 'system_boundary', name: string): Element => ({
+  id, type, name, description: '', parentId: null, properties: {},
+})
+
+// The use cases of the Thryft sample, in the places they are drawn.
+const THRYFT: [string, string][] = [
+  ['filter', 'Filter by Condition Grade'],
+  ['restock', 'Set Restock Alert'],
+  ['track', 'Track Trade in'],
+  ['book', 'Book Trade in Pick-up'],
+  ['join', 'Join Thryft Club'],
+  ['pay', 'Pay with Thryft Credits'],
+  ['payment', 'Make Payment'],
+  ['reject', 'Reject Trade in Item'],
+  ['grade', 'Grade Trade-in Items'],
+  ['charity', 'Add Charity Collection'],
+  ['slots', 'Open Pick up Slots'],
+]
+const THRYFT_SPOTS = [[340, 60], [340, 130], [340, 200], [340, 270], [340, 340], [600, 200], [560, 300], [340, 450], [600, 450], [340, 530], [340, 600]]
+
 const sample: Snapshot = {
   file: 'Sample.aekumi',
   untitled: false,
@@ -24,12 +44,25 @@ const sample: Snapshot = {
     block('web', 'container', 'Web App', 'React'),
     block('api', 'container', 'API', 'Node.js'),
     block('db', 'datastore', 'Database', 'PostgreSQL'),
+    useCase('platform', 'system_boundary', 'Thryft Platform'),
+    useCase('customer-actor', 'actor', 'Customer'),
+    useCase('admin-actor', 'actor', 'Admin'),
+    useCase('staff', 'actor', 'Grading Staff'),
+    ...THRYFT.map(([id, name]) => useCase(id, 'use_case', name)),
   ],
   relationships: [
     { id: 'r1', type: 'association', from: 'customer', to: 'order' },
     { id: 'r2', type: 'association', from: 'order', to: 'line' },
     { id: 'r3', type: 'uses', from: 'web', to: 'api' },
     { id: 'r4', type: 'uses', from: 'api', to: 'db' },
+    ...['filter', 'restock', 'track', 'book', 'join'].map((id) => ({ id: `c-${id}`, type: 'association' as const, from: 'customer-actor', to: id, endEnd: 'none' as const })),
+    { id: 's-grade', type: 'association', from: 'staff', to: 'grade', endEnd: 'none' },
+    { id: 'a-charity', type: 'association', from: 'admin-actor', to: 'charity', endEnd: 'none' },
+    { id: 'a-slots', type: 'association', from: 'admin-actor', to: 'slots', endEnd: 'none' },
+    { id: 'i-book', type: 'include', from: 'book', to: 'payment' },
+    { id: 'i-join', type: 'include', from: 'join', to: 'payment' },
+    { id: 'e-pay', type: 'extend', from: 'pay', to: 'payment' },
+    { id: 'e-reject', type: 'extend', from: 'reject', to: 'grade' },
   ],
   diagrams: [
     {
@@ -39,6 +72,16 @@ const sample: Snapshot = {
     {
       id: 'd2', type: 'architecture', name: 'Architecture',
       nodes: [{ elementId: 'web', x: 40, y: 80 }, { elementId: 'api', x: 300, y: 80 }, { elementId: 'db', x: 560, y: 80 }],
+    },
+    {
+      id: 'd3', type: 'usecase', name: 'Thryft use cases',
+      nodes: [
+        { elementId: 'platform', x: 300, y: 20, width: 620, height: 660 },
+        { elementId: 'customer-actor', x: 60, y: 200 },
+        { elementId: 'admin-actor', x: 60, y: 560 },
+        { elementId: 'staff', x: 960, y: 450 },
+        ...THRYFT.map(([id], i) => ({ elementId: id, x: THRYFT_SPOTS[i][0], y: THRYFT_SPOTS[i][1] })),
+      ],
     },
   ],
   tasks: [

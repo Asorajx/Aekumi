@@ -65,6 +65,7 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
                 <div className="empty-actions">
                   <button className="button" onClick={() => onOpenId(addDiagram('class'))}>Class diagram</button>
                   <button className="button" onClick={() => onOpenId(addDiagram('architecture'))}>Architecture diagram</button>
+                  <button className="button" onClick={() => onOpenId(addDiagram('usecase'))}>Use case diagram</button>
                 </div>
               </div>
             )}

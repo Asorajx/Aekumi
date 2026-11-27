@@ -5,11 +5,11 @@ import {
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
-import { ARCH_TYPES, STEREOTYPES } from '../../shared/schema'
+import { ARCH_TYPES, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
 import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
-  addClass, addElement, addRelationship, deleteElement, deleteRelationship, getModel, moveNodes, pasteElements, placeElement, redo, removeFromDiagram, resizeNode, setCompartment, setStereotype, undo,
+  acceptSuggestions, addClass, addElement, addRelationship, deleteElement, deleteRelationship, dismissSuggestions, getModel, moveNodes, pasteElements, placeElement, redo, removeFromDiagram, resizeNode, setCompartment, setStereotype, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
@@ -20,14 +20,18 @@ import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
 import ConnectionLine from './ConnectionLine'
 import { ConnectingContext } from './connecting'
-import { ArchNode, ClassNode, TYPE_LABELS } from './nodes'
+import { ArchNode, ClassNode, SuggestedNode, TYPE_LABELS, USE_CASE_LABELS, UseCaseNode } from './nodes'
+import { ghostSpots } from './ghosts'
 import { clipboard } from './clipboard'
 import { GRID, gridStep, pageBounds } from './page'
 import { nextBox } from './tabOrder'
 import type { Rect } from './anchors'
 import './modeling.css'
 
-const nodeTypes = { class: ClassNode, arch: ArchNode }
+const nodeTypes = { class: ClassNode, arch: ArchNode, actor: UseCaseNode, usecase: UseCaseNode, boundary: UseCaseNode, suggested: SuggestedNode }
+
+// The kind of node that draws an element.
+const NODE_TYPE = { class: 'class', actor: 'actor', use_case: 'usecase', system_boundary: 'boundary' } as const
 const edgeTypes = { anchored: AnchoredEdge }
 
 
@@ -110,19 +114,26 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   // Pasted elements are all selected once their nodes exist.
   const pastedSelect = useRef<Set<string>>(new Set())
 
+  // What the diagram this one follows suggests, shown faint under the rest until it is accepted or dismissed.
+  const suggestions = suggestionsFor(diagramId)
+  const suggestionKey = suggestions.map((c) => c.key).join(',')
+  const spots = ghostSpots(suggestions)
+
   // Rebuild from the model, keeping React Flow's measured sizes.
   useEffect(() => {
     // Read now, because the update below may run after these are cleared.
     const pasted = pastedSelect.current
     const pending = pendingSelect.current
-    setNodes((prev) =>
-      diagram.nodes.map((n) => {
+    setNodes((prev) => [
+      ...diagram.nodes.map((n) => {
         const old = prev.find((p) => p.id === n.elementId)
         return {
           ...old,
           id: n.elementId,
-          type: getModel().elements[n.elementId]?.type === 'class' ? 'class' : 'arch',
+          type: NODE_TYPE[getModel().elements[n.elementId]?.type as keyof typeof NODE_TYPE] ?? 'arch',
           position: { x: n.x, y: n.y },
+          // A system boundary stays behind the use cases in it.
+          zIndex: getModel().elements[n.elementId]?.type === 'system_boundary' ? -1 : undefined,
           // A resized box keeps its width, and its height is the least it can be. The sizes React Flow sets while a handle
           // is dragged are cleared, because the model now holds them.
           width: undefined,
@@ -138,10 +149,25 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
           selected: pasted.size ? pasted.has(n.elementId) : pending ? n.elementId === pending : old?.selected,
         }
       }),
-    )
+      ...suggestions.map((c, i): Node => ({
+        id: `suggested:${c.key}`,
+        type: 'suggested',
+        position: spots[i],
+        data: {
+          name: c.name,
+          stereotype: c.stereotype,
+          onAccept: () => acceptSuggestions(diagramId, [c.key], { [c.key]: spots[i] }),
+          onDismiss: () => dismissSuggestions(diagramId, [c.key]),
+        },
+        draggable: false,
+        selectable: false,
+        deletable: false,
+        focusable: false,
+      })),
+    ])
     if (diagram.nodes.some((n) => n.elementId === pendingSelect.current)) pendingSelect.current = null
     if ([...pastedSelect.current].some((id) => diagram.nodes.some((n) => n.elementId === id))) pastedSelect.current = new Set()
-  }, [diagram.nodes, renameId, setNodes])
+  }, [diagram.nodes, renameId, suggestionKey, setNodes])
 
   // A rename for an element that is gone, for example after Undo, must not reopen if it comes back.
   useEffect(() => {
@@ -220,7 +246,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   // Shift+Tab goes back the way it came.
   const tabTo = (from: string, direction: 1 | -1) => {
     const boxes: Record<string, Rect> = {}
-    getNodes().forEach((n) => (boxes[n.id] = { x: n.position.x, y: n.position.y, width: n.measured?.width ?? 0, height: n.measured?.height ?? 0 }))
+    getNodes().filter((n) => n.type !== 'suggested').forEach((n) => (boxes[n.id] = { x: n.position.x, y: n.position.y, width: n.measured?.width ?? 0, height: n.measured?.height ?? 0 }))
     const lines = Object.values(getModel().relationships).filter((r) => r.from in boxes && r.to in boxes)
     const trail = tabTrail.current.at(-1) === from ? tabTrail.current : [from]
     let target: string
@@ -241,7 +267,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
       const inCanvas = (e.target as HTMLElement).closest('.react-flow') && !(e.target as HTMLElement).closest('[contenteditable]')
       if (e.key === 'Tab' && inCanvas) {
         e.preventDefault()
-        const chosen = nodes.find((n) => n.selected) ?? nodes[0]
+        const chosen = nodes.find((n) => n.selected) ?? nodes.find((n) => n.type !== 'suggested')
         if (!chosen) return
         if (chosen.selected) tabTo(chosen.id, e.shiftKey ? -1 : 1)
         else editBox(chosen.id)
@@ -281,12 +307,13 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
     for (const node of getModel().diagrams[diagramId].nodes) {
       const size = getInternalNode(node.elementId)?.measured
       if (!size?.width || !size.height) continue
-      before[node.elementId] = { x: node.x, y: node.y, width: size.width, height: size.height }
+      before[node.elementId] = { x: node.x, y: node.y, width: size.width, height: size.height, ...(getModel().elements[node.elementId]?.type === 'use_case' && { ellipse: true }) }
       const move = moves.find((m) => m.elementId === node.elementId)
       after[node.elementId] = { ...before[node.elementId], ...(move && { x: move.x, y: move.y }) }
     }
     const lines = Object.values(getModel().relationships).filter((r) => before[r.from] && before[r.to])
-    moveNodes(diagramId, moves, keepEnds(before, after, new Set(moves.map((m) => m.elementId)), lines))
+    const frames = new Set(Object.keys(before).filter((id) => getModel().elements[id]?.type === 'system_boundary'))
+    moveNodes(diagramId, moves, keepEnds(before, after, new Set(moves.map((m) => m.elementId)), lines, frames))
   }
 
   // A new line starts out on the arrow or cross it was drawn from and the cross it was dropped on. When a box is moved,
@@ -325,7 +352,9 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
             { label: 'Add class', onSelect: () => justAdded(addClass(diagramId, place)) },
             ...STEREOTYPES.map((s) => ({ label: `Add ${s} class`, onSelect: () => justAdded(addClass(diagramId, place, s)) })),
           ]
-        : ARCH_TYPES.map((t) => ({ label: `Add ${TYPE_LABELS[t].toLowerCase()}`, onSelect: () => justAdded(addElement(diagramId, t, place)) }))
+        : diagram.type === 'usecase'
+          ? USE_CASE_TYPES.map((t) => ({ label: `Add ${USE_CASE_LABELS[t].toLowerCase()}`, onSelect: () => justAdded(addElement(diagramId, t, place)) }))
+          : ARCH_TYPES.map((t) => ({ label: `Add ${TYPE_LABELS[t].toLowerCase()}`, onSelect: () => justAdded(addElement(diagramId, t, place)) }))
     const existing: ContextItem[] = hidden.map((e) => ({
       label: `Add ${e.name}`,
       detail: 'Existing',
@@ -383,6 +412,11 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
           <PlusIcon />
           Add
         </button>
+        {suggestions.length > 0 && (
+          <button className="button" onClick={() => acceptSuggestions(diagramId, suggestions.map((c) => c.key), Object.fromEntries(suggestions.map((c, i) => [c.key, spots[i]])))}>
+            Accept all
+          </button>
+        )}
         <button className="icon-button" aria-label="Undo" disabled={!canUndo} onClick={undo}><UndoIcon /></button>
         <button className="icon-button" aria-label="Redo" disabled={!canRedo} onClick={redo}><RedoIcon /></button>
       </header>

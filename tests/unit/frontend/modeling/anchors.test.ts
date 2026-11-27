@@ -24,6 +24,35 @@ describe('pointOn', () => {
   })
 })
 
+describe('pointOn for an oval', () => {
+  const oval = { ...node, ellipse: true }
+
+  it('keeps the middle of each side, which is on the oval already', () => {
+    expect(pointOn(oval, { side: 'top', offset: 0.5 })).toEqual(at(50, 0))
+    expect(pointOn(oval, { side: 'left', offset: 0.5 })).toEqual(at(0, 30))
+  })
+
+  it('moves the other places in to the edge of the oval, straight in from where they were', () => {
+    const top = pointOn(oval, { side: 'top', offset: 0.25 })
+    expect(top.x).toBe(25)
+    expect(top.y).toBeCloseTo(4.02, 1)
+    const left = pointOn(oval, { side: 'left', offset: 0.25 })
+    expect(left.x).toBeCloseTo(6.7, 1)
+    expect(left.y).toBe(15)
+    const bottom = pointOn(oval, { side: 'bottom', offset: 0.75 })
+    expect(bottom.x).toBe(75)
+    expect(bottom.y).toBeCloseTo(55.98, 1)
+    const right = pointOn(oval, { side: 'right', offset: 0.75 })
+    expect(right.x).toBeCloseTo(93.3, 1)
+    expect(right.y).toBe(45)
+  })
+
+  it('lands on the oval itself', () => {
+    const p = pointOn(oval, { side: 'top', offset: 0.1 })
+    expect(((p.x - 50) / 50) ** 2 + ((p.y - 30) / 30) ** 2).toBeCloseTo(1, 5)
+  })
+})
+
 describe('facing', () => {
   it('uses the side that faces the other node', () => {
     expect(facing(node, at(400, 30)).side).toBe('right')

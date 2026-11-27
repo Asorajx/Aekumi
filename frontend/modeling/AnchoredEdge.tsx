@@ -10,7 +10,7 @@ import { elbowAxis, elbowSegments, OUTER, outerBend, outerSide, pathCorners } fr
 import ElbowHandle from './ElbowHandle'
 import EndHandle from './EndHandle'
 import type { Drag } from './ElbowHandle'
-import { END_SHAPES } from './lineEnds'
+import { END_SHAPES, LINE_LABELS } from './lineEnds'
 import { roundedPath, trimEnds } from './linePath'
 import LineToolbar from './LineToolbar'
 import { lineOf } from './lineStyle'
@@ -27,7 +27,7 @@ const OPPOSITE = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' } 
 export function rectOf(node: InternalNode): Rect | null {
   const { width, height } = node.measured
   if (!width || !height) return null
-  return { x: node.internals.positionAbsolute.x, y: node.internals.positionAbsolute.y, width, height }
+  return { x: node.internals.positionAbsolute.x, y: node.internals.positionAbsolute.y, width, height, ...(node.type === 'usecase' && { ellipse: true }) }
 }
 
 // The spread holds a new place along the side for an end that shares it with other lines.
@@ -132,6 +132,13 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
         style={{ strokeWidth: look.width, strokeDasharray: look.dashed ? '8 5' : undefined }}
         interactionWidth={14}
       />
+      {LINE_LABELS[relationship.type] && (
+        <EdgeLabelRenderer>
+          <div className="line-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${middleX}px, ${middleY}px)` }}>
+            {LINE_LABELS[relationship.type]}
+          </div>
+        </EdgeLabelRenderer>
+      )}
       {selected && (
         <EdgeLabelRenderer>
           {!moving && segments.length > 0 && (

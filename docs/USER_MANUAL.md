@@ -30,7 +30,7 @@ A project you opened from a file saves every change by itself. To keep a copy un
 
 ## Diagrams
 
-Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architecture diagram**. Double-click a diagram's name in the sidebar to rename it. Press Enter or click away to save, or Escape to keep the old name. Point at it and click **×** to delete it. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
+Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture diagram** or a **Use case diagram**. Double-click a diagram's name in the sidebar to rename it. Press Enter or click away to save, or Escape to keep the old name. Right-click a diagram's name in the sidebar to rename it or delete it. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
 
 ### Class diagram
 
@@ -60,6 +60,21 @@ Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architectu
 - **Add** offers System, Container, Component, External system, Datastore and Screen. Double-click its name to rename it. Select it and double-click the technology line to note what it is built with, such as React or PostgreSQL. Right-click empty space to add one at that spot.
 - Connect elements the same way as classes, with the arrows, crosses and Ctrl. The connection means "uses".
 - Some connections are not allowed, so they will not snap into place: a datastore or external system cannot use anything, and nothing can use a screen.
+
+### Use case diagram
+
+- **Add** offers Actor, Use case and System boundary. Double-click the name to rename it. An actor is drawn as a figure, a use case as an oval, and a system boundary as a frame with its name at the top. Right-click empty space to add one at that spot.
+- A system boundary is only a frame to put use cases in. Take hold of its name to move it, and select it to resize it. You can click the use cases inside it, and the empty space around them, as usual. It takes no lines.
+- Connect actors and use cases the same way as classes, with the arrows, crosses and Ctrl. An actor and a use case are joined by a plain **Association**, with no arrowhead.
+- A line between two use cases starts as an **Include**. Select it and choose **Open arrow (Extend)** from the end shape menu to make it an **Extend**, or **Triangle (Generalisation)** to make it a special case. Include and extend are dashed, with an open arrowhead and the word written on the line. Two actors can be joined by a **Generalisation**.
+
+### Class diagram from a use case diagram
+
+- Right-click a use case diagram's name in the sidebar and choose **Create class diagram**. The new diagram follows the use case diagram and suggests classes for what is drawn there.
+- Each use case suggests a controller class, such as **PlaceOrderController**, which does the work. A use case that an actor takes part in also suggests a page, such as **PlaceOrderPage**, which is what the actor works with, joined to its controller. A page and its controller are shown side by side. Entity classes, the things the system keeps, are not suggested because they cannot be told from the names. Add them yourself.
+- Suggestions are shown faint and dashed, and they are not part of the model yet. Click the tick on one to accept it, or the **×** to dismiss it. **Accept all** accepts them all, and **Undo** takes back an accept or a dismiss.
+- An accepted class is an ordinary class that you can edit and move. Accepting classes also draws the lines between them: each page is joined to its controller, and include and extend become a dependency between the controllers.
+- A suggestion you accepted or dismissed is not suggested again, and one you did not touch stays until you do. Suggestions for new actors and use cases appear as you draw them.
 
 ### Working on a diagram
 

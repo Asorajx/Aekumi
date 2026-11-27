@@ -93,3 +93,93 @@ export const CheckIcon = ({ size }: Props) => (
     <path d="M5 12.5l4.5 4.5L19 7.5" />
   </Icon>
 )
+
+
+/* =========================
+   Element and diagram icons
+   ========================= */
+
+// A class: a box with its name, attributes and operations in three parts.
+export const ClassIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="4" y="3" width="16" height="18" rx="2" />
+    <path d="M4 9h16M4 15h16" />
+  </Icon>
+)
+
+export const ActorIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="12" cy="6" r="3" />
+    <path d="M12 9v7M6 12h12M12 16l-4 5M12 16l4 5" />
+  </Icon>
+)
+
+export const UseCaseIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <ellipse cx="12" cy="12" rx="9" ry="6" />
+  </Icon>
+)
+
+// A system boundary: a frame with a name at the top.
+export const BoundaryIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3" y="4" width="18" height="16" rx="1" />
+    <path d="M8 8h8" />
+  </Icon>
+)
+
+export const BlockIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3" y="6" width="18" height="12" rx="2" />
+  </Icon>
+)
+
+export const ComponentIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="6" y="4" width="15" height="16" rx="2" />
+    <path d="M3 9h6M3 15h6" />
+  </Icon>
+)
+
+export const DatabaseIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <ellipse cx="12" cy="6" rx="8" ry="3" />
+    <path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+  </Icon>
+)
+
+export const ScreenIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3" y="4" width="18" height="12" rx="2" />
+    <path d="M9 20h6M12 16v4" />
+  </Icon>
+)
+
+export const ExternalIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3" y="6" width="18" height="12" rx="2" strokeDasharray="3 3" />
+  </Icon>
+)
+
+// A diagram is drawn as a small picture of what it holds: boxes joined by a line, layers, or an oval and a figure.
+export const ClassDiagramIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3" y="3" width="8" height="7" rx="1" />
+    <rect x="13" y="14" width="8" height="7" rx="1" />
+    <path d="M7 10v4h6" />
+  </Icon>
+)
+
+export const ArchitectureDiagramIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5" />
+  </Icon>
+)
+
+export const UseCaseDiagramIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="5" cy="7" r="2" />
+    <path d="M5 9v4M2 11h6M5 13l-2 4M5 13l2 4" />
+    <ellipse cx="16" cy="12" rx="6" ry="4" />
+  </Icon>
+)

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Handle, NodeResizer, Position } from '@xyflow/react'
 import type { NodeProps } from '@xyflow/react'
-import type { ArchType } from '../../shared/schema'
+import { isUseCaseType } from '../../shared/schema'
+import type { ArchType, Stereotype, UseCaseType } from '../../shared/schema'
+import { CheckIcon, CloseIcon } from '../components/icons'
 import { addMember, removeMember, setTechnology, updateElement, updateMember, useModel } from '../core/model'
 import type { ListName } from '../core/model'
-import { SIDES, SLOTS } from './anchors'
+import { ovalInset, SIDES, SLOTS } from './anchors'
 import { formatMember, parseMember } from './attributeText'
 
 
@@ -25,7 +27,7 @@ const ARROWS = [
 
 // Small dots along each edge, shown when pointing at the node. Dragging from one starts a line,
 // and a line dropped near one snaps to it. Every dot can start or end a line.
-function Anchors() {
+function Anchors({ oval = false }: { oval?: boolean }) {
   return (
     <>
       {ARROWS.map(({ side, turn, place }) => (
@@ -43,7 +45,11 @@ function Anchors() {
             type="source"
             position={POSITION[side]}
             className="anchor"
-            style={side === 'top' || side === 'bottom' ? { left: `${slot * 100}%` } : { top: `${slot * 100}%` }}
+            style={{
+              ...(side === 'top' || side === 'bottom' ? { left: `${slot * 100}%` } : { top: `${slot * 100}%` }),
+              // On an oval the marks are moved in to its curve, where the lines end.
+              ...(oval && { [side]: `${ovalInset(slot) * 100}%` }),
+            }}
           />
         )),
       )}
@@ -376,7 +382,7 @@ export function ArchNode({ data, selected }: NodeProps) {
   const box = useRef<HTMLDivElement>(null)
   const { hovering, ...hover } = useHover()
 
-  if (!el || el.type === 'class') return null
+  if (!el || el.type === 'class' || isUseCaseType(el.type)) return null
 
   const stop = () => {
     setEditing(null)
@@ -431,6 +437,92 @@ export function ArchNode({ data, selected }: NodeProps) {
         ) : (
           el.properties.technology || <span className="node-placeholder">Technology</span>
         )}
+      </div>
+    </div>
+  )
+}
+
+
+/* =========================
+   Use case nodes
+   ========================= */
+
+export const USE_CASE_LABELS: Record<UseCaseType, string> = { actor: 'Actor', use_case: 'Use case', system_boundary: 'System boundary' }
+
+// A person or system outside the one being drawn, as a stick figure with its name under it.
+function ActorFigure() {
+  return (
+    <svg className="actor-figure" width={36} height={56} viewBox="0 0 36 56" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="18" cy="9" r="7" />
+      <path d="M18 16v20M4 24h28M18 36L6 54M18 36l12 18" />
+    </svg>
+  )
+}
+
+// An actor, a use case (an oval) or a system boundary (a frame to put use cases in). Double-click, or click a selected
+// one, to rename it. Actors and use cases take lines, and a boundary does not. A boundary is picked up by its title bar
+// or by its frame.
+export function UseCaseNode({ data, selected }: NodeProps) {
+  const { elements } = useModel()
+  const { elementId, renaming, onEditDone, onResize, onTabOut } = data as NodeData
+  const el = elements[elementId]
+  const [editing, setEditing] = useState(false)
+  const renameOnClick = useEditOnClick(selected, () => setEditing(true))
+  const box = useRef<HTMLDivElement>(null)
+  const { hovering, ...hover } = useHover()
+
+  if (!el || !isUseCaseType(el.type)) return null
+
+  const stop = () => {
+    setEditing(false)
+    onEditDone?.()
+  }
+
+  return (
+    <div ref={box} className={`usecase-node ${el.type}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
+      {el.type !== 'system_boundary' && <Anchors oval={el.type === 'use_case'} />}
+      {el.type !== 'actor' && <Resizer visible={selected} onResize={onResize} content={box} />}
+      {el.type === 'actor' && <ActorFigure />}
+      {el.type === 'system_boundary' && <div className="boundary-frame" />}
+      <div className="usecase-name" onDoubleClick={() => setEditing(true)} {...renameOnClick}>
+        {editing || renaming ? (
+          <InlineInput
+            label="Edit name"
+            value={el.name}
+            onSave={(text) => saveName(el.id, el.name, text)}
+            onDone={stop}
+            onTab={(direction) => {
+              stop()
+              onTabOut?.(direction)
+            }}
+          />
+        ) : (
+          el.name
+        )}
+      </div>
+    </div>
+  )
+}
+
+
+/* =========================
+   Suggested class
+   ========================= */
+
+type SuggestionData = { name: string; stereotype: Stereotype; onAccept: () => void; onDismiss: () => void }
+
+// A class that another diagram suggests. It is drawn faint and dashed, and is not part of the model until it is accepted.
+export function SuggestedNode({ data }: NodeProps) {
+  const { name, stereotype, onAccept, onDismiss } = data as SuggestionData
+  return (
+    <div className="class-node suggested-node">
+      <div className="class-head">
+        <span className="class-stereotype">«{stereotype}»</span>
+        <div className="class-name">{name}</div>
+      </div>
+      <div className="suggested-actions nodrag">
+        <button className="icon-button" aria-label={`Accept ${name}`} onClick={onAccept}><CheckIcon /></button>
+        <button className="icon-button" aria-label={`Dismiss ${name}`} onClick={onDismiss}><CloseIcon /></button>
       </div>
     </div>
   )

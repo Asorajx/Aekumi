@@ -1,15 +1,57 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import ContextMenu, { below } from '../components/ContextMenu'
-import { ChevronRightIcon, CloseIcon, PlusIcon, SearchIcon } from '../components/icons'
-import { addDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
+import {
+  ActorIcon, ArchitectureDiagramIcon, BlockIcon, BoundaryIcon, ChevronRightIcon, ClassDiagramIcon, ClassIcon, ComponentIcon, DatabaseIcon, ExternalIcon, PlusIcon,
+  ScreenIcon, SearchIcon, UseCaseDiagramIcon, UseCaseIcon,
+} from '../components/icons'
+import type { DiagramType, ElementType } from '../../shared/schema'
+import { addDiagram, createDerivedDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
 import { describeUsage } from '../core/usage'
+
+
+/* =========================
+   Icons
+   ========================= */
+
+type IconComponent = typeof ClassIcon
+
+// A picture of what each diagram is, and of what each element is, so a diagram is not mistaken for a thing in it.
+const DIAGRAM_ICONS: Record<DiagramType, IconComponent> = {
+  class: ClassDiagramIcon,
+  architecture: ArchitectureDiagramIcon,
+  usecase: UseCaseDiagramIcon,
+}
+
+const ELEMENT_ICONS: Record<ElementType, IconComponent> = {
+  class: ClassIcon,
+  actor: ActorIcon,
+  use_case: UseCaseIcon,
+  system_boundary: BoundaryIcon,
+  system: BlockIcon,
+  container: BlockIcon,
+  component: ComponentIcon,
+  external_system: ExternalIcon,
+  datastore: DatabaseIcon,
+  screen: ScreenIcon,
+}
+
+// The name of a row with its icon. A name that is too long for the sidebar is cut short with an ellipsis, and the
+// whole name is its title.
+function RowLabel({ icon: Icon, name }: { icon: IconComponent; name: string }) {
+  return (
+    <>
+      <Icon />
+      <span className="row-text" title={name}>{name}</span>
+    </>
+  )
+}
 
 
 /* =========================
    Diagram row
    ========================= */
 
-type RowProps = { id: string; active: boolean; open: boolean; onToggle: () => void; onOpen: () => void }
+type RowProps = { id: string; active: boolean; open: boolean; onToggle: () => void; onOpen: () => void; onOpenId: (id: string) => void }
 
 // The name of a row while it is renamed. It looks the same as before, with only a caret in it. Enter or clicking
 // away saves, and Escape puts the old name back.
@@ -51,14 +93,21 @@ function RowName({ name, onDone }: { name: string; onDone: (name: string | null)
 }
 
 // A folder in the tree. The arrow shows or hides its elements, and a click opens the diagram.
-// Double-click renames the name where it is.
-function DiagramRow({ id, active, open, onToggle, onOpen }: RowProps) {
+// Double-click renames the name where it is, and right-click opens a menu to create from it, rename or delete it.
+function DiagramRow({ id, active, open, onToggle, onOpen, onOpenId }: RowProps) {
   const { diagrams } = useModel()
   const [editing, setEditing] = useState(false)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const diagram = diagrams[id]
 
   return (
-    <li className={active ? 'active' : ''}>
+    <li
+      className={active ? 'active' : ''}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        setMenu({ x: e.clientX, y: e.clientY })
+      }}
+    >
       <button className="tree-arrow" aria-label={`${open ? 'Collapse' : 'Expand'} ${diagram.name}`} aria-expanded={open} onClick={onToggle}>
         <ChevronRightIcon size={12} />
       </button>
@@ -71,9 +120,23 @@ function DiagramRow({ id, active, open, onToggle, onOpen }: RowProps) {
           }}
         />
       ) : (
-        <button className="row-main" onClick={onOpen} onDoubleClick={() => setEditing(true)}>{diagram.name}</button>
+        <button className="row-main" onClick={onOpen} onDoubleClick={() => setEditing(true)}>
+          <RowLabel icon={DIAGRAM_ICONS[diagram.type]} name={diagram.name} />
+        </button>
       )}
-      <button className="icon-button" aria-label={`Delete ${diagram.name}`} onClick={() => deleteDiagram(id)}><CloseIcon /></button>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            ...(diagram.type === 'usecase' ? [{ label: 'Create class diagram', onSelect: () => onOpenId(createDerivedDiagram(id)) }] : []),
+            { label: 'Rename', onSelect: () => setEditing(true) },
+            'separator',
+            { label: 'Delete', danger: true, onSelect: () => deleteDiagram(id) },
+          ]}
+        />
+      )}
     </li>
   )
 }
@@ -132,7 +195,9 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
         setMenu({ x: ev.clientX, y: ev.clientY, id: elementId })
       }}
     >
-      <button className="row-main" onClick={() => onSelect(elementId, folderId || undefined)}>{elements[elementId].name}</button>
+      <button className="row-main" onClick={() => onSelect(elementId, folderId || undefined)}>
+        <RowLabel icon={ELEMENT_ICONS[elements[elementId].type]} name={elements[elementId].name} />
+      </button>
     </li>
   )
 
@@ -178,7 +243,7 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
                   {f.id === LOOSE ? (
                     <li className="tree-label">Not on a diagram</li>
                   ) : (
-                    <DiagramRow id={f.id} active={f.id === activeId} open={open} onToggle={() => toggle(f.id)} onOpen={() => onOpenDiagram(f.id)} />
+                    <DiagramRow id={f.id} active={f.id === activeId} open={open} onToggle={() => toggle(f.id)} onOpen={() => onOpenDiagram(f.id)} onOpenId={onOpenDiagram} />
                   )}
                   {open && f.shown.map((e) => elementRow(f.id, e))}
                 </Fragment>
@@ -195,6 +260,7 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
           items={[
             { label: 'Class diagram', onSelect: () => onOpenDiagram(addDiagram('class')) },
             { label: 'Architecture diagram', onSelect: () => onOpenDiagram(addDiagram('architecture')) },
+            { label: 'Use case diagram', onSelect: () => onOpenDiagram(addDiagram('usecase')) },
           ]}
         />
       )}

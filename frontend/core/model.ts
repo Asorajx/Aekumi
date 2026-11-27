@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
-import type { ArchType, Attribute, ClassProps, DiagramNode, DiagramType, Element, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task } from '../../shared/schema'
+import { pendingClasses, suggestClasses } from '../../shared/derive'
+import type { SuggestedClass } from '../../shared/derive'
+import { isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
+import type { ArchType, Attribute, ClassProps, DiagramNode, DiagramType, Element, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, reduce } from './reducer'
 import type { Model } from './reducer'
@@ -148,13 +151,77 @@ export const setStereotype = (elementId: string, stereotype?: Stereotype) =>
 export const setTechnology = (elementId: string, technology: string) =>
   updateElement(elementId, { properties: { technology } }, true)
 
-const DIAGRAM_NAMES: Record<DiagramType, string> = { class: 'Diagram', architecture: 'Architecture' }
+const DIAGRAM_NAMES: Record<DiagramType, string> = { class: 'Diagram', architecture: 'Architecture', usecase: 'Use case' }
 
 export function addDiagram(type: DiagramType = 'class') {
   const id = uid()
   const diagram = { id, type, name: `${DIAGRAM_NAMES[type]} ${Object.keys(model.diagrams).length + 1}` }
   run([{ t: 'diagram', diagram }], [{ t: 'diagramDelete', id }])
   return id
+}
+
+// A class diagram that follows a use case diagram: it suggests the boundary and control classes for what is drawn there.
+// It starts out empty, and the suggestions are accepted into it one by one. Returns '' for any other kind of diagram.
+export function createDerivedDiagram(sourceId: string) {
+  const source = model.diagrams[sourceId]
+  if (source?.type !== 'usecase') return ''
+  const id = uid()
+  const diagram = { id, type: 'class' as const, name: `Classes for ${source.name}`, sourceId }
+  run([{ t: 'diagram', diagram }], [{ t: 'diagramDelete', id }])
+  return id
+}
+
+// The class a suggestion was accepted as, by the id of the actor or use case it came from.
+const acceptedClasses = () =>
+  new Map(Object.values(model.elements).flatMap((e) => (e.type === 'class' && e.properties.derivedFrom ? [[e.properties.derivedFrom, e.id] as const] : [])))
+
+// What the use case diagram this diagram follows suggests, leaving out what was accepted or dismissed.
+const suggestionsOf = (diagramId: string) => {
+  const diagram = model.diagrams[diagramId]
+  const source = diagram?.sourceId ? model.diagrams[diagram.sourceId] : undefined
+  if (!diagram || !source) return { diagram, classes: [], lines: [] }
+  return { diagram, ...suggestClasses({ elements: model.elements, relationships: Object.values(model.relationships), onDiagram: source.nodes.map((n) => n.elementId) }) }
+}
+
+export function suggestionsFor(diagramId: string): SuggestedClass[] {
+  const { diagram, classes } = suggestionsOf(diagramId)
+  return diagram ? pendingClasses(classes, new Set(acceptedClasses().keys()), diagram.dismissed ?? []) : []
+}
+
+// Suggestions become real classes, placed where they were shown, with the lines the use case diagram had between them.
+// A line is drawn once both of its classes exist. One undo takes it all back.
+export function acceptSuggestions(diagramId: string, keys: string[], spots: Record<string, Point>) {
+  const { classes, lines } = suggestionsOf(diagramId)
+  const have = acceptedClasses()
+  const fresh = classes.filter((c) => keys.includes(c.key) && !have.has(c.key))
+  if (fresh.length === 0) return
+
+  const made = new Map<string, string>()
+  const ops: Op[] = []
+  fresh.forEach((c, i) => {
+    const id = uid()
+    made.set(c.key, id)
+    const element: Element = {
+      id, type: 'class', name: c.name, description: '', parentId: null,
+      properties: { attributes: [], operations: [], stereotype: c.stereotype, derivedFrom: c.key },
+    }
+    ops.push({ t: 'element', element }, nodeOp(diagramId, { elementId: id, ...(spots[c.key] ?? { x: 60 + i * 30, y: 60 + i * 30 }) }))
+  })
+  for (const line of lines) {
+    const from = made.get(line.from) ?? have.get(line.from)
+    const to = made.get(line.to) ?? have.get(line.to)
+    if (!from || !to || !(made.has(line.from) || made.has(line.to))) continue
+    const exists = Object.values(model.relationships).some((r) => r.type === line.type && ((r.from === from && r.to === to) || (r.from === to && r.to === from)))
+    if (!exists) ops.push({ t: 'relationship', relationship: { id: uid(), type: line.type, from, to } })
+  }
+  run(ops, [...made.values()].map((id) => ({ t: 'elementDelete' as const, id })))
+}
+
+// Suggestions that are not wanted. They are left out from now on, and Undo brings them back.
+export function dismissSuggestions(diagramId: string, keys: string[]) {
+  const { nodes: _nodes, ...before } = model.diagrams[diagramId]
+  const dismissed = [...new Set([...(before.dismissed ?? []), ...keys])]
+  run([{ t: 'diagram', diagram: { ...before, dismissed } }], [{ t: 'diagram', diagram: before }])
 }
 
 export function renameDiagram(id: string, name: string) {
@@ -186,11 +253,21 @@ export function addClass(diagramId: string, at?: Point, stereotype?: Stereotype)
   return id
 }
 
-// Creates a new building block (container, datastore, and so on) and places it in one diagram.
-export function addElement(diagramId: string, type: ArchType, at?: Point) {
+const USE_CASE_NAMES: Record<UseCaseType, string> = { actor: 'New actor', use_case: 'New use case', system_boundary: 'System' }
+
+// A system boundary starts out big enough to hold use cases.
+const BOUNDARY_SIZE = { width: 380, height: 260 }
+
+// Creates a new building block (container, datastore, and so on), or an actor, use case or system boundary, and places it
+// in one diagram.
+export function addElement(diagramId: string, type: ArchType | UseCaseType, at?: Point) {
   const id = uid()
-  const element: Element = { id, type, name: `New ${type.replace('_', ' ')}`, description: '', parentId: null, properties: { technology: '' } }
-  run([{ t: 'element', element }, nodeOp(diagramId, nextNode(diagramId, id, at))], [{ t: 'elementDelete', id }])
+  const base = { id, description: '', parentId: null }
+  const element: Element = isUseCaseType(type)
+    ? { ...base, type, name: USE_CASE_NAMES[type], properties: {} }
+    : { ...base, type, name: `New ${type.replace('_', ' ')}`, properties: { technology: '' } }
+  const node = nextNode(diagramId, id, at)
+  run([{ t: 'element', element }, nodeOp(diagramId, type === 'system_boundary' ? { ...node, ...BOUNDARY_SIZE } : node)], [{ t: 'elementDelete', id }])
   return id
 }
 
@@ -351,6 +428,8 @@ export function reconnectRelationship(id: string, end: 'from' | 'to', elementId:
 export function addRelationship(from: string, to: string, anchors: Pick<Relationship, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'> = {}) {
   const type = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type)[0]
   if (!type || from === to) return
-  const relationship: Relationship = { id: uid(), type, from, to, ...anchors }
+  // A plain association between an actor and a use case has no arrowhead.
+  const plain = type === 'association' && [from, to].some((id) => (USE_CASE_TYPES as readonly string[]).includes(model.elements[id].type))
+  const relationship: Relationship = { id: uid(), type, from, to, ...(plain ? { endEnd: 'none' as const } : {}), ...anchors }
   run([{ t: 'relationship', relationship }], [{ t: 'relationshipDelete', id: relationship.id }])
 }

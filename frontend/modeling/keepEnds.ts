@@ -78,8 +78,9 @@ export function runsAlong(one: Point[], other: Point[]): boolean {
 
 // When boxes are moved, the lines on them keep the sides they had, so they do not jump about with every move. A line
 // only lets go of them, and chooses new sides that face the other box, when it would go through another box or lie
-// on top of another line. This gives the ends to save for each line that has changed.
-export function keepEnds(before: Record<string, Rect>, after: Record<string, Rect>, moved: Set<string>, lines: Relationship[]): Record<string, Ends> {
+// on top of another line. A frame, such as a system boundary, is a box that lines may pass through. This gives the ends to
+// save for each line that has changed.
+export function keepEnds(before: Record<string, Rect>, after: Record<string, Rect>, moved: Set<string>, lines: Relationship[], frames: Set<string> = new Set()): Record<string, Ends> {
   const result: Record<string, Ends> = {}
   const others = (line: Relationship) => lines.filter((l) => l.id !== line.id && after[l.from] && after[l.to])
   for (const line of lines) {
@@ -88,7 +89,7 @@ export function keepEnds(before: Record<string, Rect>, after: Record<string, Rec
     const kept: Ends = { drawnFrom: line.drawnFrom ?? was.from, drawnTo: line.drawnTo ?? was.to }
     const route = routeOf(line, after, line.fromAnchor ?? kept.drawnFrom, line.toAnchor ?? kept.drawnTo)
     const inTheWay =
-      Object.values(after).some((box) => crossesBox(route, box)) ||
+      Object.entries(after).some(([id, box]) => !frames.has(id) && crossesBox(route, box)) ||
       others(line).some((l) => runsAlong(route, routeOf(l, after, l.fromAnchor ?? l.drawnFrom, l.toAnchor ?? l.drawnTo)))
     const chosen: Ends = inTheWay ? { drawnFrom: undefined, drawnTo: undefined } : kept
     if (JSON.stringify(chosen) !== JSON.stringify({ drawnFrom: line.drawnFrom, drawnTo: line.drawnTo })) result[line.id] = chosen

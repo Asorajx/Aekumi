@@ -21,8 +21,12 @@ export const ClassProps = z.object({
   // A class does not have to show both lists.
   hideAttributes: z.boolean().optional(),
   hideOperations: z.boolean().optional(),
+  // The actor or use case this class was made from, when it was accepted as a suggestion.
+  derivedFrom: z.string().optional(),
 })
 export const ArchProps = z.object({ technology: z.string() })
+// Actors, use cases and system boundaries have nothing but a name.
+export const UseCaseProps = z.object({})
 
 
 /* =========================
@@ -30,8 +34,9 @@ export const ArchProps = z.object({ technology: z.string() })
    ========================= */
 
 export const ARCH_TYPES = ['system', 'container', 'component', 'external_system', 'datastore', 'screen'] as const
-export const DIAGRAM_TYPES = ['class', 'architecture'] as const
-export const RELATIONSHIP_TYPES = ['association', 'aggregation', 'composition', 'generalisation', 'realisation', 'dependency', 'uses', 'realised_by'] as const
+export const USE_CASE_TYPES = ['actor', 'use_case', 'system_boundary'] as const
+export const DIAGRAM_TYPES = ['class', 'architecture', 'usecase'] as const
+export const RELATIONSHIP_TYPES = ['association', 'aggregation', 'composition', 'generalisation', 'realisation', 'dependency', 'uses', 'realised_by', 'include', 'extend'] as const
 
 // What can be at either end of a line.
 export const LINE_ENDS = ['none', 'arrow', 'open', 'triangle', 'diamond', 'filledDiamond'] as const
@@ -42,6 +47,7 @@ const elementBase = { id: z.string(), name: z.string(), description: z.string(),
 export const Element = z.union([
   z.object({ ...elementBase, type: z.literal('class'), properties: ClassProps }),
   z.object({ ...elementBase, type: z.enum(ARCH_TYPES), properties: ArchProps }),
+  z.object({ ...elementBase, type: z.enum(USE_CASE_TYPES), properties: UseCaseProps }),
 ])
 
 // Where a line meets a node when the user placed it themselves: a side, and how far along it (0 to 1).
@@ -72,7 +78,15 @@ export const Relationship = z.object({
 
 // A box with no size fits its content. Once it is resized by hand it keeps the size it was given.
 export const DiagramNode = z.object({ elementId: z.string(), x: z.number(), y: z.number(), width: z.number().optional(), height: z.number().optional() })
-export const Diagram = z.object({ id: z.string(), type: z.enum(DIAGRAM_TYPES), name: z.string(), nodes: z.array(DiagramNode) })
+// A diagram can follow another one, and suggest what to put on it. The suggestions that were dismissed are remembered.
+export const Diagram = z.object({
+  id: z.string(),
+  type: z.enum(DIAGRAM_TYPES),
+  name: z.string(),
+  sourceId: z.string().optional(),
+  dismissed: z.array(z.string()).optional(),
+  nodes: z.array(DiagramNode),
+})
 
 export const STATUSES = ['backlog', 'ready', 'in_progress', 'review', 'done'] as const
 
@@ -89,6 +103,7 @@ export const Task = z.object({
 export type Status = (typeof STATUSES)[number]
 export type Task = z.infer<typeof Task>
 export type ArchType = (typeof ARCH_TYPES)[number]
+export type UseCaseType = (typeof USE_CASE_TYPES)[number]
 export type DiagramType = (typeof DIAGRAM_TYPES)[number]
 export type RelationshipType = (typeof RELATIONSHIP_TYPES)[number]
 export type LineEnd = (typeof LINE_ENDS)[number]
@@ -124,9 +139,13 @@ export type Op =
   | { t: 'elementDelete'; id: string }
   | { t: 'relationship'; relationship: Relationship }
   | { t: 'relationshipDelete'; id: string }
-  | { t: 'diagram'; diagram: { id: string; type: DiagramType; name: string } }
+  | { t: 'diagram'; diagram: Omit<Diagram, 'nodes'> }
   | { t: 'task'; task: Task }
   | { t: 'taskDelete'; id: string }
   | { t: 'diagramDelete'; id: string }
   | { t: 'node'; diagramId: string; node: DiagramNode }
   | { t: 'nodeDelete'; diagramId: string; elementId: string }
+
+// Which family an element type is in.
+export const isArchType = (type: ElementType): type is ArchType => (ARCH_TYPES as readonly string[]).includes(type)
+export const isUseCaseType = (type: ElementType): type is UseCaseType => (USE_CASE_TYPES as readonly string[]).includes(type)

@@ -88,7 +88,8 @@ await page.getByLabel('Diagram name').fill('Orders')
 await page.keyboard.press('Enter')
 await sidebar.getByRole('button', { name: 'Orders', exact: true }).waitFor()
 await addDiagramFromMenu('Class diagram')
-await page.getByRole('button', { name: 'Delete Diagram 3' }).click()
+await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).click({ button: 'right' })
+await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
 await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).waitFor({ state: 'detached' })
 await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFor() // It is listed under each diagram it is on.
 
@@ -256,6 +257,69 @@ assert.deepEqual(archDb.prepare('SELECT type FROM element ORDER BY type').all().
 assert.equal(archDb.prepare("SELECT type FROM diagram WHERE name LIKE 'Architecture%'").get().type, 'architecture')
 archDb.close()
 fs.rmSync(archFile)
+
+// Use case diagram: an actor and a use case are joined by a plain association, and a system boundary takes no lines.
+const useCaseFile = path.join(os.tmpdir(), `aekumi-usecase-${Date.now()}.aekumi`)
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', useCaseFile, settingsFlag] })
+page = await app.firstWindow()
+await addDiagramFromMenu('Use case diagram')
+await addFromMenu('Add actor')
+await page.waitForFunction(() => document.activeElement?.classList.contains('node-input'))
+await page.keyboard.press('Escape')
+await addFromMenu('Add use case')
+await page.waitForFunction(() => document.activeElement?.classList.contains('node-input'))
+await page.keyboard.press('Escape')
+await addFromMenu('Add system boundary')
+await page.waitForFunction(() => document.activeElement?.classList.contains('node-input'))
+await page.keyboard.press('Escape')
+await page.locator('.usecase-node.system_boundary').waitFor()
+await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }) // A selected boundary has resize strips along its edges, which can lie over a use case.
+// A boundary is picked up by its frame as well as its name, and the space inside it still belongs to the diagram.
+const frame = await page.locator('.usecase-node.system_boundary').boundingBox()
+await page.mouse.click(frame.x + 1, frame.y + frame.height / 2)
+await page.locator('.usecase-node.system_boundary.selected').waitFor()
+await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+await page.locator('.usecase-node.system_boundary.selected').waitFor({ state: 'detached' })
+await page.mouse.click(frame.x + frame.width - 30, frame.y + 15)
+await page.locator('.usecase-node.system_boundary.selected').waitFor() // The title bar, away from the name.
+await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+const oval = await centre(nodeOf('New use case'))
+await page.mouse.move(oval.x, oval.y)
+await page.mouse.down()
+await page.mouse.move(oval.x + 260, oval.y + 140, { steps: 15 })
+await page.mouse.up()
+await dragTo(nodeOf('New actor').locator('.anchor[data-handleid="right-0.5"]'), nodeOf('New use case').locator('.anchor[data-handleid="left-0.5"]'))
+await page.locator('.react-flow__edge').waitFor({ state: 'attached' })
+await dragTo(nodeOf('New use case').locator('.anchor[data-handleid="right-0.5"]'), page.locator('.usecase-node.system_boundary .usecase-name')) // A boundary takes no lines.
+await page.waitForTimeout(300)
+assert.equal(await page.locator('.react-flow__edge').count(), 1)
+
+// A class diagram can follow the use case diagram. It suggests a boundary class for the actor and a control class for
+// the use case, and accepting them draws the class diagram with the line between them.
+await page.locator('.sidebar').getByRole('button', { name: /^Use case \d+$/ }).click({ button: 'right' })
+await page.getByRole('menuitem', { name: 'Create class diagram' }).click()
+await page.locator('.suggested-node').first().waitFor()
+assert.equal(await page.locator('.suggested-node').count(), 2)
+await page.getByRole('button', { name: /^Dismiss/ }).first().click() // A dismissed suggestion is gone, and Undo brings it back.
+await eventually(async () => (await page.locator('.suggested-node').count()) === 1, 'a dismissed suggestion should go')
+await menuClick('undo')
+await eventually(async () => (await page.locator('.suggested-node').count()) === 2, 'Undo should bring the suggestion back')
+await page.getByRole('button', { name: 'Accept all' }).click()
+await eventually(async () => (await page.locator('.class-node:not(.suggested-node)').count()) === 2, 'accepting should make the two classes')
+await eventually(async () => (await page.locator('.react-flow__edge').count()) === 1, 'the classes should be joined as the actor and use case were')
+assert.equal(await page.locator('.suggested-node').count(), 0)
+await app.close()
+
+const useCaseDb = new Database(useCaseFile, { readonly: true })
+assert.deepEqual(useCaseDb.prepare('SELECT type FROM element ORDER BY type').all().map((r) => r.type), ['actor', 'class', 'class', 'system_boundary', 'use_case'])
+const followed = useCaseDb.prepare('SELECT id FROM diagram WHERE type = \'usecase\'').get().id
+assert.equal(useCaseDb.prepare('SELECT source_id FROM diagram WHERE type = \'class\' AND source_id IS NOT NULL').get().source_id, followed)
+assert.equal(useCaseDb.prepare('SELECT COUNT(*) AS n FROM relationship').get().n, 2)
+const useCaseLine = useCaseDb.prepare('SELECT type, properties FROM relationship').get()
+assert.equal(useCaseLine.type, 'association')
+assert.equal(JSON.parse(useCaseLine.properties).endEnd, 'none')
+useCaseDb.close()
+fs.rmSync(useCaseFile)
 
 // Untitled project: New project asks for no location, and only Save picks one.
 const dataDir = path.join(os.tmpdir(), `aekumi-userdata-${Date.now()}`)
@@ -734,7 +798,8 @@ await app.close()
 
 assert.equal(fs.existsSync(`${legacy}.v1.bak`), true, 'backup of the old file should exist')
 const upgraded = new Database(legacy, { readonly: true })
-assert.equal(upgraded.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '3')
+assert.equal(upgraded.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4')
+assert.ok(upgraded.prepare('PRAGMA table_info(diagram)').all().some((c) => c.name === 'source_id'), 'a diagram should be able to follow another')
 assert.ok(upgraded.prepare('PRAGMA table_info(diagram_node)').all().some((c) => c.name === 'width'), 'boxes should be able to have a size')
 assert.equal(upgraded.prepare('SELECT COUNT(*) AS n FROM task').get().n, 1)
 upgraded.close()

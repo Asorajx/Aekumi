@@ -26,6 +26,9 @@ export const END_LABELS: Record<LineEnd, string> = {
   filledDiamond: 'Filled diamond',
 }
 
+// Kinds that are written on the line.
+export const LINE_LABELS: Partial<Record<RelationshipType, string>> = { include: '«include»', extend: '«extend»' }
+
 export const KIND_LABELS: Record<RelationshipType, string> = {
   association: 'Association',
   aggregation: 'Aggregation',
@@ -35,6 +38,8 @@ export const KIND_LABELS: Record<RelationshipType, string> = {
   dependency: 'Dependency',
   uses: 'Uses',
   realised_by: 'Realised by',
+  include: 'Include',
+  extend: 'Extend',
 }
 
 // What can be chosen for one end of a line. A shape that a kind of line is drawn with also names that kind, and
