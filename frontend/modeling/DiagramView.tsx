@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ConnectionLineType, ConnectionMode, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow, useViewport,
+  ConnectionMode, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow, useViewport,
 } from '@xyflow/react'
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -18,6 +18,7 @@ import { useGrid, useSnap } from '../core/viewSettings'
 import { anchorFromHandle, nearestOnEdge, spreadEnds } from './anchors'
 import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
+import ConnectionLine from './ConnectionLine'
 import { ArchNode, ClassNode, TYPE_LABELS } from './nodes'
 import { clipboard } from './clipboard'
 import { GRID, gridStep, pageBounds } from './page'
@@ -419,7 +420,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
         onConnectEnd={dropFree}
         connectionMode={ConnectionMode.Loose}
         connectionRadius={28}
-        connectionLineType={ConnectionLineType.SmoothStep}
+        connectionLineComponent={ConnectionLine}
         isValidConnection={isValidConnection}
         selectionOnDrag
         panOnDrag={[1, 2]}

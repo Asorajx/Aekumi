@@ -10,7 +10,7 @@ const line = (type: Parameters<typeof lineOf>[0]['type'], own: object = {}) => (
 
 describe('lineOf', () => {
   it('draws an association as a solid line with an arrowhead at the end, bending at right angles', () => {
-    expect(lineOf(line('association'))).toEqual({ dashed: false, width: 0.75, start: 'none', end: 'arrow', elbow: true })
+    expect(lineOf(line('association'))).toEqual({ dashed: false, width: 1, start: 'none', end: 'arrow', elbow: true })
   })
 
   it('draws a line straight when it was made straight', () => {

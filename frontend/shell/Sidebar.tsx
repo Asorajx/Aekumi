@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import ContextMenu, { below } from '../components/ContextMenu'
 import { ChevronRightIcon, CloseIcon, PlusIcon, SearchIcon } from '../components/icons'
 import { addDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
@@ -11,31 +11,68 @@ import { describeUsage } from '../core/usage'
 
 type RowProps = { id: string; active: boolean; open: boolean; onToggle: () => void; onOpen: () => void }
 
+// The name of a row while it is renamed. It looks the same as before, with only a caret in it. Enter or clicking
+// away saves, and Escape puts the old name back.
+function RowName({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const done = useRef(false)
+
+  useEffect(() => {
+    const el = ref.current!
+    el.focus()
+    window.getSelection()?.selectAllChildren(el)
+    window.getSelection()?.collapseToEnd()
+  }, [])
+
+  const finish = (save: boolean) => {
+    if (done.current) return
+    done.current = true
+    onDone(save ? (ref.current!.textContent ?? '').trim() || null : null)
+  }
+
+  return (
+    <span
+      ref={ref}
+      className="row-main"
+      role="textbox"
+      aria-label="Diagram name"
+      contentEditable="plaintext-only"
+      suppressContentEditableWarning
+      spellCheck={false}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true) }
+        else if (e.key === 'Escape') finish(false)
+      }}
+    >
+      {name}
+    </span>
+  )
+}
+
 // A folder in the tree. The arrow shows or hides its elements, and a click opens the diagram.
-// Double-click renames; Enter or leaving the field saves.
+// Double-click renames the name where it is.
 function DiagramRow({ id, active, open, onToggle, onOpen }: RowProps) {
   const { diagrams } = useModel()
   const [editing, setEditing] = useState(false)
   const diagram = diagrams[id]
-
-  if (editing) {
-    return (
-      <input
-        autoFocus
-        aria-label="Diagram name"
-        defaultValue={diagram.name}
-        onBlur={(e) => { renameDiagram(id, e.target.value.trim() || diagram.name); setEditing(false) }}
-        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      />
-    )
-  }
 
   return (
     <li className={active ? 'active' : ''}>
       <button className="tree-arrow" aria-label={`${open ? 'Collapse' : 'Expand'} ${diagram.name}`} aria-expanded={open} onClick={onToggle}>
         <ChevronRightIcon size={12} />
       </button>
-      <button className="row-main" onClick={onOpen} onDoubleClick={() => setEditing(true)}>{diagram.name}</button>
+      {editing ? (
+        <RowName
+          name={diagram.name}
+          onDone={(name) => {
+            if (name && name !== diagram.name) renameDiagram(id, name)
+            setEditing(false)
+          }}
+        />
+      ) : (
+        <button className="row-main" onClick={onOpen} onDoubleClick={() => setEditing(true)}>{diagram.name}</button>
+      )}
       <button className="icon-button" aria-label={`Delete ${diagram.name}`} onClick={() => deleteDiagram(id)}><CloseIcon /></button>
     </li>
   )

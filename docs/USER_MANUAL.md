@@ -29,7 +29,7 @@ A project you opened from a file saves every change by itself. To keep a copy un
 
 ## Diagrams
 
-Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architecture diagram**. Double-click a diagram's name in the sidebar to rename it. Point at it and click **×** to delete it. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
+Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architecture diagram**. Double-click a diagram's name in the sidebar to rename it. Press Enter or click away to save, or Escape to keep the old name. Point at it and click **×** to delete it. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
 
 ### Class diagram
 
@@ -47,10 +47,9 @@ Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architectu
 - To connect two classes, point at one to show an arrow on each side and small crosses along its edges. Drag from an arrow or a cross to the other class, and drop it on one of its crosses, or anywhere on the class. The line starts out on the crosses you used. When you move a class, its lines keep the crosses they had. A line only lets go of them, and chooses crosses that face the other class, when it would go through another class or lie on top of another line. You can draw as many lines as you like between the same classes. Lines that end on the same side of a class use different crosses, so each one can be seen. A selected class shows its resize handles instead of crosses, so start from one of its arrows.
 - To place the end of a line exactly where you want it, hold **Ctrl** while you drop it on the edge of a class. That end then stays where you put it.
 - Click a line to select it. A toolbar appears beside it with, from the left:
-  - The kind of line: **Association**, **Aggregation**, **Composition**, **Generalisation**, **Realisation** or **Dependency**. Each has its usual UML look, such as a diamond for aggregation and composition and a hollow triangle for generalisation. Architecture lines are always **Uses**, so they have no kind to choose.
   - **Dashed** to switch the line between solid and dashed.
-  - **Width**, from 0.5 up. Lines start at 0.75, which is thin but easy to see.
-  - The shape at the start of the line and at its end: none, arrow, open arrow, triangle, diamond or filled diamond. Changing the kind puts these back to what that kind looks like.
+  - **Width**, from 0.5 up. Lines start at 1.
+  - The shape at the start of the line and at its end: none, arrow, open arrow, triangle, diamond or filled diamond. A shape that a kind of line is drawn with names that kind, such as **Diamond (Aggregation)** or **Filled diamond (Composition)**, and choosing it changes the line to that kind, with the usual look of that kind. The kinds are **Association**, **Aggregation**, **Composition**, **Generalisation**, **Realisation** and **Dependency**. Architecture lines are always **Uses**, so they have no kind to choose.
   - **Straight** to make the line straight, and **Elbow** to bend it at right angles again. Lines bend at right angles to begin with.
 - Any straight part of a selected elbow line can be dragged, and the part under the pointer is highlighted. Drag the middle part across the line, or either end part along it, to change where the line bends. The bend snaps to the grid when snapping is on. Drag the middle part along the line to shift the whole line sideways, or an end part along its class to move only that end. A line with one corner, or one that loops round the same side of both classes, can be dragged too: its end parts move that end, and the outer part of a loop moves further out or in. The ends hop to the crosses they reach, and they stay there. A drag does one of these, not both. Double-click the line to put the bend back in the middle and let the ends choose their crosses again.
 

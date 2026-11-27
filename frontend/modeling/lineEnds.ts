@@ -1,4 +1,6 @@
+import { LINE_ENDS } from '../../shared/schema'
 import type { LineEnd, RelationshipType } from '../../shared/schema'
+import { lineOf } from './lineStyle'
 
 
 /* =========================
@@ -33,4 +35,13 @@ export const KIND_LABELS: Record<RelationshipType, string> = {
   dependency: 'Dependency',
   uses: 'Uses',
   realised_by: 'Realised by',
+}
+
+// What can be chosen for one end of a line. A shape that a kind of line is drawn with also names that kind, and
+// choosing it changes the kind. Nothing is named when the line has no other kind to be.
+export function endChoices(kinds: RelationshipType[], end: 'start' | 'end'): { shape: LineEnd; kind?: RelationshipType }[] {
+  return LINE_ENDS.flatMap((shape) => {
+    const named = shape === 'none' || kinds.length < 2 ? [] : kinds.filter((kind) => lineOf({ type: kind })[end] === shape)
+    return named.length ? named.map((kind) => ({ shape, kind })) : [{ shape }]
+  })
 }

@@ -10,6 +10,7 @@ import { elbowAxis, elbowSegments, OUTER, outerBend, outerSide, pathCorners } fr
 import ElbowHandle from './ElbowHandle'
 import type { Drag } from './ElbowHandle'
 import { END_SHAPES } from './lineEnds'
+import { roundedPath, trimEnds } from './linePath'
 import LineToolbar from './LineToolbar'
 import { lineOf } from './lineStyle'
 
@@ -30,11 +31,12 @@ export function rectOf(node: InternalNode): Rect | null {
 // The spread holds a new place along the side for an end that shares it with other lines.
 type EdgeData = { fromAnchor: Anchor | null; toAnchor: Anchor | null; spread?: { from?: number; to?: number } }
 
-// The shape at one end of a line. It is drawn in the colour of the line, and it grows with the line's width.
-function EndMarker({ id, shape, size }: { id: string; shape: Exclude<LineEnd, 'none'>; size: number }) {
+// The shape at one end of a line. It is drawn in the colour of the line, and it grows with the line's width. The line
+// stops partway into it, so a thick line never shows beside the narrow tip. The reach is how far the line stopped short.
+export function EndMarker({ id, shape, size, reach }: { id: string; shape: Exclude<LineEnd, 'none'>; size: number; reach: number }) {
   const { path, fill } = END_SHAPES[shape]
   return (
-    <marker id={id} viewBox="0 0 12 12" refX={12} refY={6} markerUnits="userSpaceOnUse" markerWidth={size} markerHeight={size} orient="auto-start-reverse">
+    <marker id={id} viewBox="0 0 12 12" refX={12 - (reach * 12) / size} refY={6} markerUnits="userSpaceOnUse" markerWidth={size} markerHeight={size} orient="auto-start-reverse">
       <path d={path} fill={fill === 'line' ? 'currentColor' : fill === 'page' ? 'var(--surface)' : 'none'} stroke="currentColor" strokeWidth={1.4} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </marker>
   )
@@ -86,7 +88,7 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
 
   // The parts of the line that can be grabbed. A line with one corner has a part at each box, and no moving part.
   const bend = outer ? outerBend(outer.axis, outer.sign, start, end, offset) : axis === 'x' ? middleX : middleY
-  const corners = look.elbow && !axis ? pathCorners(path) : []
+  const corners = look.elbow ? pathCorners(path) : []
   const segments = axis
     ? elbowSegments(axis, start, end, bend)
     : corners.length === 1
@@ -96,20 +98,27 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
         ]
       : []
 
-  // The ends are bigger than they were, and bigger again for a thicker line.
-  const size = 14 + look.width * 2
+  // The toolbar sits above the highest point of the line, so it never covers a part that can be dragged.
+  const top = Math.min(start.y, end.y, ...corners.map((c) => c.y))
+
+  // The ends grow a little with the width of the line.
+  const size = 10 + look.width * 2
+  // The line stops halfway into a filled or hollow shape, where the shape is wider than the line. An open arrow has
+  // no inside, so its line goes to the tip.
+  const reaches = (shape: LineEnd) => (shape === 'none' || shape === 'open' ? 0 : size / 2)
+  const trimmed = trimEnds([start, ...corners, end], reaches(look.start), reaches(look.end))
   const startId = `${id}-start`
   const endId = `${id}-end`
 
   return (
     <>
       <defs>
-        {look.start !== 'none' && <EndMarker id={startId} shape={look.start} size={size} />}
-        {look.end !== 'none' && <EndMarker id={endId} shape={look.end} size={size} />}
+        {look.start !== 'none' && <EndMarker id={startId} shape={look.start} size={size} reach={trimmed.start} />}
+        {look.end !== 'none' && <EndMarker id={endId} shape={look.end} size={size} reach={trimmed.end} />}
       </defs>
       <BaseEdge
         id={id}
-        path={path}
+        path={roundedPath(trimmed.points, 3)}
         markerStart={look.start === 'none' ? undefined : `url(#${startId})`}
         markerEnd={look.end === 'none' ? undefined : `url(#${endId})`}
         style={{ strokeWidth: look.width, strokeDasharray: look.dashed ? '8 5' : undefined }}
@@ -138,7 +147,7 @@ export default function AnchoredEdge({ id, source, target, data, selected }: Edg
             look={look}
             kinds={allowedRelationshipTypes(elements[relationship.from].type, elements[relationship.to].type)}
             x={middleX}
-            y={middleY}
+            y={top}
           />
         </EdgeLabelRenderer>
       )}

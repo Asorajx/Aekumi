@@ -600,12 +600,12 @@ await dragMouse(startFrom, { x: dropOn.x + dropOn.width * 0.3, y: dropOn.y + dro
 await page.keyboard.up('Control')
 await page.locator('.react-flow__edge').waitFor({ state: 'attached' }) // A straight line has no width, so it never counts as visible.
 
-// A selected line has a toolbar. The kind of line can be changed, and so can how it looks.
+// A selected line has a toolbar. Choosing a shape for an end can change the kind of line, and the rest changes how it looks.
 const linePath = page.locator('.react-flow__edge-path').first()
 await page.locator('.react-flow__edge').first().focus()
 await page.keyboard.press('Enter')
-await page.getByRole('button', { name: 'Association' }).click()
-await page.getByRole('menuitemradio', { name: 'Composition' }).click()
+await page.getByRole('button', { name: 'Start end' }).click()
+await page.getByRole('menuitemradio', { name: 'Filled diamond (Composition)' }).click()
 await eventually(async () => (await linePath.getAttribute('marker-start')) !== null, 'a composition should have a diamond at its start')
 await page.getByLabel('Width').fill('3')
 await eventually(async () => (await linePath.evaluate((el) => el.style.strokeWidth)) === '3', 'the width should change')

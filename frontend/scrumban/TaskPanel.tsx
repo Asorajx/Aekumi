@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { CloseIcon } from '../components/icons'
 import { STATUSES } from '../../shared/schema'
 import type { Status } from '../../shared/schema'
@@ -9,8 +10,16 @@ import { deleteTask, moveTask, updateTask, useModel } from '../core/model'
    Task panel
    ========================= */
 
+// Escape puts back what was there when the field was entered, and Enter leaves it. A description has lines, so it
+// is left with Ctrl+Enter.
+function leave(e: React.KeyboardEvent<HTMLElement>, restore: () => void, multiline = false) {
+  if (e.key === 'Escape') { restore(); e.currentTarget.blur() }
+  else if (e.key === 'Enter' && (!multiline || e.ctrlKey)) { e.preventDefault(); e.currentTarget.blur() }
+}
+
 export default function TaskPanel({ taskId }: { taskId: string | null }) {
   const { tasks, elements } = useModel()
+  const before = useRef('') // What the field held when it was entered, for Escape.
   const task = taskId ? tasks[taskId] : null
 
   if (!task) return <aside className="properties" />
@@ -21,11 +30,24 @@ export default function TaskPanel({ taskId }: { taskId: string | null }) {
     <aside className="properties">
       <label>
         Title
-        <input value={task.title} onChange={(e) => updateTask(task.id, { title: e.target.value }, true)} />
+        <input
+          className="field-plain"
+          value={task.title}
+          onFocus={(e) => (before.current = e.target.value)}
+          onChange={(e) => updateTask(task.id, { title: e.target.value }, true)}
+          onKeyDown={(e) => leave(e, () => updateTask(task.id, { title: before.current }))}
+        />
       </label>
       <label>
         Description
-        <textarea rows={4} value={task.description} onChange={(e) => updateTask(task.id, { description: e.target.value }, true)} />
+        <textarea
+          className="field-plain"
+          rows={4}
+          value={task.description}
+          onFocus={(e) => (before.current = e.target.value)}
+          onChange={(e) => updateTask(task.id, { description: e.target.value }, true)}
+          onKeyDown={(e) => leave(e, () => updateTask(task.id, { description: before.current }), true)}
+        />
       </label>
       <label>
         Status

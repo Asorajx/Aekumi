@@ -24,7 +24,7 @@ export function lineOf(line: Pick<Relationship, 'type' | 'dashed' | 'width' | 's
   const kind = KINDS[line.type]
   return {
     dashed: line.dashed ?? kind.dashed,
-    width: Math.max(0.5, line.width ?? 0.75),
+    width: Math.max(0.5, line.width ?? 1),
     start: line.startEnd ?? kind.start,
     end: line.endEnd ?? kind.end,
     elbow: line.elbow ?? true,

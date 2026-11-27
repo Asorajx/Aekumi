@@ -210,8 +210,8 @@
   z-index: 10;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1);
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-menu);
   background: var(--surface);
@@ -219,6 +219,18 @@
   color: var(--text);
   pointer-events: all;
   cursor: default;
+}
+
+/* The controls are in groups: how the line is drawn, its two ends, and how it is routed. */
+.line-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.line-group + .line-group {
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--border);
 }
 
 .line-toolbar .icon-button[aria-pressed="true"] {
@@ -230,27 +242,17 @@
   width: 40px;
 }
 
-.line-kind {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 24px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  cursor: pointer;
-}
-
-.line-kind:hover {
-  background: var(--surface-raised);
-}
-
 .line-width {
-  width: 44px;
+  width: 36px;
   height: 24px;
   padding: 0 var(--space-1);
   text-align: center;
+  appearance: textfield;
+}
+
+.line-width::-webkit-inner-spin-button,
+.line-width::-webkit-outer-spin-button {
+  appearance: none;
 }
 
 .react-flow__attribution {

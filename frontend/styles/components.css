@@ -141,6 +141,18 @@ textarea {
   resize: vertical;
 }
 
+/* A field that looks the same while it is edited: no box and no ring, only the caret. */
+.field-plain,
+.field-plain:focus-visible {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+textarea.field-plain {
+  resize: none;
+}
+
 /* A drop-down inside a toolbar sizes to its text. */
 .toolbar select {
   width: auto;

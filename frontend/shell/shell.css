@@ -237,6 +237,14 @@
   font-weight: 500;
 }
 
+/* A name being renamed in its row looks the same as before, with only a caret. */
+.sidebar li > span.row-main {
+  display: block;
+  outline: 0;
+  caret-color: var(--text);
+  cursor: text;
+}
+
 /* A folder's arrow turns down when its elements are shown. */
 .tree-arrow {
   display: grid;
