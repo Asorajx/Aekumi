@@ -7,6 +7,7 @@ import { ModelSpec, toModelSpec } from '../shared/modelspec'
 import type { ActionId } from '../shared/actions'
 import type { DialogRequest } from '../shared/dialog'
 import { pushRecent } from '../shared/recent'
+import { hasWork, leftovers } from '../shared/recovery'
 import type { Op, Snapshot } from '../shared/schema'
 
 
@@ -167,11 +168,46 @@ async function leaveProject() {
   return response === 0 ? save() : true
 }
 
+const untitledDir = () => path.join(app.getPath('userData'), 'untitled')
+
 async function newProject() {
   if (!(await leaveProject())) return
-  const dir = path.join(app.getPath('userData'), 'untitled')
-  fs.mkdirSync(dir, { recursive: true })
-  send(start(path.join(dir, `untitled-${Date.now()}.aekumi`), true, true))
+  fs.mkdirSync(untitledDir(), { recursive: true })
+  send(start(path.join(untitledDir(), `untitled-${Date.now()}.aekumi`), true, true))
+}
+
+
+/* =========================
+   Recovery
+   ========================= */
+
+// Whether the file is an untitled project that was left behind, so the UI cannot make the app touch other files.
+const isLeftover = (file: string) => path.dirname(file) === untitledDir() && leftovers([path.basename(file)], null).length === 1
+
+// The untitled projects a crash left behind that have something in them, newest first. Empty ones are removed.
+function recoverable() {
+  if (!fs.existsSync(untitledDir())) return []
+  const found: { file: string; savedAt: number }[] = []
+  for (const name of leftovers(fs.readdirSync(untitledDir()), currentFile && path.basename(currentFile))) {
+    const file = path.join(untitledDir(), name)
+    try {
+      const old = project.openProject(file)
+      const work = hasWork(project.load(old, file, true))
+      old.close()
+      if (work) found.push({ file, savedAt: fs.statSync(file).mtimeMs })
+      else fs.rmSync(file, { force: true })
+    } catch {
+      // A file that cannot be read is left where it is.
+    }
+  }
+  return found
+}
+
+// A recovered project opens as an untitled one with unsaved changes, so closing it asks whether to save.
+function restore(file: string) {
+  if (db || !isLeftover(file)) return
+  send(start(file, false, true))
+  dirty = true
 }
 
 async function openProject() {
@@ -223,6 +259,18 @@ ipcMain.handle('project:create', newProject)
 ipcMain.handle('project:open', openProject)
 ipcMain.handle('project:save', save)
 ipcMain.handle('project:openFile', (_, file: string) => openFile(file))
+ipcMain.handle('recovery:list', recoverable)
+ipcMain.handle('recovery:restore', (_, file: string) => restore(file))
+// Says whether the file was removed, so a project that could not be deleted stays in the list.
+ipcMain.handle('recovery:discard', (_, file: string) => {
+  if (!isLeftover(file)) return false
+  try {
+    fs.rmSync(file, { force: true })
+    return true
+  } catch {
+    return false
+  }
+})
 
 // The projects opened lately, newest first. Files that no longer exist are dropped.
 ipcMain.handle('recent:list', () => {

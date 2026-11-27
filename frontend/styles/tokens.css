@@ -3,7 +3,7 @@
    ========================= */
 
 /* Every colour, size and shadow in the app comes from here. */
-/* Light is the only theme for now. A dark theme is a second set of colour values. */
+/* Light is the default. The dark theme is a second set of colour values at the end of this file. */
 :root {
   color-scheme: light;
 
@@ -90,8 +90,8 @@
   --on-primary: var(--graphite);
 
   /* Used sparingly: secondary buttons, linked-element tags and small accents. Tints are made from the colour itself. */
-  --complement-soft: color-mix(in srgb, var(--complement) 8%, white);
-  --complement-edge: color-mix(in srgb, var(--complement) 35%, white);
+  --complement-soft: color-mix(in srgb, var(--complement) 8%, var(--surface));
+  --complement-edge: color-mix(in srgb, var(--complement) 35%, var(--surface));
 
   --danger: var(--crimson);
   --danger-soft: rgba(180, 35, 24, 0.08);
@@ -102,4 +102,48 @@
   /* Only floating layers, such as menus and dialogs, have a shadow. */
   --shadow-float: 0 4px 12px rgba(33, 35, 38, 0.14);
   --scrim: rgba(33, 35, 38, 0.42); /* A neutral charcoal. */
+}
+
+
+/* =========================
+   Dark theme
+   ========================= */
+
+/* Only the roles change. The palette above stays as it is, and copper still marks actions and selection. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #1b1c1e;
+  --surface: #232528;
+  --surface-raised: #2d2f33;
+  --board-lane: #202225;
+  --border: #34363a;
+  --border-strong: #45484d;
+  --node-border: #6b6e73;
+  --control-edge: #7a7d83;
+
+  --text: #e7e5e2;
+  --text-muted: #b2b0ad;
+  --text-faint: #9d9b98;
+  --placeholder: #7c7f85;
+
+  --accent: var(--copper);
+  --accent-hover: #e0a47a;
+  --accent-soft: rgba(212, 147, 101, 0.18);
+  --accent-ring: rgba(212, 147, 101, 0.5);
+  --focus: var(--copper);
+  --on-accent: #1b1c1e;
+
+  --on-primary: #1d1f22;
+
+  --complement: #e2c9b8;
+
+  --danger: #f0786d;
+  --danger-soft: rgba(240, 120, 109, 0.14);
+
+  --grid: #2a2c30;
+  --hover: rgba(255, 255, 255, 0.06);
+
+  --shadow-float: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.6);
 }

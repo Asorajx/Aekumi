@@ -83,6 +83,9 @@ window.aekumi = {
     { file: 'C:\Projects\Orders.aekumi', name: 'Orders', folder: 'C:\Projects' },
     { file: 'C:\Projects\Website.aekumi', name: 'Website', folder: 'C:\Projects' },
   ],
+  recovered: async () => [],
+  restore: async () => {},
+  discard: async () => true,
   save: async () => {
     saved.forEach((cb) => cb('Preview.aekumi'))
     return true

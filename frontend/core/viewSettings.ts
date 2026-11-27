@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react'
+import { themeOf } from './theme'
+import type { Theme } from './theme'
 
 
 /* =========================
@@ -13,6 +15,7 @@ const subscribe = (cb: () => void) => (listeners.add(cb), () => listeners.delete
 const GRID_KEY = 'aekumi.grid'
 const SNAP_KEY = 'aekumi.snap'
 const SIDEBAR_KEY = 'aekumi.sidebarWidth'
+const THEME_KEY = 'aekumi.theme'
 
 // A switch that is on unless it was switched off.
 function useSwitch(key: string) {
@@ -39,4 +42,14 @@ export function useSidebarWidth() {
     listeners.forEach((l) => l())
   }
   return [width, setWidth] as const
+}
+
+// Whether the app is light or dark.
+export function useTheme() {
+  const theme = useSyncExternalStore(subscribe, () => themeOf(localStorage.getItem(THEME_KEY)))
+  const setTheme = (next: Theme) => {
+    localStorage.setItem(THEME_KEY, next)
+    listeners.forEach((l) => l())
+  }
+  return [theme, setTheme] as const
 }

@@ -65,7 +65,7 @@ function useHover() {
       setHovering(true)
     },
     onMouseLeave: () => {
-      timer.current = window.setTimeout(() => setHovering(false), 250)
+      timer.current = window.setTimeout(() => setHovering(false), 100)
     },
   }
 }

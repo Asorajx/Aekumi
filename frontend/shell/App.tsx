@@ -5,6 +5,7 @@ import { closeModel, loadModel, markSaved, redo, undo, useModel, windowTitle } f
 import Home from './Home'
 import Titlebar from './Titlebar'
 import Workspace from './Workspace'
+import { useApplyTheme } from './useTheme'
 import './shell.css'
 
 
@@ -42,11 +43,8 @@ export default function App() {
     document.title = windowTitle(model)
   }, [model])
 
-  // The window's title bar takes the app's own colours.
-  useEffect(() => {
-    const css = getComputedStyle(document.documentElement)
-    window.aekumi.titlebar(css.getPropertyValue('--bg').trim(), css.getPropertyValue('--text').trim())
-  }, [])
+  // The theme, and the window's title bar, which takes the app's own colours.
+  useApplyTheme()
 
   if (!ready) return null
 

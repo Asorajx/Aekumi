@@ -49,7 +49,7 @@
 
 .react-flow {
   flex: 1;
-  color-scheme: light;
+  color-scheme: inherit;
   --xy-background-color: var(--surface-raised);
   --xy-edge-stroke: var(--text-faint);
   --xy-edge-stroke-selected: var(--accent);
@@ -75,7 +75,7 @@
   border-radius: 0;
   background: none;
   opacity: 0;
-  transition: opacity var(--transition);
+  transition: opacity 60ms ease;
 }
 
 .anchor::before,
@@ -130,9 +130,9 @@
   border: 0;
   border-radius: 0;
   background: none;
-  color: color-mix(in srgb, var(--accent) 25%, white);
+  color: color-mix(in srgb, var(--accent) 25%, var(--surface));
   opacity: 0;
-  transition: opacity var(--transition), color var(--transition);
+  transition: opacity 60ms ease, color var(--transition);
 }
 
 .arrow path {
@@ -146,6 +146,17 @@
 .hovering .arrow,
 .selected .arrow {
   opacity: 1;
+}
+
+/* The anchors and arrows fade in gently and go away quickly. */
+.hovering:not(.selected) .anchor,
+.selected .anchor,
+.connecting .anchor,
+.anchor:hover,
+.anchor.connectingto,
+.hovering .arrow,
+.selected .arrow {
+  transition-duration: var(--transition);
 }
 
 /* The arrows are put away while a line is being drawn, so only the dots are left to drop it on. */

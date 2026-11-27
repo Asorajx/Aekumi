@@ -3,6 +3,7 @@ import Database from 'better-sqlite3'
 import { _electron } from 'playwright-core'
 import electronPath from 'electron'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -277,6 +278,9 @@ await page.getByRole('button', { name: 'New project' }).click()
 await page.waitForFunction(() => document.title === 'Untitled - Aekumi')
 assert.equal(leftover(), 1)
 
+// The Inter font comes with the app, so the text looks the same on every machine.
+assert.equal(await page.evaluate(() => document.fonts.ready.then(() => document.fonts.check('14px "Inter Variable"'))), true)
+
 // With no changes, closing does not ask and removes the temporary file.
 await menuClick('close')
 await page.getByRole('button', { name: 'New project' }).waitFor()
@@ -347,6 +351,34 @@ await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close
 // The click closes the window, so Playwright may report the page as gone; that is the expected result.
 await Promise.all([app.waitForEvent('close'), answer("Don't Save").catch(() => {})])
 assert.equal(leftover(), 0)
+
+// Ends the app and everything it started the hard way, like a crash, and waits until it has really gone. Killing only
+// the main process leaves the others running for a while, and they keep the project file open.
+const crash = async () => {
+  const main = app.process()
+  const gone = new Promise((resolve) => main.once('exit', resolve))
+  if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(main.pid), '/T', '/F'])
+  else main.kill('SIGKILL')
+  await gone
+  await new Promise((resolve) => setTimeout(resolve, 500))
+}
+
+// A crash leaves the untitled project behind. Home offers to restore it, and an empty one is not offered.
+await launchClean()
+await page.getByRole('button', { name: 'New project' }).click()
+await addClassNode()
+await crash()
+assert.equal(leftover(), 1)
+await launchClean()
+await page.getByRole('button', { name: 'Restore' }).click()
+await page.locator('.class-node').waitFor()
+await page.waitForFunction(() => document.title === 'Untitled - Aekumi')
+await crash() // Crashes again before it was saved, and the project is offered again.
+await launchClean()
+await page.getByRole('button', { name: 'Discard' }).click()
+await page.getByRole('button', { name: 'Restore' }).waitFor({ state: 'detached' })
+assert.equal(leftover(), 0)
+await app.close()
 fs.rmSync(dataDir, { recursive: true, force: true })
 fs.rmSync(settingsDir, { recursive: true, force: true })
 
@@ -404,6 +436,13 @@ await page.locator('.page-grid').waitFor({ state: 'detached' })
 await openMenu('View')
 await page.getByRole('menuitemcheckbox', { name: 'Grid', exact: true }).click()
 await page.locator('.page-grid').waitFor()
+// The theme can be switched to dark and back, and the choice is a View menu item.
+await openMenu('View')
+await page.getByRole('menuitemcheckbox', { name: 'Dark theme', exact: true }).click()
+await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+await openMenu('View')
+await page.getByRole('menuitemcheckbox', { name: 'Dark theme', exact: true }).click()
+await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
 await page.getByRole('button', { name: 'Menu' }).focus()
 await page.keyboard.press('ArrowDown')
 await page.waitForFunction(() => document.activeElement.textContent === 'File')
@@ -613,6 +652,29 @@ await eventually(async () => (await linePath.evaluate((el) => el.style.strokeWid
 await page.getByRole('button', { name: 'Straight' }).click() // Lines bend at right angles to begin with, so the button offers to make this one straight.
 await page.getByRole('button', { name: 'Elbow' }).click()
 await page.getByRole('button', { name: 'Straight' }).waitFor()
+await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
+
+// An end of a selected line can be dragged onto another class, and one Undo puts it back.
+await addFromMenu('Add class')
+await page.waitForFunction(() => document.activeElement?.classList.contains('node-input'))
+await page.keyboard.press('Escape')
+await page.waitForTimeout(300)
+const thirdClass = classNodes.nth(2)
+const thirdStart = await thirdClass.boundingBox()
+await dragMouse({ x: thirdStart.x + 20, y: thirdStart.y + 10 }, { x: paneBox.x + paneBox.width - 150, y: paneBox.y + paneBox.height - 100 })
+await page.waitForTimeout(300)
+await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
+await page.locator('.react-flow__edge').first().focus() // The keyboard selects the line, whatever lies over it.
+await page.keyboard.press('Enter')
+const pickedPath = page.locator('.react-flow__edge.selected .react-flow__edge-path')
+await pickedPath.waitFor({ state: 'attached' })
+const pathBeforeMove = await pickedPath.getAttribute('d')
+const endGrip = await middleOf(page.locator('.line-end-handle').nth(1))
+const thirdNow = await thirdClass.boundingBox()
+await dragMouse(endGrip, { x: thirdNow.x + thirdNow.width / 2, y: thirdNow.y + thirdNow.height / 2 })
+await eventually(async () => (await pickedPath.getAttribute('d')) !== pathBeforeMove, 'dragging the end of a line onto another class should join it there')
+await menuClick('undo')
+await eventually(async () => (await pickedPath.getAttribute('d')) === pathBeforeMove, 'Undo should put the end back')
 await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
 
 // The sidebar edge drags wider, resets on double-click, and nudges with the arrow keys.

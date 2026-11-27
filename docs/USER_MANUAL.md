@@ -11,6 +11,7 @@ When Aekumi opens you see two choices:
 
 - **New project** starts an untitled project straight away. Nothing is saved to disk yet.
 - **Open project** opens an existing `.aekumi` file.
+- **Unsaved** appears when the app closed unexpectedly while a new project was not yet saved. Choose **Restore** to open it again, with its changes still unsaved, or **Discard** to delete it. A new project with nothing added to it is not offered.
 - **Recent** lists the projects you opened or saved lately, newest first. Click one to open it. A project whose file was moved or deleted drops off the list.
 
 For a new project, choose **File** > **Save** (Ctrl+S) when you want to keep it, and choose where to put the file. If you close it without saving, Aekumi asks whether to save.
@@ -73,6 +74,7 @@ Use the **+** next to **Diagrams** to add a **Class diagram** or an **Architectu
   - **Delete from model** removes it for good, from every diagram, with its connections and task links. The menu shows where it is used first.
   - If the element has tasks, they are listed at the bottom of the menu. Click one to open it on the board.
 - Click a line to select it, then press **Delete** or **Backspace** to remove it. Deleting a connection removes it from every diagram, and **Undo** brings it back.
+- **Dark theme** is in the View menu, and switches the whole app between light and dark. Aekumi remembers the choice.
 - **Grid** and **Snap to grid** are in the View menu. Snap makes elements line up with the grid as you move them.
 
 The canvas is an A4 page. It grows by whole pages when an element is moved past its edge.

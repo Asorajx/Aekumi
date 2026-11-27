@@ -1,6 +1,6 @@
 import type { ActionId } from '../../shared/actions'
 import { redo, undo, useHistoryState, useModel } from '../core/model'
-import { useGrid, useSnap } from '../core/viewSettings'
+import { useGrid, useSnap, useTheme } from '../core/viewSettings'
 import type { MenuSpec } from './MenuBar'
 
 
@@ -19,6 +19,7 @@ export function useMenus(): MenuSpec[] {
   const { canUndo, canRedo } = useHistoryState()
   const [grid, setGrid] = useGrid()
   const [snap, setSnap] = useSnap()
+  const [theme, setTheme] = useTheme()
   const open = model.file !== null
 
   return [
@@ -48,6 +49,7 @@ export function useMenus(): MenuSpec[] {
       items: [
         { label: 'Grid', onSelect: () => setGrid(!grid), checked: grid, disabled: !open },
         { label: 'Snap to grid', onSelect: () => setSnap(!snap), checked: snap, disabled: !open },
+        { label: 'Dark theme', onSelect: () => setTheme(theme === 'dark' ? 'light' : 'dark'), checked: theme === 'dark' },
         'separator',
         { label: 'Full screen', shortcut: 'F11', onSelect: act('fullscreen') },
       ],
