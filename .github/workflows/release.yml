@@ -1,0 +1,37 @@
+name: Release
+
+# Builds the Windows installer when a version tag such as v0.1.0 is pushed. The installer is attached to a
+# draft GitHub Release, so nothing is public until the draft is published by hand.
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # The tag must match the version in package.json, or the installer would get the wrong version.
+      - name: Check the tag
+        shell: bash
+        run: test "${{ github.ref_name }}" = "v$(node -p "require('./package.json').version")"
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Package and publish
+        run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

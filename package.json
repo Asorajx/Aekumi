@@ -1,7 +1,7 @@
 {
   "name": "aekumi",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -11,14 +11,12 @@
     "test:unit": "vitest run tests/unit",
     "test:tdd": "vitest run tests/TDD",
     "test:e2e": "npm run build && node tests/e2e/smoke.mjs",
-    "dev:web": "vite --port 5180 --strictPort"
+    "dev:web": "vite --port 5180 --strictPort",
+    "dist": "npm run build && electron-builder --win",
+    "pack": "npm run build && electron-builder --win --dir"
   },
   "dependencies": {
-    "@xyflow/react": "^13.0.3",
-    "better-sqlite3": "^13.2.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "zod": "^4.6.7"
+    "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
@@ -26,13 +24,59 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "@xyflow/react": "^13.0.3",
     "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "oxlint": "^1.90.0",
     "playwright-core": "^1.65.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "~7.0.2",
     "vite": "^8.3.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  },
+  "description": "A desktop app for designing software systems and planning the work to build them.",
+  "author": "Asorajx",
+  "build": {
+    "appId": "com.aekumi.desktop",
+    "productName": "Aekumi",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!**/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}*",
+      "!**/better-sqlite3/prebuilds/win32-arm64.node",
+      "!**/better-sqlite3/{deps,src}/**"
+    ],
+    "asarUnpack": [
+      "**/better-sqlite3/**"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icons/aekumi-icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "fileAssociations": [
+      {
+        "ext": "aekumi",
+        "name": "Aekumi project",
+        "role": "Editor"
+      }
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "Asorajx",
+      "repo": "Aekumi",
+      "releaseType": "draft"
+    }
   },
   "main": "dist/backend/main.cjs"
 }
