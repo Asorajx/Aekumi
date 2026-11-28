@@ -517,14 +517,23 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
                   </>
                 )}
               </g>
-              {chosen === n.elementId && (
-                <g className="seq-frame">
-                  <rect x={head.left} y={head.top} width={head.width} height={end - head.top} pointerEvents="none" />
-                  {([['left', false, head.left, head.top], ['right', false, head.left + head.width, head.top], ['left', true, head.left, end], ['right', true, head.left + head.width, end], ['middle', true, x, end]] as const).map(([side, lower, hx, hy]) => (
-                    <circle key={`${side}-${lower}`} className="seq-size" cx={hx} cy={hy} r={4} onPointerDown={(e) => startResize(n.elementId, side, lower, e)} />
-                  ))}
-                </g>
-              )}
+            </g>
+          )
+        })}
+
+        {/* The outline of the picked lifeline and its points are over every other lifeline, so a box next to it cannot take them. */}
+        {heads.filter((n) => chosen === n.elementId).map((n) => {
+          const head = headOf(n)
+          const end = endOf(n)
+          const x = head.left + head.width / 2
+          // The middle of the sides of the box, where its width is changed.
+          const middle = head.top + (elements[n.elementId].type === 'actor' ? 35 : 25)
+          return (
+            <g key={`frame-${n.elementId}`} className="seq-frame">
+              <rect x={head.left} y={head.top} width={head.width} height={end - head.top} pointerEvents="none" />
+              {([['left', false, head.left, head.top], ['right', false, head.left + head.width, head.top], ['left', false, head.left, middle], ['right', false, head.left + head.width, middle], ['left', true, head.left, end], ['right', true, head.left + head.width, end], ['middle', true, x, end]] as const).map(([side, lower, hx, hy]) => (
+                <circle key={`${side}-${lower}-${hy}`} className={`seq-size${hy === middle ? ' across' : ''}`} cx={hx} cy={hy} r={4} onPointerDown={(e) => startResize(n.elementId, side, lower, e)} />
+              ))}
             </g>
           )
         })}

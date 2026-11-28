@@ -765,6 +765,7 @@
   cursor: ns-resize;
 }
 
+.seq-size.across,
 .seq-ghost .seq-size.across {
   cursor: ew-resize;
 }
