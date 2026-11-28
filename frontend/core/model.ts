@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
 import { pendingClasses, suggestClasses } from '../../shared/derive'
+import { planSequence } from '../../shared/deriveSequence'
 import type { SuggestedClass } from '../../shared/derive'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
@@ -222,6 +223,64 @@ export function acceptSuggestions(diagramId: string, keys: string[], spots: Reco
     if (!exists) ops.push({ t: 'relationship', relationship: { id: uid(), type: line.type, from, to } })
   }
   run(ops, [...made.values()].map((id) => ({ t: 'elementDelete' as const, id })))
+}
+
+// A sequence diagram for one use case: the actor, the page and the controller across, the call going down and the answers coming
+// back, and a controller for each use case it includes. The page and the controllers are the classes that were accepted for the
+// use case diagram, and are made when they are not there yet, so the class diagram fills in at the same time. Every call is made an
+// operation of the class that gets it. One undo takes it all back. Returns '' for anything that is not a use case.
+export function createSequenceDiagram(useCaseId: string) {
+  const plan = planSequence({ elements: model.elements, relationships: Object.values(model.relationships) }, useCaseId)
+  if (!plan) return ''
+  const id = uid()
+  const have = acceptedClasses()
+
+  // The element for each lifeline, and the classes as they will be, so the operations of the calls can be added to them.
+  const element = new Map<string, string>()
+  const classes = new Map<string, Element & { type: 'class' }>()
+  const fresh = new Set<string>()
+  for (const lifeline of plan.lifelines) {
+    if (lifeline.elementId) {
+      element.set(lifeline.key, lifeline.elementId)
+      continue
+    }
+    const existing = have.get(lifeline.key)
+    const found = existing ? model.elements[existing] : undefined
+    if (existing && found?.type === 'class') {
+      element.set(lifeline.key, existing)
+      classes.set(existing, structuredClone(found))
+      continue
+    }
+    const made: Element & { type: 'class' } = {
+      id: uid(), type: 'class', name: lifeline.name, description: '', parentId: null,
+      properties: { attributes: [], operations: [], stereotype: lifeline.kind === 'boundary' ? 'boundary' : 'control', derivedFrom: lifeline.key },
+    }
+    element.set(lifeline.key, made.id)
+    classes.set(made.id, made)
+    fresh.add(made.id)
+  }
+
+  const messages: Message[] = plan.messages.map((m, i) => {
+    const to = element.get(m.to)!
+    const receiver = m.kind === 'call' ? classes.get(to) : undefined
+    let operationId: string | undefined
+    if (receiver) {
+      const known = receiver.properties.operations.find((o) => o.name === m.text)
+      operationId = known?.id ?? uid()
+      if (!known) receiver.properties.operations.push({ id: operationId, name: m.text, params: '', type: '', visibility: 'public' })
+    }
+    return { id: uid(), from: element.get(m.from)!, to, kind: m.kind, text: m.kind === 'call' ? `${m.text}()` : m.text, ...(operationId ? { operationId } : {}), y: TOP + i * ROW }
+  })
+
+  // The lifelines go across the top, spaced so their lines are on the grid.
+  const nodes = plan.lifelines.map((l, i): DiagramNode => ({ elementId: element.get(l.key)!, x: 40 + i * 200, y: 20 }))
+  const changed = [...classes.values()].filter((c) => fresh.has(c.id) || JSON.stringify(c) !== JSON.stringify(model.elements[c.id]))
+  const diagram = { id, type: 'sequence' as const, name: `Sequence for ${model.elements[useCaseId].name}`, messages }
+  run(
+    [...changed.map((c): Op => ({ t: 'element', element: c })), { t: 'diagram', diagram }, ...nodes.map((n) => nodeOp(id, n))],
+    [{ t: 'diagramDelete', id }, ...changed.map((c): Op => (fresh.has(c.id) ? { t: 'elementDelete', id: c.id } : { t: 'element', element: model.elements[c.id] }))],
+  )
+  return id
 }
 
 // Suggestions that are not wanted. They are left out from now on, and Undo brings them back.

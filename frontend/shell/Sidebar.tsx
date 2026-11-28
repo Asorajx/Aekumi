@@ -7,6 +7,7 @@ import {
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { DIAGRAM_TYPES } from '../../shared/schema'
 import type { ElementType } from '../../shared/schema'
+import { createFromItems } from '../modeling/derivedActions'
 import { DIAGRAM_VIEWS } from '../modeling/diagramViews'
 import { addDiagram, createDerivedDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
 import { describeUsage } from '../core/usage'
@@ -265,7 +266,10 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          items={[{ label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, menu.id), onSelect: () => deleteElement(menu.id) }]}
+          items={[
+            ...createFromItems(elements[menu.id], onOpenDiagram),
+            { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, menu.id), onSelect: () => deleteElement(menu.id) },
+          ]}
         />
       )}
     </aside>

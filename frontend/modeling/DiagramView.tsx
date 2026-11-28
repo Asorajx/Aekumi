@@ -29,6 +29,7 @@ import { GRID, pageBounds } from './page'
 import { followed, place, STEP } from '../../shared/grid'
 import { useSeveralPicked } from './picking'
 import Sheet from './Sheet'
+import { createFromItems } from './derivedActions'
 import type { ViewProps } from './diagramViews'
 import { isInView } from './view'
 import { nextBox } from './tabOrder'
@@ -46,7 +47,7 @@ const edgeTypes = { anchored: AnchoredEdge }
    Diagram
    ========================= */
 
-function Diagram({ diagramId, focus, onSelect, onOpenTask }: ViewProps) {
+function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: ViewProps) {
   const { diagrams, elements, relationships, tasks } = useModel()
   const diagram = diagrams[diagramId]
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
@@ -393,6 +394,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: ViewProps) {
       { label: 'Rename', onSelect: () => setRenameId(id) },
       { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => Object.assign(clipboard, { diagramId, ids: selectedIds().includes(id) ? selectedIds() : [id], pastes: 0 }) },
       ...classItems,
+      ...createFromItems(el, onOpenDiagram),
       { label: 'Remove from diagram', shortcut: 'Delete', onSelect: () => removeFromDiagram(diagramId, id) },
       { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, id), onSelect: () => deleteElement(id) },
       ...(linked.length ? (['separator', ...linked.map((t): ContextItem => ({ label: t.title, detail: 'Open task', onSelect: () => onOpenTask(t.id) }))] as ContextItem[]) : []),

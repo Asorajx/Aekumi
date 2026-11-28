@@ -62,7 +62,7 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
           : activeId
             ? (() => {
                 const { View } = DIAGRAM_VIEWS[diagrams[activeId].type]
-                return <View key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} />
+                return <View key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} onOpenDiagram={onOpenId} />
               })()
             : (
               <div className="empty">

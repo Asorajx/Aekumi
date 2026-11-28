@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Op, Snapshot } from '../../../../shared/schema'
 import {
-  acceptSuggestions, addDiagram, addElement, addRelationship, createDerivedDiagram, dismissSuggestions, getModel, loadModel, placeElement, suggestionsFor, undo, updateElement,
+  acceptSuggestions, addDiagram, addElement, addRelationship, createDerivedDiagram, createSequenceDiagram, dismissSuggestions, getModel, loadModel, placeElement, setRelationshipType, suggestionsFor, undo, updateElement,
 } from '../../../../frontend/core/model'
 
 
@@ -163,3 +163,81 @@ describe('classes from a use case diagram', () => {
     expect(suggestionsFor(addDiagram('class'))).toEqual([])
   })
 })
+
+
+/* =========================
+   Sequence diagram from a use case
+   ========================= */
+
+// An actor and a use case that it takes part in, and a second use case that the first includes.
+const drawn = () => {
+  const diagram = addDiagram('usecase')
+  const actor = addElement(diagram, 'actor')
+  const useCase = addElement(diagram, 'use_case')
+  const other = addElement(diagram, 'use_case')
+  updateElement(actor, { name: 'Customer' })
+  updateElement(useCase, { name: 'Place order' })
+  updateElement(other, { name: 'Pay' })
+  addRelationship(actor, useCase)
+  addRelationship(useCase, other)
+  const include = Object.values(getModel().relationships).find((r) => r.from === useCase && r.to === other)!
+  setRelationshipType(include.id, 'include')
+  return { diagram, actor, useCase, other, include }
+}
+
+describe('a sequence diagram from a use case', () => {
+  it('has the actor, the page and the controller across, the messages in order, and makes the classes and their operations', () => {
+    const { actor, useCase } = drawn()
+    const id = createSequenceDiagram(useCase)
+    const diagram = getModel().diagrams[id]
+    expect(diagram).toMatchObject({ type: 'sequence', name: 'Sequence for Place order' })
+    expect(diagram.nodes.map((n) => getModel().elements[n.elementId].name)).toEqual(['Customer', 'PlaceOrderPage', 'PlaceOrderController', 'PayController'])
+    expect(diagram.nodes[0].elementId).toBe(actor)
+    expect(diagram.messages!.map((m) => m.kind)).toEqual(['call', 'call', 'call', 'return', 'return', 'return'])
+    const page = Object.values(getModel().elements).find((e) => e.type === 'class' && e.name === 'PlaceOrderPage')!
+    expect(page.type === 'class' && page.properties.operations.map((o) => o.name)).toEqual(['placeOrder'])
+    expect(page.type === 'class' && page.properties.derivedFrom).toBe(`${useCase}:boundary`)
+    // The call to the page is a call to the operation that was made on it.
+    expect(page.type === 'class' && diagram.messages![0].operationId).toBe(page.type === 'class' && page.properties.operations[0].id)
+    expect(diagram.messages![3].operationId).toBeUndefined() // A return is only text.
+  })
+
+  it('puts every lifeline and message on the grid, with the messages a row apart', () => {
+    const { useCase } = drawn()
+    const id = createSequenceDiagram(useCase)
+    const diagram = getModel().diagrams[id]
+    expect(diagram.nodes.every((n) => n.x % 10 === 0 && n.y % 10 === 0)).toBe(true)
+    const ys = diagram.messages!.map((m) => m.y!)
+    expect(ys.every((y) => y % 10 === 0)).toBe(true)
+    expect(ys[1] - ys[0]).toBe(50)
+  })
+
+  it('uses the classes that were accepted from the use case diagram, so they are not made twice', () => {
+    const { diagram, useCase } = drawn()
+    const follower = createDerivedDiagram(diagram)
+    acceptSuggestions(follower, [`${useCase}:boundary`, `${useCase}:control`], {})
+    const before = Object.keys(getModel().elements).length
+    createSequenceDiagram(useCase)
+    expect(Object.keys(getModel().elements).length).toBe(before + 1) // Only the controller of the included use case is new.
+    expect(Object.values(getModel().elements).filter((e) => e.type === 'class' && e.name === 'PlaceOrderPage')).toHaveLength(1)
+  })
+
+  it('has the included use case as another controller that is called and answers', () => {
+    const { useCase } = drawn()
+    const id = createSequenceDiagram(useCase)
+    const diagram = getModel().diagrams[id]
+    expect(diagram.nodes.map((n) => getModel().elements[n.elementId].name)).toContain('PayController')
+    expect(diagram.messages).toHaveLength(6)
+  })
+
+  it('is one undo step, and does nothing for anything that is not a use case', () => {
+    const { actor, useCase } = drawn()
+    const elementsBefore = Object.keys(getModel().elements).length
+    const id = createSequenceDiagram(useCase)
+    undo()
+    expect(getModel().diagrams[id]).toBeUndefined()
+    expect(Object.keys(getModel().elements)).toHaveLength(elementsBefore)
+    expect(createSequenceDiagram(actor)).toBe('')
+  })
+})
+

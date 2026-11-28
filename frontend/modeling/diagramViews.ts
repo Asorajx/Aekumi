@@ -15,6 +15,7 @@ export type ViewProps = {
   focus: { id: string; n: number } | null // Asks the diagram to select an element and bring it into view.
   onSelect: (elementId: string | null) => void
   onOpenTask: (taskId: string) => void
+  onOpenDiagram: (diagramId: string) => void
 }
 
 // The picture of each kind in the sidebar, so a diagram is not mistaken for a thing in it, and the view that draws it. A kind

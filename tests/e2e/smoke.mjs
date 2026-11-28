@@ -351,6 +351,13 @@ await page.getByRole('button', { name: 'Accept all' }).click()
 await eventually(async () => (await page.locator('.class-node:not(.suggested-node)').count()) === 2, 'accepting should make the two classes')
 await eventually(async () => (await page.locator('.react-flow__edge').count()) === 1, 'the classes should be joined as the actor and use case were')
 assert.equal(await page.locator('.suggested-node').count(), 0)
+
+// A sequence diagram can be made from the use case, from the sidebar. It uses the classes that were accepted, so none are made twice.
+await page.locator('.sidebar').getByText('New use case', { exact: true }).first().click({ button: 'right' })
+await page.getByRole('menuitem', { name: 'Create sequence diagram' }).click()
+await page.locator('.seq-head').nth(2).waitFor()
+assert.equal(await page.locator('.seq-head').count(), 3)
+await eventually(async () => (await page.locator('.seq-message').count()) === 4, 'the actor calls the page, the page calls the controller, and both answer')
 await app.close()
 
 const useCaseDb = new Database(useCaseFile, { readonly: true })
@@ -358,6 +365,7 @@ assert.deepEqual(useCaseDb.prepare('SELECT type FROM element ORDER BY type').all
 const followed = useCaseDb.prepare('SELECT id FROM diagram WHERE type = \'usecase\'').get().id
 assert.equal(useCaseDb.prepare('SELECT source_id FROM diagram WHERE type = \'class\' AND source_id IS NOT NULL').get().source_id, followed)
 assert.equal(useCaseDb.prepare('SELECT COUNT(*) AS n FROM relationship').get().n, 2)
+assert.equal(useCaseDb.prepare("SELECT COUNT(*) AS n FROM diagram WHERE type = 'sequence'").get().n, 1)
 const useCaseLine = useCaseDb.prepare('SELECT type, properties FROM relationship').get()
 assert.equal(useCaseLine.type, 'association')
 assert.equal(JSON.parse(useCaseLine.properties).endEnd, 'none')

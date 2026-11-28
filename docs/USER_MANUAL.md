@@ -80,6 +80,13 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
 - Right-click a message to edit it, make it dashed or solid, add a return under a call, or delete it. A dashed message is a return and is only text; a solid one is a call. Double-click a message to change it, and press Delete to remove the one that is picked. Right-click a lifeline to rename it or take it off the diagram. Its messages and bars stay where they are, joined to nothing, so they can be left or tidied up as you like. **Undo** takes back a message together with the operation it added.
 - Loops and alternatives are not drawn yet.
 
+### Sequence diagram from a use case
+
+- Right-click a use case, in a use case diagram or in the sidebar, and choose **Create sequence diagram**. The new diagram is for that one use case and is opened at once.
+- It has the actor that takes part, the use case's page and its controller across the top. The actor calls the page, the page calls the controller, and the answers come back. Each use case that it includes is another controller, which the controller calls and which answers.
+- The page and the controllers are the classes that were accepted for the use case diagram. A class that is not there yet is made, so the class diagram fills in too, with the calls as operations of the classes that receive them. Only the first actor is used.
+- Edit it like any sequence diagram. **Undo** takes back the whole diagram, with any classes it made.
+
 ### Class diagram from a use case diagram
 
 - Right-click a use case diagram's name in the sidebar and choose **Create class diagram**. The new diagram follows the use case diagram and suggests classes for what is drawn there.
