@@ -6,13 +6,16 @@ import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
-  addBar, addClass, addElement, addMessage, deleteBar, deleteMessage, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
+  addBar, addClass, addElement, addMessage, deleteBar, deleteMessage, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
-import { useGrid, useSnap } from '../core/viewSettings'
+import { useGrid } from '../core/viewSettings'
+import type { ViewProps } from './diagramViews'
 import { InlineInput } from './nodes'
-import { onGrid, pageBounds, STEP, stepped } from './page'
+import { pageBounds } from './page'
 import { labelOf, layoutSequence, ROW, SELF_DROP, SELF_WIDTH } from './sequence'
 import Sheet from './Sheet'
+import { onGrid, STEP } from '../../shared/grid'
+import { useSnapping } from './snapping'
 import { isInView } from './view'
 
 
@@ -52,24 +55,19 @@ type Edit = { kind: 'message' | 'name'; id: string; x: number; y: number; centre
 
 const isLifeline = (e?: Element) => e?.type === 'class' || e?.type === 'actor'
 
-// The sidebar can ask for an element to be shown.
-type Focus = { id: string; n: number } | null
-
 // A sequence diagram. A lifeline is a class or an actor: drag its box anywhere, and drag the end of its line to make it longer
 // or shorter. Point at a lifeline and an arrow shows where a message can start. Drag from it to a lifeline, or the same one, to
 // add a message. Double-click a lifeline to add a bar, which can be moved to another lifeline and made longer or shorter. A
 // message can be dragged up and down. Double-click a message, or a name, to change it. A call to a class is a call to one of
 // its operations, so the class is filled in as the diagram is drawn.
-function Sequence({ diagramId, focus }: { diagramId: string; focus: Focus }) {
+function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) {
   const { diagrams, elements } = useModel()
   const { getZoom, screenToFlowPosition, setCenter } = useReactFlow()
   const frame = useRef<HTMLDivElement>(null)
   const [chosen, setChosen] = useState<string | null>(null) // The lifeline the sidebar pointed at.
   const [grid] = useGrid()
-  const [snapping] = useSnap()
-  const snap = (v: number) => (snapping ? Math.round(v / STEP) * STEP : Math.round(v))
-  // Dragged things move a whole step at a time from where they were, and with snapping on they also land on the grid.
-  const nudge = (from: number, distance: number) => (snapping ? snap(from + distance) : from + stepped(distance))
+  // Things dragged move a whole step at a time from where they were, and with snapping on they also land on the grid.
+  const { nudge, place: snap } = useSnapping()
   const { canUndo, canRedo } = useHistoryState()
   const diagram = diagrams[diagramId]
   const [selected, setSelected] = useState<string[]>([]) // The messages and bars that are picked.
@@ -403,6 +401,7 @@ function Sequence({ diagramId, focus }: { diagramId: string; focus: Focus }) {
       y: event.clientY,
       items: [
         { label: 'Edit', onSelect: () => editMessage(id) },
+        { label: 'Dashed', checked: message.kind === 'return', onSelect: () => setMessageKind(diagramId, id, message.kind === 'return' ? 'call' : 'return') },
         ...(message.kind === 'call'
           ? [{
               label: 'Add return',
@@ -690,7 +689,7 @@ function SequenceNode(_: NodeProps) {
 
 const nodeTypes = { sequence: SequenceNode }
 
-export default function SequenceView({ diagramId, focus }: { diagramId: string; focus: Focus }) {
+export default function SequenceView({ diagramId, focus }: ViewProps) {
   return (
     <ReactFlowProvider>
       <Sequence diagramId={diagramId} focus={focus} />

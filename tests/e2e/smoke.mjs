@@ -200,6 +200,23 @@ const dragTo = async (from, to) => {
   await page.mouse.up()
 }
 
+// A box that is dragged moves a whole number of steps, never a fraction, and is picked by the press that starts the drag.
+const STEP = 10
+const assertSteppedDrag = async (locator, name) => {
+  const place = () => locator.evaluate((e) => (e.style.transform.match(/-?[\d.]+/g) ?? []).map(Number).slice(0, 2))
+  const [x0, y0] = await place()
+  const start = await centre(locator)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(start.x + 37, start.y + 23, { steps: 12 })
+  const [mx, my] = await place()
+  await page.mouse.up()
+  const [x1, y1] = await place()
+  for (const v of [mx, my, x1, y1]) assert.equal(v % STEP, 0, `${name} should stay on the grid, but is at ${v}`)
+  assert.ok(x1 !== x0 && y1 !== y0, `${name} should have moved`)
+  await eventually(async () => (await locator.locator('.arrow').first().evaluate((e) => getComputedStyle(e).opacity)) === '1', `${name} should show its arrows once picked`)
+}
+
 await page.waitForFunction(() => document.activeElement?.classList.contains('node-input')) // The newest element is open for naming.
 await page.keyboard.press('Escape')
 
@@ -215,6 +232,7 @@ await nodeOf('New container').locator('.arch-technology').dblclick()
 await page.getByLabel('Edit technology').fill('React')
 await page.keyboard.press('Enter')
 await nodeOf('New container').getByText('React').waitFor()
+await assertSteppedDrag(nodeOf('New container'), 'an architecture box')
 
 const sourceHandle = (name) => nodeOf(name).locator('.anchor[data-handleid="right-0.5"]')
 const targetHandle = (name) => nodeOf(name).locator('.anchor[data-handleid="left-0.5"]')
@@ -316,6 +334,7 @@ await page.locator('.react-flow__edge').waitFor({ state: 'attached' })
 await dragTo(nodeOf('New use case').locator('.anchor[data-handleid="right-0.5"]'), page.locator('.usecase-node.system_boundary .usecase-name')) // A boundary takes no lines.
 await page.waitForTimeout(300)
 assert.equal(await page.locator('.react-flow__edge').count(), 1)
+await assertSteppedDrag(nodeOf('New actor'), 'a use case diagram actor')
 
 // A class diagram can follow the use case diagram. It suggests a boundary class for the actor and a control class for
 // the use case, and accepting them draws the class diagram with the line between them.
@@ -363,6 +382,22 @@ await page.mouse.move(panFrom.x + 60, panFrom.y + 40, { steps: 8 })
 await page.mouse.up()
 await page.keyboard.up('Control')
 await eventually(async () => (await page.locator('.react-flow__viewport').getAttribute('style')) !== sequenceViewBefore, 'Ctrl and drag should move the sequence diagram')
+// A lifeline box jumps whole steps while it is dragged and is picked, with the whole of the lifeline, when its line is pressed.
+const headBox = () => page.locator('.seq-head rect').first().evaluate((e) => [Number(e.getAttribute('x')), Number(e.getAttribute('y'))])
+const [headX0, headY0] = await headBox()
+const headStart = await centre(page.locator('.seq-head').first())
+await page.mouse.move(headStart.x, headStart.y)
+await page.mouse.down()
+await page.mouse.move(headStart.x + 37, headStart.y + 23, { steps: 12 })
+const [headMidX, headMidY] = await headBox()
+await page.mouse.up()
+const [headX1, headY1] = await headBox()
+for (const v of [headMidX, headMidY, headX1, headY1]) assert.equal(v % STEP, 0, `a lifeline box should stay on the grid, but is at ${v}`)
+assert.ok(headX1 !== headX0 && headY1 !== headY0, 'a lifeline box should have moved')
+const lineAt = await centre(lifelineLines.nth(0))
+await page.mouse.click(lineAt.x, lineAt.y)
+await page.locator('.seq-head.chosen').waitFor()
+await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
 const sender = await centre(lifelineLines.nth(0))
 const receiver = await centre(lifelineLines.nth(1))
 await page.mouse.move(sender.x, sender.y)

@@ -77,7 +77,7 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
 - When several things are picked, in any diagram, none of them shows its arrows, anchors, handles or toolbar.
 - Press and drag over empty space to draw a box, which picks the messages and bars it touches. Delete removes all that are picked. Ctrl and drag moves the view.
 - A call to a class is a call to one of its operations. If the class does not have it yet, drawing the call adds it, so the class diagram fills in as you draw. Type it the way operations are typed on a class, such as `gradeItem(barcode, grade): double`. The class's operations are offered while you type. Renaming the operation in one call renames it in every call to it and on the class.
-- Right-click a message to edit it, add a return under a call, or delete it. A return is dashed and is only text. Double-click a message to change it, and press Delete to remove the one that is picked. Right-click a lifeline to rename it or take it off the diagram. Its messages and bars stay where they are, joined to nothing, so they can be left or tidied up as you like. **Undo** takes back a message together with the operation it added.
+- Right-click a message to edit it, make it dashed or solid, add a return under a call, or delete it. A dashed message is a return and is only text; a solid one is a call. Double-click a message to change it, and press Delete to remove the one that is picked. Right-click a lifeline to rename it or take it off the diagram. Its messages and bars stay where they are, joined to nothing, so they can be left or tidied up as you like. **Undo** takes back a message together with the operation it added.
 - Loops and alternatives are not drawn yet.
 
 ### Class diagram from a use case diagram

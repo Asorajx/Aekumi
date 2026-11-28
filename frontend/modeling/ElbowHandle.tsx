@@ -5,7 +5,7 @@ import { slideEnd } from './anchors'
 import type { Point, Rect } from './anchors'
 import { dragMode, elbowFraction, outerOffset } from './elbow'
 import type { elbowSegments } from './elbow'
-import { STEP } from './page'
+import { onGrid, STEP } from '../../shared/grid'
 
 
 /* =========================
@@ -57,7 +57,7 @@ export default function ElbowHandle({ id, axis, segments, start, end, outer, fro
       mode = mode ?? (axis ? dragMode(axis, moved, START) : Math.hypot(moved.x, moved.y) < START ? null : 'along')
       if (mode === 'across' && axis) {
         if (outer) {
-          const place = Math.round(pointer[axis] / STEP) * STEP
+          const place = onGrid(pointer[axis])
           latest = { out: outerOffset(axis, outer, start, end, place) }
         } else {
           const fraction = elbowFraction(axis, start, end, pointer, STEP)

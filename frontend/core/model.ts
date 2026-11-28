@@ -2,10 +2,11 @@ import { useSyncExternalStore } from 'react'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
 import { pendingClasses, suggestClasses } from '../../shared/derive'
 import type { SuggestedClass } from '../../shared/derive'
+import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
 import { parseOperation } from '../modeling/attributeText'
-import { onGrid } from '../modeling/page'
-import { ROW, TOP } from '../modeling/sequence'
+import { onGrid } from '../../shared/grid'
+import { ROW, TOP } from '../../shared/sequenceRows'
 import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramNode, Message, DiagramType, Element, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, reduce } from './reducer'
@@ -159,11 +160,9 @@ export const setStereotype = (elementId: string, stereotype?: Stereotype) =>
 export const setTechnology = (elementId: string, technology: string) =>
   updateElement(elementId, { properties: { technology } }, true)
 
-const DIAGRAM_NAMES: Record<DiagramType, string> = { class: 'Diagram', architecture: 'Architecture', usecase: 'Use case', sequence: 'Sequence' }
-
 export function addDiagram(type: DiagramType = 'class') {
   const id = uid()
-  const diagram = { id, type, name: `${DIAGRAM_NAMES[type]} ${Object.keys(model.diagrams).length + 1}` }
+  const diagram = { id, type, name: `${DIAGRAM_KINDS[type].name} ${Object.keys(model.diagrams).length + 1}` }
   run([{ t: 'diagram', diagram }], [{ t: 'diagramDelete', id }])
   return id
 }

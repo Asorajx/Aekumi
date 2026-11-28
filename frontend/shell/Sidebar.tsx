@@ -1,10 +1,13 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import ContextMenu, { below } from '../components/ContextMenu'
 import {
-  ActorIcon, ArchitectureDiagramIcon, BlockIcon, BoundaryIcon, ChevronRightIcon, ClassDiagramIcon, ClassIcon, ComponentIcon, DatabaseIcon, ExternalIcon, PlusIcon,
-  ScreenIcon, SearchIcon, SequenceDiagramIcon, UseCaseDiagramIcon, UseCaseIcon,
+  ActorIcon, BlockIcon, BoundaryIcon, ChevronRightIcon, ClassIcon, ComponentIcon, DatabaseIcon, ExternalIcon, PlusIcon,
+  ScreenIcon, SearchIcon, UseCaseIcon,
 } from '../components/icons'
-import type { DiagramType, ElementType } from '../../shared/schema'
+import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
+import { DIAGRAM_TYPES } from '../../shared/schema'
+import type { ElementType } from '../../shared/schema'
+import { DIAGRAM_VIEWS } from '../modeling/diagramViews'
 import { addDiagram, createDerivedDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
 import { describeUsage } from '../core/usage'
 
@@ -15,13 +18,7 @@ import { describeUsage } from '../core/usage'
 
 type IconComponent = typeof ClassIcon
 
-// A picture of what each diagram is, and of what each element is, so a diagram is not mistaken for a thing in it.
-const DIAGRAM_ICONS: Record<DiagramType, IconComponent> = {
-  class: ClassDiagramIcon,
-  architecture: ArchitectureDiagramIcon,
-  usecase: UseCaseDiagramIcon,
-  sequence: SequenceDiagramIcon,
-}
+// A picture of what each element is, so a diagram is not mistaken for a thing in it. The pictures of the diagrams are with their views.
 
 const ELEMENT_ICONS: Record<ElementType, IconComponent> = {
   class: ClassIcon,
@@ -122,7 +119,7 @@ function DiagramRow({ id, active, open, onToggle, onOpen, onOpenId }: RowProps) 
         />
       ) : (
         <button className="row-main" onClick={onOpen} onDoubleClick={() => setEditing(true)}>
-          <RowLabel icon={DIAGRAM_ICONS[diagram.type]} name={diagram.name} />
+          <RowLabel icon={DIAGRAM_VIEWS[diagram.type].icon} name={diagram.name} />
         </button>
       )}
       {menu && (
@@ -259,10 +256,7 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
           y={addMenu.y}
           onClose={() => setAddMenu(null)}
           items={[
-            { label: 'Class diagram', onSelect: () => onOpenDiagram(addDiagram('class')) },
-            { label: 'Architecture diagram', onSelect: () => onOpenDiagram(addDiagram('architecture')) },
-            { label: 'Use case diagram', onSelect: () => onOpenDiagram(addDiagram('usecase')) },
-            { label: 'Sequence diagram', onSelect: () => onOpenDiagram(addDiagram('sequence')) },
+            ...DIAGRAM_TYPES.map((type) => ({ label: DIAGRAM_KINDS[type].label, onSelect: () => onOpenDiagram(addDiagram(type)) })),
           ]}
         />
       )}

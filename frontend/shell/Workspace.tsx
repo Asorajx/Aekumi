@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import DiagramView from '../modeling/DiagramView'
-import SequenceView from '../modeling/SequenceView'
+import { DIAGRAM_VIEWS } from '../modeling/diagramViews'
 import Board from '../scrumban/Board'
 import TaskPanel from '../scrumban/TaskPanel'
+import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
+import { DIAGRAM_TYPES } from '../../shared/schema'
 import { addDiagram, useModel } from '../core/model'
 import { useSidebarWidth } from '../core/viewSettings'
 import Resizer from './Resizer'
@@ -59,17 +60,17 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
         {view === 'board'
           ? <Board selectedId={selectedTask} onSelect={setSelectedTask} />
           : activeId
-            ? diagrams[activeId].type === 'sequence'
-              ? <SequenceView key={activeId} diagramId={activeId} focus={focus} />
-              : <DiagramView key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} />
+            ? (() => {
+                const { View } = DIAGRAM_VIEWS[diagrams[activeId].type]
+                return <View key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} />
+              })()
             : (
               <div className="empty">
                 <p>No diagrams</p>
                 <div className="empty-actions">
-                  <button className="button" onClick={() => onOpenId(addDiagram('class'))}>Class diagram</button>
-                  <button className="button" onClick={() => onOpenId(addDiagram('architecture'))}>Architecture diagram</button>
-                  <button className="button" onClick={() => onOpenId(addDiagram('usecase'))}>Use case diagram</button>
-                  <button className="button" onClick={() => onOpenId(addDiagram('sequence'))}>Sequence diagram</button>
+                  {DIAGRAM_TYPES.map((type) => (
+                    <button key={type} className="button" onClick={() => onOpenId(addDiagram(type))}>{DIAGRAM_KINDS[type].label}</button>
+                  ))}
                 </div>
               </div>
             )}

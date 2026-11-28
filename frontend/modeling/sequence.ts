@@ -1,4 +1,5 @@
 import type { Operation } from '../../shared/schema'
+import { ROW, TOP } from '../../shared/sequenceRows'
 import { formatOperation } from './attributeText'
 
 
@@ -6,9 +7,7 @@ import { formatOperation } from './attributeText'
    Sequence diagram layout
    ========================= */
 
-// Where the first message is, and how far apart the messages are, in pixels from the top of the diagram.
-export const TOP = 120
-export const ROW = 50
+export { ROW, TOP }
 
 // How far a call to itself reaches out and down.
 export const SELF_WIDTH = 40

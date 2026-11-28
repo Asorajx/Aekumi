@@ -23,9 +23,11 @@ import { ConnectingContext } from './connecting'
 import { ArchNode, ClassNode, SuggestedNode, TYPE_LABELS, USE_CASE_LABELS, UseCaseNode } from './nodes'
 import { ghostSpots } from './ghosts'
 import { clipboard } from './clipboard'
-import { GRID, pageBounds, STEP, stepped } from './page'
+import { GRID, pageBounds } from './page'
+import { followed, place, STEP } from '../../shared/grid'
 import { useSeveralPicked } from './picking'
 import Sheet from './Sheet'
+import type { ViewProps } from './diagramViews'
 import { isInView } from './view'
 import { nextBox } from './tabOrder'
 import type { Rect } from './anchors'
@@ -42,14 +44,7 @@ const edgeTypes = { anchored: AnchoredEdge }
    Diagram
    ========================= */
 
-type Props = {
-  diagramId: string
-  focus: { id: string; n: number } | null // Asks the diagram to select an element and bring it into view.
-  onSelect: (elementId: string | null) => void
-  onOpenTask: (taskId: string) => void
-}
-
-function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
+function Diagram({ diagramId, focus, onSelect, onOpenTask }: ViewProps) {
   const { diagrams, elements, relationships, tasks } = useModel()
   const diagram = diagrams[diagramId]
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
@@ -298,7 +293,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
     // With snapping off, a box lands a whole number of steps from where it started.
     const moves = dragged.map((n) => {
       const start = snap ? undefined : dragStarts.current.get(n.id)
-      return { elementId: n.id, x: start ? start.x + stepped(n.position.x - start.x) : n.position.x, y: start ? start.y + stepped(n.position.y - start.y) : n.position.y }
+      return { elementId: n.id, ...(start ? followed(start, n.position) : n.position) }
     })
     const before: Record<string, Rect> = {}
     const after: Record<string, Rect> = {}
@@ -341,7 +336,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   // What can be added: new elements, then the ones that exist but are not on this diagram. With a point they
   // go there, snapped to the grid when snapping is on, and without one they step down from the others.
   const snapped = (at?: { x: number; y: number }) =>
-    at && snap ? { x: Math.round(at.x / STEP) * STEP, y: Math.round(at.y / STEP) * STEP } : at
+    at && snap ? { x: place(at.x, true), y: place(at.y, true) } : at
   const addItems = (at?: { x: number; y: number }): ContextItem[] => {
     const place = snapped(at)
     const create: ContextItem[] =
@@ -433,7 +428,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
               const start = dragStarts.current.get(change.id)
               if (!start || !change.position) continue
               changes.remove(change)
-              changes.add({ ...change, position: { x: start.x + stepped(change.position.x - start.x), y: start.y + stepped(change.position.y - start.y) } })
+              changes.add({ ...change, position: followed(start, change.position) })
             }
           }
           onNodesChange(changes)
@@ -491,7 +486,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
 }
 
 // The canvas hooks only work inside this wrapper.
-export default function DiagramView(props: Props) {
+export default function DiagramView(props: ViewProps) {
   return (
     <ReactFlowProvider>
       <Diagram {...props} />
