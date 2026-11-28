@@ -14,6 +14,8 @@ import {
 } from '../core/model'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import { describeUsage } from '../core/usage'
+import { clearPicked, setPicked, usePicked } from '../core/selection'
+import type { Picked } from '../core/selection'
 import { useGrid, useSnap } from '../core/viewSettings'
 import { anchorFromHandle, nearestOnEdge, spreadEnds } from './anchors'
 import { keepEnds } from './keepEnds'
@@ -57,6 +59,9 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: ViewProps) {
   const frame = useRef<HTMLDivElement>(null)
   // With several things picked, none of them shows its arrows, anchors or toolbar.
   const several = useSeveralPicked()
+  // What is picked here is kept where every diagram keeps it, for whatever shows or edits the selection.
+  const picked = usePicked(diagramId)
+  useEffect(() => () => clearPicked(diagramId), [diagramId])
 
   // Whether Ctrl is held. It is not React state, so pressing it does not redraw the diagram.
   // While it is held, lines ignore the anchors.
@@ -395,7 +400,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: ViewProps) {
   }
 
   return (
-    <section className={`diagram${several ? ' several' : ''}`}>
+    <section className={`diagram${several ? ' several' : ''}`} data-picked={picked.length}>
       <header className="toolbar">
         <button
           className="button button-add"
@@ -433,6 +438,9 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: ViewProps) {
           }
           onNodesChange(changes)
         }}
+        onSelectionChange={({ nodes: boxes, edges: lines }) =>
+          setPicked(diagramId, [...boxes.map((n): Picked => ({ kind: 'element', id: n.id })), ...lines.map((e): Picked => ({ kind: 'relationship', id: e.id }))])
+        }
         onNodeDragStart={(_, __, dragged) => (dragStarts.current = new Map(dragged.map((n) => [n.id, { ...n.position }])))}
         onEdgesChange={onEdgesChange}
         onNodeDragStop={(_, __, dragged) => saveMoves(dragged)}

@@ -215,6 +215,7 @@ const assertSteppedDrag = async (locator, name) => {
   for (const v of [mx, my, x1, y1]) assert.equal(v % STEP, 0, `${name} should stay on the grid, but is at ${v}`)
   assert.ok(x1 !== x0 && y1 !== y0, `${name} should have moved`)
   await eventually(async () => (await locator.locator('.arrow').first().evaluate((e) => getComputedStyle(e).opacity)) === '1', `${name} should show its arrows once picked`)
+  await page.locator('section.diagram[data-picked="1"]').waitFor() // The diagram reports what is picked, for whatever shows it.
 }
 
 await page.waitForFunction(() => document.activeElement?.classList.contains('node-input')) // The newest element is open for naming.
@@ -397,7 +398,9 @@ assert.ok(headX1 !== headX0 && headY1 !== headY0, 'a lifeline box should have mo
 const lineAt = await centre(lifelineLines.nth(0))
 await page.mouse.click(lineAt.x, lineAt.y)
 await page.locator('.seq-head.chosen').waitFor()
+await page.locator('section.diagram[data-picked="1"]').waitFor()
 await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+await page.locator('section.diagram[data-picked="0"]').waitFor()
 const sender = await centre(lifelineLines.nth(0))
 const receiver = await centre(lifelineLines.nth(1))
 await page.mouse.move(sender.x, sender.y)

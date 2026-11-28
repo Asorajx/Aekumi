@@ -8,6 +8,8 @@ import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
   addBar, addClass, addElement, addMessage, deleteBar, deleteMessage, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
+import { clearPicked, setPicked, usePicked } from '../core/selection'
+import type { Picked } from '../core/selection'
 import { useGrid } from '../core/viewSettings'
 import type { ViewProps } from './diagramViews'
 import { InlineInput } from './nodes'
@@ -64,17 +66,20 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   const { diagrams, elements } = useModel()
   const { getZoom, screenToFlowPosition, setCenter } = useReactFlow()
   const frame = useRef<HTMLDivElement>(null)
-  const [chosen, setChosen] = useState<string | null>(null) // The lifeline the sidebar pointed at.
   const [grid] = useGrid()
   // Things dragged move a whole step at a time from where they were, and with snapping on they also land on the grid.
   const { nudge, place: snap } = useSnapping()
   const { canUndo, canRedo } = useHistoryState()
   const diagram = diagrams[diagramId]
-  const [selected, setSelected] = useState<string[]>([]) // The messages and bars that are picked.
-  const pick = (id: string | null) => {
-    setSelected(id ? [id] : [])
-    setChosen(null)
-  }
+  // What is picked is kept where every diagram keeps it: a lifeline, or messages and bars.
+  const picked = usePicked(diagramId)
+  const selected = picked.filter((p) => p.kind === 'message' || p.kind === 'bar').map((p) => p.id)
+  const chosen = picked.find((p) => p.kind === 'element')?.id ?? null
+  const pickNone = () => setPicked(diagramId, [])
+  const pickMessage = (id: string) => setPicked(diagramId, [{ kind: 'message', id }])
+  const pickBar = (id: string) => setPicked(diagramId, [{ kind: 'bar', id }])
+  const chooseLifeline = (id: string) => setPicked(diagramId, [{ kind: 'element', id }])
+  useEffect(() => () => clearPicked(diagramId), [diagramId])
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null) // The box dragged to pick several.
   const [editing, setEditing] = useState<Edit | null>(null)
   const [hover, setHover] = useState<{ id: string; x: number; left: number; right: number; y: number; bar?: { id: string; top: number; bottom: number; width: number } } | null>(null) // Where the arrow that shows a message can start is.
@@ -170,7 +175,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   const startDraft = (from: string, fx: number, event: React.PointerEvent, level?: number) => {
     if (event.ctrlKey) return // Ctrl and drag moves the view, as on the other diagrams.
     event.preventDefault()
-    pick(null)
+    pickNone()
     const first = at(event)
     const y = Math.max(snap(level ?? first.y), 80)
     setDraft({ from, fx, x: first.x, y })
@@ -182,7 +187,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
         const to = lifelineAt(p.x)
         if (Math.abs(p.x - fx) < 12 && Math.abs(p.y - first.y) < 12) return
         const ends = { from, ...(from ? {} : { fromX: fx }), to: to?.id ?? '', ...(to ? {} : { toX: snap(p.x) }) }
-        pick(addMessage(diagramId, { ...ends, text: '', y }))
+        pickMessage(addMessage(diagramId, { ...ends, text: '', y }))
       },
     )
   }
@@ -191,8 +196,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   const select = (id: string, event: React.PointerEvent) => {
     if (event.ctrlKey) return
     event.stopPropagation()
-    pick(null)
-    setChosen(id)
+    chooseLifeline(id)
   }
 
   // A lifeline's box can be put anywhere, and the lifeline goes with it.
@@ -247,7 +251,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   const startShift = (id: string, event: React.PointerEvent) => {
     if (event.ctrlKey) return
     event.stopPropagation()
-    pick(id)
+    pickMessage(id)
     const start = at(event)
     const from = placed.get(id)?.y ?? start.y
     const to = (p: { y: number }) => Math.max(nudge(from, p.y - start.y), 80)
@@ -264,8 +268,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   const startMarquee = (event: React.PointerEvent) => {
     if (event.ctrlKey || event.button !== 0) return
     if (event.target !== event.currentTarget && event.target !== area.current) return
-    pick(null)
-    setChosen(null)
+    pickNone()
     const { x: x0, y: y0 } = at(event)
     drag(
       (p) => setMarquee({ x0, y0, x1: p.x, y1: p.y }),
@@ -278,7 +281,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
           return x !== undefined && x + (b.width ?? BAR_WIDTH) / 2 >= left && x - (b.width ?? BAR_WIDTH) / 2 <= right && b.bottom >= top && b.top <= bottom
         })
         const hit = layout.messages.filter((m) => m.y >= top && m.y <= bottom && Math.max(m.fromX, m.toX) >= left && Math.min(m.fromX, m.toX) <= right)
-        setSelected([...bars.map((b) => b.id), ...hit.map((m) => m.id)])
+        setPicked(diagramId, [...bars.map((b): Picked => ({ kind: 'bar', id: b.id })), ...hit.map((m): Picked => ({ kind: 'message', id: m.id }))])
       },
     )
   }
@@ -288,7 +291,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   const startBar = (id: string, part: 'bar' | 'top' | 'bottom' | 'left' | 'right', event: React.PointerEvent) => {
     if (event.ctrlKey) return
     event.stopPropagation()
-    pick(id)
+    pickBar(id)
     const bar = bars.find((b) => b.id === id)!
     const start = at(event)
     const next = (p: { x: number; y: number }) => {
@@ -321,7 +324,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   useEffect(() => {
     const head = focus && diagram.nodes.find((n) => n.elementId === focus.id)
     if (!focus || !head) return
-    setChosen(focus.id)
+    chooseLifeline(focus.id)
     const timer = setTimeout(() => {
       const screen = frame.current?.getBoundingClientRect()
       if (!screen) return
@@ -349,7 +352,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
           const point = cursor.current
           const line = point ? lifelines.reduce((best, l) => (Math.abs(l.x - point.x) < Math.abs(best.x - point.x) ? l : best)) : lifelines.find((l) => l.id === lifeline) ?? lifelines[0]
           const top = point ? snap(point.y - length / 2) : snap(Math.max(100, ...(diagram.bars ?? []).filter((b) => b.lifeline === line.id).map((b) => b.bottom)) + 20)
-          pick(addBar(diagramId, line.id, Math.max(top, 100), Math.max(top, 100) + length, width))
+          pickBar(addBar(diagramId, line.id, Math.max(top, 100), Math.max(top, 100) + length, width))
         }
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length && !editing && !(e.target as HTMLElement).closest('input, [contenteditable]')) {
@@ -357,7 +360,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
           if (diagram.bars?.some((b) => b.id === id)) deleteBar(diagramId, id)
           else deleteMessage(diagramId, id)
         }
-        setSelected([])
+        pickNone()
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -393,7 +396,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
 
   const messageMenu = (id: string, event: React.MouseEvent) => {
     event.preventDefault()
-    pick(id)
+    pickMessage(id)
     const index = messages.findIndex((m) => m.id === id)
     const message = messages[index]
     setMenu({
@@ -405,7 +408,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
         ...(message.kind === 'call'
           ? [{
               label: 'Add return',
-              onSelect: () => pick(addMessage(diagramId, { from: message.to, to: message.from, kind: 'return', text: '', y: (placed.get(id)?.y ?? 0) + ROW }, index + 1)),
+              onSelect: () => pickMessage(addMessage(diagramId, { from: message.to, to: message.from, kind: 'return', text: '', y: (placed.get(id)?.y ?? 0) + ROW }, index + 1)),
             }]
           : []),
         'separator',
@@ -422,7 +425,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   const lifelineMenu = (id: string, event: React.MouseEvent) => {
     event.preventDefault()
     const y = at(event).y
-    setMenu({ x: event.clientX, y: event.clientY, items: [{ label: 'Add activation bar', onSelect: () => pick(addBar(diagramId, id, Math.max(snap(y), 80))) }] })
+    setMenu({ x: event.clientX, y: event.clientY, items: [{ label: 'Add activation bar', onSelect: () => pickBar(addBar(diagramId, id, Math.max(snap(y), 80))) }] })
   }
 
   // A new bar goes in the middle of what is on screen, on the lifeline that was picked, or the one nearest the middle. It can be
@@ -432,7 +435,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
     const middle = screen ? screenToFlowPosition({ x: (screen.left + screen.right) / 2, y: (screen.top + screen.bottom) / 2 }) : { x: 0, y: 200 }
     const nearest = lifelines.reduce((best, l) => (Math.abs(l.x - middle.x) < Math.abs(best.x - middle.x) ? l : best))
     const line = chosen && lifeX.has(chosen) ? chosen : nearest.id
-    pick(addBar(diagramId, line, Math.max(snap(middle.y - BAR_LENGTH / 2), 100)))
+    pickBar(addBar(diagramId, line, Math.max(snap(middle.y - BAR_LENGTH / 2), 100)))
   }
 
   // What can be added: a new class or actor, and the ones that exist but are not on this diagram.
@@ -494,10 +497,10 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
                   setHover({ id: n.elementId, x, left: picked ? head.left - 4 - GHOST : x - OFFSET - GHOST, right: picked ? head.left + head.width + 4 : x + OFFSET, y: Math.min(Math.max(onGrid(at(e).y), start + 10), end - 10) })
                 }}
                 onPointerLeave={leave}
-                onDoubleClick={(e) => pick(addBar(diagramId, n.elementId, Math.max(snap(at(e).y - BAR_LENGTH / 2), 80)))}
+                onDoubleClick={(e) => pickBar(addBar(diagramId, n.elementId, Math.max(snap(at(e).y - BAR_LENGTH / 2), 80)))}
                 onContextMenu={(e) => lifelineMenu(n.elementId, e)}
               />
-              <g className={`seq-head${chosen === n.elementId ? ' chosen' : ''}`} onPointerDown={(e) => { setChosen(n.elementId); startMove(n.elementId, e) }} onContextMenu={(e) => headMenu(n.elementId, e)} onDoubleClick={() => editName(n.elementId)}>
+              <g className={`seq-head${chosen === n.elementId ? ' chosen' : ''}`} onPointerDown={(e) => { chooseLifeline(n.elementId); startMove(n.elementId, e) }} onContextMenu={(e) => headMenu(n.elementId, e)} onDoubleClick={() => editName(n.elementId)}>
                 {el.type === 'actor' ? (
                   <>
                     <rect x={head.left} y={head.top} width={head.width} height={56} fill="transparent" />
@@ -647,7 +650,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   )
 
   return (
-    <section className="diagram">
+    <section className="diagram" data-picked={picked.length}>
       <header className="toolbar">
         <button className="button button-add" aria-haspopup="menu" onClick={(e) => setMenu({ ...below(e.currentTarget), items: addItems() })}>
           <PlusIcon />
@@ -668,7 +671,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
-          onPaneClick={() => { pick(null); setChosen(null) }}
+          onPaneClick={pickNone}
           minZoom={0.2}
           defaultViewport={{ x: 24, y: 24, zoom: 1 }}
         >
