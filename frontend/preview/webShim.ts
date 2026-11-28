@@ -71,10 +71,10 @@ const sample: Snapshot = {
     { id: 'r2', type: 'association', from: 'order', to: 'line' },
     { id: 'r3', type: 'uses', from: 'web', to: 'api' },
     { id: 'r4', type: 'uses', from: 'api', to: 'db' },
-    ...['filter', 'restock', 'track', 'book', 'join'].map((id) => ({ id: `c-${id}`, type: 'association' as const, from: 'customer-actor', to: id, endEnd: 'none' as const })),
-    { id: 's-grade', type: 'association', from: 'staff', to: 'grade', endEnd: 'none' },
-    { id: 'a-charity', type: 'association', from: 'admin-actor', to: 'charity', endEnd: 'none' },
-    { id: 'a-slots', type: 'association', from: 'admin-actor', to: 'slots', endEnd: 'none' },
+    ...['filter', 'restock', 'track', 'book', 'join'].map((id) => ({ id: `c-${id}`, type: 'association' as const, from: 'customer-actor', to: id })),
+    { id: 's-grade', type: 'association', from: 'staff', to: 'grade' },
+    { id: 'a-charity', type: 'association', from: 'admin-actor', to: 'charity' },
+    { id: 'a-slots', type: 'association', from: 'admin-actor', to: 'slots' },
     { id: 'i-book', type: 'include', from: 'book', to: 'payment' },
     { id: 'i-join', type: 'include', from: 'join', to: 'payment' },
     { id: 'e-pay', type: 'extend', from: 'pay', to: 'payment' },
@@ -147,6 +147,8 @@ const sample: Snapshot = {
       ],
     },
   ],
+  // A plain association between an actor and a use case has no arrowhead.
+  lines: ['c-filter', 'c-restock', 'c-track', 'c-book', 'c-join', 's-grade', 'a-charity', 'a-slots'].map((relationshipId) => ({ diagramId: 'd3', relationshipId, endEnd: 'none' as const })),
   tasks: [
     { id: 't1', title: 'Design the checkout flow', description: '', status: 'backlog', position: 1, elementIds: ['order'] },
     { id: 't2', title: 'Add order history', description: '', status: 'ready', position: 2, elementIds: ['customer'] },

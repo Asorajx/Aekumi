@@ -4,13 +4,14 @@ import { pendingClasses, suggestClasses } from '../../shared/derive'
 import { planSequence } from '../../shared/deriveSequence'
 import type { SuggestedClass } from '../../shared/derive'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
+import { LOOK_KEYS } from '../../shared/lineLooks'
 import { isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
 import { parseOperation } from '../modeling/attributeText'
 import { onGrid } from '../../shared/grid'
 import { ROW, TOP } from '../../shared/sequenceRows'
-import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramNode, Message, DiagramType, Element, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
+import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, DiagramNode, Message, DiagramType, Element, LineLook, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
-import { emptyModel, fromSnapshot, reduce } from './reducer'
+import { emptyModel, fromSnapshot, lineKey, reduce } from './reducer'
 import type { Model } from './reducer'
 
 
@@ -108,6 +109,27 @@ const nodeOp = (diagramId: string, node: DiagramNode): Op => ({
   diagramId,
   node: { ...node, x: onGrid(node.x), y: onGrid(node.y), ...(node.width === undefined ? {} : { width: onGrid(node.width) }), ...(node.height === undefined ? {} : { height: onGrid(node.height) }) },
 })
+
+// How a diagram draws a relationship. A line with nothing set is not kept, and is drawn the automatic way.
+const tidyLine = (line: DiagramLine): DiagramLine | undefined => {
+  const kept = Object.fromEntries(Object.entries(line).filter(([k, v]) => v !== undefined && !((LOOK_KEYS as readonly string[]).includes(k) && v === null))) as DiagramLine
+  return LOOK_KEYS.some((k) => kept[k] !== undefined) ? kept : undefined
+}
+
+// The change that gives a diagram's line for a relationship a different look, and the change that undoes it.
+function lineChange(diagramId: string, relationshipId: string, patch: LineLook): { op: Op; back: Op } {
+  const before = model.lines[lineKey(diagramId, relationshipId)]
+  const next = tidyLine({ ...before, ...patch, diagramId, relationshipId })
+  return {
+    op: next ? { t: 'line', line: next } : { t: 'lineDelete', diagramId, relationshipId },
+    back: before ? { t: 'line', line: before } : { t: 'lineDelete', diagramId, relationshipId },
+  }
+}
+
+// Every diagram's line for a relationship, and the diagrams that show both of its ends.
+const linesOf = (relationshipId: string) => Object.values(model.lines).filter((l) => l.relationshipId === relationshipId)
+const showing = (from: string, to: string) =>
+  Object.values(model.diagrams).filter((d) => d.nodes.some((n) => n.elementId === from) && d.nodes.some((n) => n.elementId === to)).map((d) => d.id)
 
 type ElementPatch = { name?: string; description?: string; properties?: Element['properties'] }
 
@@ -298,7 +320,8 @@ export function renameDiagram(id: string, name: string) {
 // Only the layout is lost; the elements stay in the model.
 export function deleteDiagram(id: string) {
   const { nodes, ...diagram } = model.diagrams[id]
-  run([{ t: 'diagramDelete', id }], [{ t: 'diagram', diagram }, ...nodes.map((n) => nodeOp(id, n))])
+  const lines = Object.values(model.lines).filter((l) => l.diagramId === id)
+  run([{ t: 'diagramDelete', id }], [{ t: 'diagram', diagram }, ...nodes.map((n) => nodeOp(id, n)), ...lines.map((line): Op => ({ t: 'line', line }))])
 }
 
 type Point = { x: number; y: number }
@@ -358,7 +381,13 @@ export function pasteElements(fromDiagramId: string, ids: string[], diagramId: s
   })
   Object.values(model.relationships)
     .filter((r) => newId.has(r.from) && newId.has(r.to))
-    .forEach((r) => ops.push({ t: 'relationship', relationship: { ...r, id: uid(), from: newId.get(r.from)!, to: newId.get(r.to)! } }))
+    .forEach((r) => {
+      const copy = { ...r, id: uid(), from: newId.get(r.from)!, to: newId.get(r.to)! }
+      ops.push({ t: 'relationship', relationship: copy })
+      // The copy is drawn the way the original was, in the diagram it was copied from.
+      const look = model.lines[lineKey(fromDiagramId, r.id)]
+      if (look) ops.push({ t: 'line', line: { ...look, diagramId, relationshipId: copy.id } })
+    })
   run(ops, [...newId.values()].map((id) => ({ t: 'elementDelete' as const, id })))
   return [...newId.values()]
 }
@@ -372,7 +401,7 @@ export function placeElement(diagramId: string, elementId: string, at?: Point) {
 }
 
 // Layout only: never touches the element. Nodes moved together are one undo step.
-export function moveNodes(diagramId: string, moves: DiagramNode[], ends: Record<string, Pick<Relationship, 'drawnFrom' | 'drawnTo'>> = {}) {
+export function moveNodes(diagramId: string, moves: DiagramNode[], ends: Record<string, Pick<LineLook, 'drawnFrom' | 'drawnTo'>> = {}) {
   const nodes = model.diagrams[diagramId].nodes
   // Nodes that are not here or did not actually move are skipped, so a drag reported twice is one step.
   const moved = moves.filter((m) => nodes.some((n) => n.elementId === m.elementId && (n.x !== m.x || n.y !== m.y)))
@@ -380,13 +409,10 @@ export function moveNodes(diagramId: string, moves: DiagramNode[], ends: Record<
   // Only the position changes, so a box keeps the size it was given.
   const before = (m: DiagramNode) => nodes.find((n) => n.elementId === m.elementId)!
   // The lines on the boxes keep the crosses they were drawn to, unless they were given others to choose from.
-  const changed = Object.keys(ends).map((id) => model.relationships[id]).filter(Boolean)
+  const changed = Object.keys(ends).filter((id) => model.relationships[id]).map((id) => lineChange(diagramId, id, ends[id]))
   run(
-    [
-      ...moved.map((m) => nodeOp(diagramId, { ...before(m), x: m.x, y: m.y })),
-      ...changed.map((r): Op => ({ t: 'relationship', relationship: { ...r, ...ends[r.id] } })),
-    ],
-    [...moved.map((m) => nodeOp(diagramId, before(m))), ...changed.map((r): Op => ({ t: 'relationship', relationship: r }))],
+    [...moved.map((m) => nodeOp(diagramId, { ...before(m), x: m.x, y: m.y })), ...changed.map((c) => c.op)],
+    [...moved.map((m) => nodeOp(diagramId, before(m))), ...changed.map((c) => c.back)],
   )
 }
 
@@ -558,6 +584,7 @@ const omitNodes = ({ nodes: _nodes, ...diagram }: Diagram) => diagram
 // Removes the element, its relationships and its place in every diagram.
 export function deleteElement(elementId: string) {
   const relationships = Object.values(model.relationships).filter((r) => r.from === elementId || r.to === elementId)
+  const lines = relationships.flatMap((r) => linesOf(r.id))
   const nodes = Object.values(model.diagrams).flatMap((d) => d.nodes.filter((n) => n.elementId === elementId).map((n) => nodeOp(d.id, n)))
   const tasks = Object.values(model.tasks).filter((t) => t.elementIds.includes(elementId))
   // The messages of a sequence diagram that mention the element go too.
@@ -569,6 +596,7 @@ export function deleteElement(elementId: string) {
       { t: 'element', element: model.elements[elementId] },
       ...sequences.map((d): Op => ({ t: 'diagram', diagram: omitNodes(d) })),
       ...relationships.map((relationship): Op => ({ t: 'relationship', relationship })),
+      ...lines.map((line): Op => ({ t: 'line', line })),
       ...nodes,
       ...tasks.map((task): Op => ({ t: 'task', task })), // Restores the links the delete removed.
     ],
@@ -599,24 +627,26 @@ export function deleteTask(id: string) {
 const nextPosition = () => Math.max(0, ...Object.values(model.tasks).map((t) => t.position)) + 1
 
 export function deleteRelationship(id: string) {
-  run([{ t: 'relationshipDelete', id }], [{ t: 'relationship', relationship: model.relationships[id] }])
+  run([{ t: 'relationshipDelete', id }], [{ t: 'relationship', relationship: model.relationships[id] }, ...linesOf(id).map((line): Op => ({ t: 'line', line }))])
 }
 
-// How a line looks. Typing a width counts as one step.
-export function updateRelationship(id: string, patch: Partial<Pick<Relationship, 'dashed' | 'width' | 'startEnd' | 'endEnd' | 'elbow' | 'elbowAt' | 'elbowOut' | 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'>>) {
-  const before = model.relationships[id]
-  if (!before) return
-  run([{ t: 'relationship', relationship: { ...before, ...patch } }], [{ t: 'relationship', relationship: before }], `relationship:${id}`)
+// How a diagram draws a relationship. Typing a width counts as one step. Another diagram that shows the same relationship
+// is not changed.
+export function updateLine(diagramId: string, relationshipId: string, patch: LineLook) {
+  if (!model.relationships[relationshipId]) return
+  const { op, back } = lineChange(diagramId, relationshipId, patch)
+  if (JSON.stringify(op) === JSON.stringify(back)) return
+  run([op], [back], `line:${lineKey(diagramId, relationshipId)}`)
 }
 
-// Changing the kind of a line gives it the look of that kind, so the changes made to the old look are dropped.
+// Changing the kind of a line gives it the look of that kind, so the changes made to the old look are dropped in every diagram.
 // A kind the two elements cannot have is ignored.
 export function setRelationshipType(id: string, type: RelationshipType) {
   const before = model.relationships[id]
   if (!before || before.type === type) return
   if (!allowedRelationshipTypes(model.elements[before.from].type, model.elements[before.to].type).includes(type)) return
-  const { dashed: _dashed, startEnd: _startEnd, endEnd: _endEnd, ...rest } = before
-  run([{ t: 'relationship', relationship: { ...rest, type } }], [{ t: 'relationship', relationship: before }])
+  const changes = linesOf(id).map((l) => lineChange(l.diagramId, id, { dashed: undefined, startEnd: undefined, endEnd: undefined }))
+  run([{ t: 'relationship', relationship: { ...before, type } }, ...changes.map((c) => c.op)], [{ t: 'relationship', relationship: before }, ...changes.map((c) => c.back)])
 }
 
 // Whether an end of a line can be moved to an element: not onto the element at its other end, and only where the rules
@@ -629,28 +659,42 @@ export function canReconnect(id: string, end: 'from' | 'to', elementId: string):
   return from !== to && allowedRelationshipTypes(model.elements[from].type, model.elements[to].type).length > 0
 }
 
-// One end of a line is moved to another class, or to another cross of the same one. The end lets go of the crosses it had
-// and takes the ones it is given, if any, and the other end is left as it was. The kind and look of the line stay.
-// A line from a class to itself, or between two elements the rules do not allow, is ignored.
-export function reconnectRelationship(id: string, end: 'from' | 'to', elementId: string, ends: Pick<Relationship, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'>) {
+// One end of a line is moved to another class, or to another cross of the same one. It is the same relationship in every diagram,
+// so the end moves everywhere, and every diagram lets go of the crosses that end had. The diagram it was done in takes the ones it
+// is given, if any. The other end is left as it was, and so are the kind and the look. A line from a class to itself, or between
+// two elements the rules do not allow, is ignored.
+export function reconnectRelationship(diagramId: string, id: string, end: 'from' | 'to', elementId: string, ends: Pick<LineLook, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'>) {
   const before = model.relationships[id]
   if (!before || !canReconnect(id, end, elementId)) return
   const from = end === 'from' ? elementId : before.from
   const to = end === 'to' ? elementId : before.to
   const kinds = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type)
-  const side = end === 'from' ? { fromAnchor: undefined, drawnFrom: undefined } : { toAnchor: undefined, drawnTo: undefined }
   const type = kinds.includes(before.type) ? before.type : kinds[0]
-  const relationship: Relationship = { ...before, type, from, to, ...side, ...ends }
-  if (JSON.stringify(relationship) === JSON.stringify(before)) return
-  run([{ t: 'relationship', relationship }], [{ t: 'relationship', relationship: before }])
+  const letGo: LineLook = end === 'from' ? { fromAnchor: undefined, drawnFrom: undefined } : { toAnchor: undefined, drawnTo: undefined }
+  const relationship: Relationship = { ...before, type, from, to }
+  const mine = lineChange(diagramId, id, { ...letGo, ...ends })
+  const others = linesOf(id).filter((l) => l.diagramId !== diagramId).map((l) => lineChange(l.diagramId, id, letGo))
+  const ops = [{ t: 'relationship', relationship } as Op, mine.op, ...others.map((c) => c.op)]
+  const back = [{ t: 'relationship', relationship: before } as Op, mine.back, ...others.map((c) => c.back)]
+  if (JSON.stringify(ops) === JSON.stringify(back)) return
+  run(ops, back)
 }
 
-// The rules pick the type; a connection they do not allow is ignored.
-export function addRelationship(from: string, to: string, anchors: Pick<Relationship, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'> = {}) {
+// The rules pick the type; a connection they do not allow is ignored. The crosses it was drawn between are kept for the diagram
+// it was drawn in. Returns the id of the new relationship.
+export function addRelationship(diagramId: string, from: string, to: string, anchors: Pick<LineLook, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'> = {}) {
   const type = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type)[0]
-  if (!type || from === to) return
-  // A plain association between an actor and a use case has no arrowhead.
+  if (!type || from === to) return ''
+  const relationship: Relationship = { id: uid(), type, from, to }
+  // A plain association between an actor and a use case has no arrowhead, in every diagram that shows both.
   const plain = type === 'association' && [from, to].some((id) => (USE_CASE_TYPES as readonly string[]).includes(model.elements[id].type))
-  const relationship: Relationship = { id: uid(), type, from, to, ...(plain ? { endEnd: 'none' as const } : {}), ...anchors }
-  run([{ t: 'relationship', relationship }], [{ t: 'relationshipDelete', id: relationship.id }])
+  const looks: Record<string, LineLook> = {}
+  if (plain) for (const d of showing(from, to)) looks[d] = { endEnd: 'none' }
+  looks[diagramId] = { ...looks[diagramId], ...anchors }
+  const lines = Object.entries(looks).flatMap(([d, look]) => {
+    const line = tidyLine({ ...look, diagramId: d, relationshipId: relationship.id })
+    return line ? [{ t: 'line', line } as Op] : []
+  })
+  run([{ t: 'relationship', relationship }, ...lines], [{ t: 'relationshipDelete', id: relationship.id }])
+  return relationship.id
 }

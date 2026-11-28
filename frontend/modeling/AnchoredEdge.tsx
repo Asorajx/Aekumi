@@ -15,6 +15,7 @@ import { roundedPath, trimEnds } from './linePath'
 import LineToolbar from './LineToolbar'
 import { useSeveralPicked } from './picking'
 import { lineOf } from './lineStyle'
+import type { DrawnLine } from './lineStyle'
 
 
 /* =========================
@@ -32,7 +33,8 @@ export function rectOf(node: InternalNode): Rect | null {
 }
 
 // The spread holds a new place along the side for an end that shares it with other lines.
-type EdgeData = { fromAnchor: Anchor | null; toAnchor: Anchor | null; spread?: { from?: number; to?: number } }
+// The line is the relationship as this diagram draws it, and the diagram it is in.
+type EdgeData = { diagramId: string; line: DrawnLine; fromAnchor: Anchor | null; toAnchor: Anchor | null; spread?: { from?: number; to?: number } }
 
 // The shape at one end of a line. It is drawn in the colour of the line, and it grows with the line's width. The line
 // stops partway into it, so a thick line never shows beside the narrow tip. The reach is how far the line stopped short.
@@ -51,18 +53,17 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
   // With several things picked, no line shows its toolbar or handles.
   const several = useSeveralPicked()
   const selected = picked && !several
-  const { relationships, elements } = useModel()
+  const { elements } = useModel()
   const [dragged, setDragged] = useState<Drag | null>(null) // What the handle has changed while it is dragged.
   const fromNode = useInternalNode(source)
   const toNode = useInternalNode(target)
-  const relationship = relationships[id]
+  const { spread, diagramId, line: relationship, ...kept } = data as EdgeData
   if (!relationship || !fromNode || !toNode) return null
 
   const from = rectOf(fromNode)
   const to = rectOf(toNode)
   if (!from || !to) return null
 
-  const { spread, ...kept } = data as EdgeData
   const fromAnchor = dragged?.fromAnchor ?? kept.fromAnchor
   const toAnchor = dragged?.toAnchor ?? kept.toAnchor
   const found = endpoints(from, to, fromAnchor, toAnchor)
@@ -147,6 +148,7 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
         <EdgeLabelRenderer>
           {!moving && segments.length > 0 && (
             <ElbowHandle
+              diagramId={diagramId}
               id={id}
               axis={axis ?? undefined}
               segments={segments}
@@ -160,9 +162,10 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
               onDrag={setDragged}
             />
           )}
-          <EndHandle id={id} end="from" at={start} onDrag={setDragged} />
-          <EndHandle id={id} end="to" at={end} onDrag={setDragged} />
+          <EndHandle diagramId={diagramId} id={id} end="from" at={start} onDrag={setDragged} />
+          <EndHandle diagramId={diagramId} id={id} end="to" at={end} onDrag={setDragged} />
           <LineToolbar
+            diagramId={diagramId}
             id={id}
             relationship={relationship}
             look={look}

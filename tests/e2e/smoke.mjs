@@ -293,7 +293,7 @@ await app.close()
 
 const archDb = new Database(archFile, { readonly: true })
 assert.deepEqual(archDb.prepare('SELECT type FROM relationship').all(), [{ type: 'uses' }, { type: 'uses' }])
-const archKept = archDb.prepare('SELECT properties FROM relationship').all().map((row) => JSON.parse(row.properties))
+const archKept = archDb.prepare('SELECT properties FROM diagram_relationship').all().map((row) => JSON.parse(row.properties))
 assert.ok(archKept.some((l) => l.fromAnchor && l.toAnchor), 'sliding a line along should keep the crosses its ends moved to')
 assert.deepEqual(archDb.prepare('SELECT type FROM element ORDER BY type').all().map((r) => r.type), ['container', 'datastore'])
 assert.equal(archDb.prepare("SELECT type FROM diagram WHERE name LIKE 'Architecture%'").get().type, 'architecture')
@@ -366,9 +366,9 @@ const followed = useCaseDb.prepare('SELECT id FROM diagram WHERE type = \'usecas
 assert.equal(useCaseDb.prepare('SELECT source_id FROM diagram WHERE type = \'class\' AND source_id IS NOT NULL').get().source_id, followed)
 assert.equal(useCaseDb.prepare('SELECT COUNT(*) AS n FROM relationship').get().n, 2)
 assert.equal(useCaseDb.prepare("SELECT COUNT(*) AS n FROM diagram WHERE type = 'sequence'").get().n, 1)
-const useCaseLine = useCaseDb.prepare('SELECT type, properties FROM relationship').get()
+const useCaseLine = useCaseDb.prepare("SELECT r.type, l.properties FROM relationship r JOIN diagram_relationship l ON l.relationship_id = r.id WHERE r.type = 'association' AND l.diagram_id = ?").get(followed)
 assert.equal(useCaseLine.type, 'association')
-assert.equal(JSON.parse(useCaseLine.properties).endEnd, 'none')
+assert.equal(JSON.parse(useCaseLine.properties).endEnd, 'none') // The plain line is plain on the use case diagram it was drawn on.
 useCaseDb.close()
 fs.rmSync(useCaseFile)
 
@@ -892,11 +892,13 @@ await app.close()
 
 // The line placed with Ctrl was saved with its own anchor on the bottom edge, and a line that chose its own ends has none.
 const canvasDb = new Database(canvasFile, { readonly: true })
-const lines = canvasDb.prepare('SELECT type, properties FROM relationship').all()
+const lines = canvasDb.prepare('SELECT properties FROM diagram_relationship').all()
+assert.equal(canvasDb.prepare('SELECT COUNT(*) AS n FROM relationship').get().n, 1)
+assert.equal(canvasDb.prepare('SELECT properties FROM relationship').get().properties, '{}', 'the relationship itself keeps only what it means')
 assert.equal(lines.length, 1)
 const saved = JSON.parse(lines[0].properties)
 assert.equal(saved.toAnchor.side, 'bottom')
-assert.equal(saved.fromAnchor, null)
+assert.equal(saved.fromAnchor, undefined)
 canvasDb.close()
 fs.rmSync(canvasFile, { force: true })
 
@@ -912,7 +914,13 @@ old.exec(`
   INSERT INTO meta VALUES ('schema_version', '1');
   INSERT INTO diagram VALUES ('d1', 'class', 'Diagram 1');
   INSERT INTO element (id, type, name, properties) VALUES ('e1', 'class', 'Legacy', '{"attributes":[]}');
+  INSERT INTO element (id, type, name, properties) VALUES ('e2', 'class', 'Second', '{"attributes":[]}');
+  INSERT INTO relationship VALUES ('r1', 'association', 'e1', 'e2', '{"dashed":true,"elbowAt":0.3,"fromAnchor":null,"toAnchor":{"side":"left","offset":0.5}}');
+  INSERT INTO diagram VALUES ('d2', 'class', 'Diagram 2');
   INSERT INTO diagram_node VALUES ('d1', 'e1', 40, 40);
+  INSERT INTO diagram_node VALUES ('d1', 'e2', 400, 40);
+  INSERT INTO diagram_node VALUES ('d2', 'e1', 40, 40);
+  INSERT INTO diagram_node VALUES ('d2', 'e2', 400, 200);
 `)
 old.close()
 
@@ -920,6 +928,9 @@ old.close()
 app = await _electron.launch({ executablePath: String(electronPath), args: ['.', legacy, settingsFlag] })
 page = await app.firstWindow()
 await page.locator('.class-node').getByText('Legacy').waitFor()
+// The line was dashed before the upgrade, and it still is.
+await page.locator('.react-flow__edge-path').first().waitFor({ state: 'attached' })
+await eventually(async () => (await page.locator('.react-flow__edge-path').first().evaluate((el) => el.style.strokeDasharray)) !== '', 'a line that was dashed should still be dashed after the upgrade')
 await page.getByRole('button', { name: 'Board', exact: true }).click()
 await page.getByRole('button', { name: 'Add task to Backlog' }).click()
 await page.getByRole('region', { name: 'Backlog' }).getByRole('button', { name: /New task/ }).waitFor()
@@ -927,7 +938,12 @@ await app.close()
 
 assert.equal(fs.existsSync(`${legacy}.v1.bak`), true, 'backup of the old file should exist')
 const upgraded = new Database(legacy, { readonly: true })
-assert.equal(upgraded.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6')
+assert.equal(upgraded.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '7')
+// How the line looked moved to each diagram that shows both of its ends, and the relationship kept only what it means.
+const migrated = upgraded.prepare('SELECT diagram_id, properties FROM diagram_relationship ORDER BY diagram_id').all()
+assert.deepEqual(migrated.map((r) => r.diagram_id), ['d1', 'd2'])
+for (const row of migrated) assert.deepEqual(JSON.parse(row.properties), { dashed: true, elbowAt: 0.3, toAnchor: { side: 'left', offset: 0.5 } })
+assert.equal(upgraded.prepare("SELECT properties FROM relationship WHERE id = 'r1'").get().properties, '{}')
 assert.ok(upgraded.prepare('PRAGMA table_info(diagram)').all().some((c) => c.name === 'source_id'), 'a diagram should be able to follow another')
 assert.ok(upgraded.prepare('PRAGMA table_info(diagram)').all().some((c) => c.name === 'messages'), 'a sequence diagram should be able to keep its messages')
 assert.ok(upgraded.prepare('PRAGMA table_info(diagram_node)').all().some((c) => c.name === 'width'), 'boxes should be able to have a size')

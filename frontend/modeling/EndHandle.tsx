@@ -13,7 +13,7 @@ import type { Drag } from './ElbowHandle'
    Line end handle
    ========================= */
 
-type Props = { id: string; end: 'from' | 'to'; at: Point; onDrag: (drag: Drag | null) => void }
+type Props = { diagramId: string; id: string; end: 'from' | 'to'; at: Point; onDrag: (drag: Drag | null) => void }
 
 // How close, in pixels, the pointer has to be to a cross for the end to snap to it.
 const SNAP = 24
@@ -21,7 +21,7 @@ const SNAP = 24
 // The handle on each end of a selected line. Drag it to another class to join the line to that class instead. An end
 // snaps to a cross that is near the pointer. Dropped on the class itself, it faces the other class, and with Ctrl held
 // it goes exactly where it is dropped on the edge. Dropping it anywhere else leaves the line as it was.
-export default function EndHandle({ id, end, at, onDrag }: Props) {
+export default function EndHandle({ diagramId, id, end, at, onDrag }: Props) {
   const { screenToFlowPosition, getInternalNode } = useReactFlow()
   const setConnecting = useContext(ConnectingContext)
 
@@ -65,7 +65,7 @@ export default function EndHandle({ id, end, at, onDrag }: Props) {
       const exact = event.ctrlKey && !target.anchor && rect ? nearestOnEdge(rect, screenToFlowPosition({ x: event.clientX, y: event.clientY })) : null
       const own = end === 'from' ? 'fromAnchor' : 'toAnchor'
       const drawn = end === 'from' ? 'drawnFrom' : 'drawnTo'
-      reconnectRelationship(id, end, target.elementId, exact ? { [own]: exact } : target.anchor ? { [drawn]: target.anchor } : {})
+      reconnectRelationship(diagramId, id, end, target.elementId, exact ? { [own]: exact } : target.anchor ? { [drawn]: target.anchor } : {})
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', release, { once: true })

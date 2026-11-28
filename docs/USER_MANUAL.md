@@ -87,6 +87,10 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
 - The page and the controllers are the classes that were accepted for the use case diagram. A class that is not there yet is made, so the class diagram fills in too, with the calls as operations of the classes that receive them. Only the first actor is used.
 - Edit it like any sequence diagram. **Undo** takes back the whole diagram, with any classes it made.
 
+### Lines on more than one diagram
+
+- A relationship is one thing in the project, but each diagram draws it its own way. Moving a bend, choosing where a line leaves a box, or making it dashed or thicker on one diagram does not change how another diagram that shows it draws the line. Changing the kind of a line, or moving one end to another class, changes it everywhere.
+
 ### Class diagram from a use case diagram
 
 - Right-click a use case diagram's name in the sidebar and choose **Create class diagram**. The new diagram follows the use case diagram and suggests classes for what is drawn there.

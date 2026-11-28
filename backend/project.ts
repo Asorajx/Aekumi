@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import Database from 'better-sqlite3'
-import { Bar, Element, Message, Relationship, Task } from '../shared/schema'
+import { splitLooks } from '../shared/lineLooks'
+import { Bar, DiagramLine, Element, Message, Relationship, Task } from '../shared/schema'
 import type { Diagram, DiagramType, Op, Snapshot } from '../shared/schema'
 
 
@@ -23,7 +24,7 @@ export const releaseLock = (file: string) => fs.rmSync(lockPath(file), { force: 
    Open and create
    ========================= */
 
-const SCHEMA_VERSION = 6
+const SCHEMA_VERSION = 7
 
 const TASK_SCHEMA = `
   CREATE TABLE task (
@@ -37,9 +38,19 @@ const TASK_SCHEMA = `
   );
 `
 
+// How each diagram draws a relationship: where the line leaves each box, how it bends, and how it looks.
+const LINE_SCHEMA = `
+  CREATE TABLE diagram_relationship (
+    diagram_id TEXT NOT NULL REFERENCES diagram(id) ON DELETE CASCADE,
+    relationship_id TEXT NOT NULL REFERENCES relationship(id) ON DELETE CASCADE,
+    properties TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (diagram_id, relationship_id)
+  );
+`
+
 // Each entry upgrades a project to that version. New projects get the latest schema directly.
 // A box with no width or height fits its content.
-const MIGRATIONS: Record<number, string> = {
+const MIGRATIONS: Record<number, string | ((db: Database.Database) => void)> = {
   2: TASK_SCHEMA,
   3: 'ALTER TABLE diagram_node ADD COLUMN width REAL; ALTER TABLE diagram_node ADD COLUMN height REAL;',
   // A diagram can follow another one, and remembers the suggestions that were dismissed.
@@ -48,6 +59,21 @@ const MIGRATIONS: Record<number, string> = {
   5: "ALTER TABLE diagram ADD COLUMN messages TEXT NOT NULL DEFAULT '[]';",
   // A sequence diagram keeps the bars on its lifelines.
   6: "ALTER TABLE diagram ADD COLUMN bars TEXT NOT NULL DEFAULT '[]';",
+  // How a line looks belongs to each diagram that shows it, not to the relationship. Every look that was on a relationship is
+  // copied to each diagram that shows both of its ends, so every diagram opens drawn as it was.
+  7: (db) => {
+    db.exec(LINE_SCHEMA)
+    const rows = (db.prepare('SELECT id, from_id, to_id, properties FROM relationship').all() as { id: string; from_id: string; to_id: string; properties: string }[]).map((r) => ({
+      id: r.id, from: r.from_id, to: r.to_id, properties: JSON.parse(r.properties) as Record<string, unknown>,
+    }))
+    const membership: Record<string, string[]> = {}
+    for (const n of db.prepare('SELECT diagram_id, element_id FROM diagram_node').all() as { diagram_id: string; element_id: string }[]) (membership[n.diagram_id] ??= []).push(n.element_id)
+    const { lines, rest } = splitLooks(rows, membership)
+    const insert = db.prepare('INSERT INTO diagram_relationship (diagram_id, relationship_id, properties) VALUES (?, ?, ?)')
+    for (const l of lines) insert.run(l.diagramId, l.relationshipId, JSON.stringify(l.look))
+    const update = db.prepare('UPDATE relationship SET properties = ? WHERE id = ?')
+    for (const [id, properties] of Object.entries(rest)) update.run(JSON.stringify(properties), id)
+  },
 }
 
 const SCHEMA = `
@@ -75,7 +101,7 @@ export function createProject(file: string) {
   if (fs.existsSync(file)) throw new Error('File already exists')
   const db = new Database(file)
   db.pragma('foreign_keys = ON')
-  db.exec(SCHEMA + TASK_SCHEMA)
+  db.exec(SCHEMA + LINE_SCHEMA + TASK_SCHEMA)
   db.prepare('INSERT INTO meta VALUES (?, ?)').run('schema_version', String(SCHEMA_VERSION))
   db.prepare('INSERT INTO diagram (id, type, name) VALUES (?, ?, ?)').run('d1', 'class', 'Diagram 1')
   return db
@@ -93,7 +119,11 @@ export function openProject(file: string) {
     // Keep a copy of the old file first, in case the upgrade goes wrong.
     fs.copyFileSync(file, `${file}.v${version}.bak`)
     db.transaction(() => {
-      for (let v = version + 1; v <= SCHEMA_VERSION; v++) db.exec(MIGRATIONS[v])
+      for (let v = version + 1; v <= SCHEMA_VERSION; v++) {
+        const migration = MIGRATIONS[v]
+        if (typeof migration === 'string') db.exec(migration)
+        else migration(db)
+      }
       db.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(SCHEMA_VERSION))
     })()
   }
@@ -129,7 +159,10 @@ export function load(db: Database.Database, file: string, untitled = false): Sna
   const tasks = (db.prepare('SELECT * FROM task').all() as Record<string, string | number>[]).map((r) =>
     Task.parse({ ...r, elementIds: links.filter((l) => l.task_id === r.id).map((l) => l.element_id) }),
   )
-  return { file, untitled, elements, relationships, diagrams, tasks }
+  const lines = (db.prepare('SELECT * FROM diagram_relationship').all() as { diagram_id: string; relationship_id: string; properties: string }[]).map((r) =>
+    DiagramLine.parse({ diagramId: r.diagram_id, relationshipId: r.relationship_id, ...JSON.parse(r.properties) }),
+  )
+  return { file, untitled, elements, relationships, diagrams, lines, tasks }
 }
 
 
@@ -150,24 +183,12 @@ export function apply(db: Database.Database, op: Op) {
     case 'elementDelete':
       db.prepare('DELETE FROM element WHERE id = ?').run(op.id)
       break
-    case 'relationship':
-      db.prepare('INSERT OR REPLACE INTO relationship (id, type, from_id, to_id, properties) VALUES (?, ?, ?, ?, ?)').run(
-        op.relationship.id, op.relationship.type, op.relationship.from, op.relationship.to,
-        JSON.stringify({
-          fromAnchor: op.relationship.fromAnchor ?? null,
-          toAnchor: op.relationship.toAnchor ?? null,
-          drawnFrom: op.relationship.drawnFrom ?? null,
-          drawnTo: op.relationship.drawnTo ?? null,
-          dashed: op.relationship.dashed,
-          width: op.relationship.width,
-          startEnd: op.relationship.startEnd,
-          endEnd: op.relationship.endEnd,
-          elbow: op.relationship.elbow,
-          elbowAt: op.relationship.elbowAt,
-          elbowOut: op.relationship.elbowOut,
-        }),
-      )
+    case 'relationship': {
+      const r = Relationship.parse(op.relationship)
+      // What a relationship means is its kind and its two ends. The properties are for what is added to that later.
+      db.prepare('INSERT OR REPLACE INTO relationship (id, type, from_id, to_id, properties) VALUES (?, ?, ?, ?, ?)').run(r.id, r.type, r.from, r.to, '{}')
       break
+    }
     case 'relationshipDelete':
       db.prepare('DELETE FROM relationship WHERE id = ?').run(op.id)
       break
@@ -201,6 +222,17 @@ export function apply(db: Database.Database, op: Op) {
       break
     case 'nodeDelete':
       db.prepare('DELETE FROM diagram_node WHERE diagram_id = ? AND element_id = ?').run(op.diagramId, op.elementId)
+      break
+    case 'line': {
+      const { diagramId, relationshipId, ...look } = DiagramLine.parse(op.line)
+      db.prepare(
+        `INSERT INTO diagram_relationship (diagram_id, relationship_id, properties) VALUES (?, ?, ?)
+         ON CONFLICT(diagram_id, relationship_id) DO UPDATE SET properties = excluded.properties`,
+      ).run(diagramId, relationshipId, JSON.stringify(look))
+      break
+    }
+    case 'lineDelete':
+      db.prepare('DELETE FROM diagram_relationship WHERE diagram_id = ? AND relationship_id = ?').run(op.diagramId, op.relationshipId)
       break
   }
 }

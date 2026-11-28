@@ -54,11 +54,17 @@ export const Element = z.union([
 // A line with no anchor chooses the side that faces the other node.
 export const Anchor = z.object({ side: z.enum(['top', 'right', 'bottom', 'left']), offset: z.number().min(0).max(1) })
 
+// What a relationship means: its kind and its two ends. How it is drawn is a DiagramLine, one for each diagram that shows it.
 export const Relationship = z.object({
   id: z.string(),
   type: z.enum(RELATIONSHIP_TYPES),
   from: z.string(),
   to: z.string(),
+})
+
+// How a line looks on one diagram, so the same relationship can be drawn differently in each. A line with nothing set is
+// drawn the automatic way, and looks the way its kind says.
+export const LineLook = z.object({
   fromAnchor: Anchor.nullable().optional(),
   toAnchor: Anchor.nullable().optional(),
   // The crosses the line was drawn between. They are where the line starts out, and are let go of when a box is moved.
@@ -75,6 +81,7 @@ export const Relationship = z.object({
   // How far out the outer part of a line is when both its ends are on the same side, beyond the end that is further out.
   elbowOut: z.number().min(0).optional(),
 })
+export const DiagramLine = LineLook.extend({ diagramId: z.string(), relationshipId: z.string() })
 
 // A box with no size fits its content. Once it is resized by hand it keeps the size it was given.
 export const DiagramNode = z.object({ elementId: z.string(), x: z.number(), y: z.number(), width: z.number().optional(), height: z.number().optional() })
@@ -138,6 +145,8 @@ export type ClassProps = z.infer<typeof ClassProps>
 export type Element = z.infer<typeof Element>
 export type Anchor = z.infer<typeof Anchor>
 export type Relationship = z.infer<typeof Relationship>
+export type LineLook = z.infer<typeof LineLook>
+export type DiagramLine = z.infer<typeof DiagramLine>
 export type DiagramNode = z.infer<typeof DiagramNode>
 export type Message = z.infer<typeof Message>
 export type Bar = z.infer<typeof Bar>
@@ -149,6 +158,7 @@ export type Snapshot = {
   elements: Element[]
   relationships: Relationship[]
   diagrams: Diagram[]
+  lines?: DiagramLine[] // How each diagram draws its relationships.
   tasks: Task[]
 }
 
@@ -169,6 +179,8 @@ export type Op =
   | { t: 'diagramDelete'; id: string }
   | { t: 'node'; diagramId: string; node: DiagramNode }
   | { t: 'nodeDelete'; diagramId: string; elementId: string }
+  | { t: 'line'; line: DiagramLine }
+  | { t: 'lineDelete'; diagramId: string; relationshipId: string }
 
 // Which family an element type is in.
 export const isArchType = (type: ElementType): type is ArchType => (ARCH_TYPES as readonly string[]).includes(type)

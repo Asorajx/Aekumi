@@ -4,7 +4,7 @@ import type { LineEnd, Relationship, RelationshipType } from '../../shared/schem
 import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import { DashedLineIcon, ElbowLineIcon, StraightLineIcon } from '../components/icons'
-import { setRelationshipType, updateRelationship } from '../core/model'
+import { setRelationshipType, updateLine } from '../core/model'
 import { END_LABELS, END_SHAPES, endChoices, KIND_LABELS } from './lineEnds'
 import type { Look } from './lineStyle'
 
@@ -29,12 +29,12 @@ function EndPicture({ shape }: { shape: LineEnd }) {
   )
 }
 
-type Props = { id: string; relationship: Relationship; look: Look; kinds: RelationshipType[]; x: number; y: number }
+type Props = { diagramId: string; id: string; relationship: Relationship; look: Look; kinds: RelationshipType[]; x: number; y: number }
 
 // Shown beside a selected line. It changes whether the line is dashed, how thick it is, what is at each end, and
 // whether it is straight or bends at right angles. The shapes at the ends also name the kinds of line, such as
 // Diamond (Aggregation), and choosing one changes the kind.
-export default function LineToolbar({ id, relationship, look, kinds, x, y }: Props) {
+export default function LineToolbar({ diagramId, id, relationship, look, kinds, x, y }: Props) {
   const before = useRef('') // The width when its field was entered, for Escape.
   const [typed, setTyped] = useState<string | null>(null) // What is in the width field while it is being typed in, which can be blank.
   const [menu, setMenu] = useState<{ x: number; y: number; items: ContextItem[] } | null>(null)
@@ -44,13 +44,13 @@ export default function LineToolbar({ id, relationship, look, kinds, x, y }: Pro
     endChoices(kinds, field === 'startEnd' ? 'start' : 'end').map(({ shape, kind }) =>
       kind
         ? { label: `${END_LABELS[shape]} (${KIND_LABELS[kind]})`, checked: relationship.type === kind && current === shape, onSelect: () => setRelationshipType(id, kind) }
-        : { label: END_LABELS[shape], checked: current === shape, onSelect: () => updateRelationship(id, { [field]: shape }) },
+        : { label: END_LABELS[shape], checked: current === shape, onSelect: () => updateLine(diagramId, id, { [field]: shape }) },
     )
 
   return (
     <div className="line-toolbar nodrag nopan" role="toolbar" aria-label="Line" style={{ transform: `translate(-50%, -100%) translate(${x}px, ${y - 14}px)` }}>
       <div className="line-group">
-        <button className="icon-button" aria-label="Dashed" aria-pressed={look.dashed} onClick={() => updateRelationship(id, { dashed: !look.dashed })}>
+        <button className="icon-button" aria-label="Dashed" aria-pressed={look.dashed} onClick={() => updateLine(diagramId, id, { dashed: !look.dashed })}>
           <DashedLineIcon />
         </button>
         <input
@@ -66,10 +66,10 @@ export default function LineToolbar({ id, relationship, look, kinds, x, y }: Pro
           onChange={(e) => {
             setTyped(e.target.value)
             const width = Number(e.target.value)
-            if (e.target.value !== '' && width >= 0.5) updateRelationship(id, { width: Math.min(8, width) })
+            if (e.target.value !== '' && width >= 0.5) updateLine(diagramId, id, { width: Math.min(8, width) })
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') { updateRelationship(id, { width: Number(before.current) }); e.currentTarget.blur() }
+            if (e.key === 'Escape') { updateLine(diagramId, id, { width: Number(before.current) }); e.currentTarget.blur() }
             else if (e.key === 'Enter') e.currentTarget.blur()
           }}
         />
@@ -84,11 +84,11 @@ export default function LineToolbar({ id, relationship, look, kinds, x, y }: Pro
       </div>
       <div className="line-group">
         {look.elbow ? (
-          <button className="icon-button" aria-label="Straight" onClick={() => updateRelationship(id, { elbow: false, elbowAt: undefined, elbowOut: undefined })}>
+          <button className="icon-button" aria-label="Straight" onClick={() => updateLine(diagramId, id, { elbow: false, elbowAt: undefined, elbowOut: undefined })}>
             <StraightLineIcon />
           </button>
         ) : (
-          <button className="icon-button" aria-label="Elbow" onClick={() => updateRelationship(id, { elbow: true })}>
+          <button className="icon-button" aria-label="Elbow" onClick={() => updateLine(diagramId, id, { elbow: true })}>
             <ElbowLineIcon />
           </button>
         )}

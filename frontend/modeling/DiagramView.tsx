@@ -6,6 +6,7 @@ import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react
 import '@xyflow/react/dist/style.css'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
 import { ARCH_TYPES, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
+import type { Relationship } from '../../shared/schema'
 import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
@@ -29,8 +30,10 @@ import { GRID, pageBounds } from './page'
 import { followed, place, STEP } from '../../shared/grid'
 import { useSeveralPicked } from './picking'
 import Sheet from './Sheet'
+import { lineKey } from '../core/reducer'
 import { createFromItems } from './derivedActions'
 import type { ViewProps } from './diagramViews'
+import type { DrawnLine } from './lineStyle'
 import { isInView } from './view'
 import { nextBox } from './tabOrder'
 import type { Rect } from './anchors'
@@ -48,7 +51,9 @@ const edgeTypes = { anchored: AnchoredEdge }
    ========================= */
 
 function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: ViewProps) {
-  const { diagrams, elements, relationships, tasks } = useModel()
+  const { diagrams, elements, relationships, lines, tasks } = useModel()
+  // A relationship as this diagram draws it: what it means, with how this diagram draws it.
+  const drawnAs = (r: Relationship): DrawnLine => ({ ...r, ...lines[lineKey(diagramId, r.id)] })
   const diagram = diagrams[diagramId]
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   // Where the boxes that are dragged were when the drag started.
@@ -184,7 +189,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
   // and they follow the boxes while these are dragged.
   useEffect(() => {
     const boxes = new Map(nodes.map((n) => [n.id, { x: n.position.x, y: n.position.y, width: n.measured?.width ?? 0, height: n.measured?.height ?? 0 }]))
-    const shown = Object.values(relationships).filter((r) => boxes.has(r.from) && boxes.has(r.to))
+    const shown = Object.values(relationships).filter((r) => boxes.has(r.from) && boxes.has(r.to)).map(drawnAs)
     const spread = spreadEnds(
       shown
         .filter((r) => boxes.get(r.from)!.width > 0 && boxes.get(r.to)!.width > 0)
@@ -197,10 +202,10 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         target: r.to,
         type: 'anchored',
         selected: previous.find((e) => e.id === r.id)?.selected,
-        data: { fromAnchor: r.fromAnchor ?? r.drawnFrom ?? null, toAnchor: r.toAnchor ?? r.drawnTo ?? null, spread: spread[r.id] },
+        data: { diagramId, line: r, fromAnchor: r.fromAnchor ?? r.drawnFrom ?? null, toAnchor: r.toAnchor ?? r.drawnTo ?? null, spread: spread[r.id] },
       })),
     )
-  }, [nodes, relationships, setEdges])
+  }, [nodes, relationships, lines, setEdges])
 
   // The page grows when a node is dropped past its edge, not while it is being dragged.
   const page = pageBounds(
@@ -310,15 +315,15 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
       const move = moves.find((m) => m.elementId === node.elementId)
       after[node.elementId] = { ...before[node.elementId], ...(move && { x: move.x, y: move.y }) }
     }
-    const lines = Object.values(getModel().relationships).filter((r) => before[r.from] && before[r.to])
+    const drawn = Object.values(getModel().relationships).filter((r) => before[r.from] && before[r.to]).map(drawnAs)
     const frames = new Set(Object.keys(before).filter((id) => getModel().elements[id]?.type === 'system_boundary'))
-    moveNodes(diagramId, moves, keepEnds(before, after, new Set(moves.map((m) => m.elementId)), lines, frames))
+    moveNodes(diagramId, moves, keepEnds(before, after, new Set(moves.map((m) => m.elementId)), drawn, frames))
   }
 
   // A new line starts out on the arrow or cross it was drawn from and the cross it was dropped on. When a box is moved,
   // its ends let go of them and choose crosses that face the other box.
   const onConnect = (c: Connection) =>
-    addRelationship(c.source, c.target, { drawnFrom: anchorFromHandle(c.sourceHandle) ?? undefined, drawnTo: anchorFromHandle(c.targetHandle) ?? undefined })
+    addRelationship(diagramId, c.source, c.target, { drawnFrom: anchorFromHandle(c.sourceHandle) ?? undefined, drawnTo: anchorFromHandle(c.targetHandle) ?? undefined })
 
   // A line dropped on a box, not on one of its dots, joins to that box and meets the side that faces the other box.
   // With Ctrl held the dots are ignored: the line ends exactly where it was dropped on the box's edge.
@@ -332,7 +337,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
     const rect = toNode && rectOf(toNode)
     if (!toId || !rect || toId === state.fromNode.id) return
     const dropPoint = screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    addRelationship(state.fromNode.id, toId, { drawnFrom: anchorFromHandle(state.fromHandle?.id) ?? undefined, ...(ctrlRef.current ? { toAnchor: nearestOnEdge(rect, dropPoint) } : {}) })
+    addRelationship(diagramId, state.fromNode.id, toId, { drawnFrom: anchorFromHandle(state.fromHandle?.id) ?? undefined, ...(ctrlRef.current ? { toAnchor: nearestOnEdge(rect, dropPoint) } : {}) })
   }
 
   // Only connections the rules allow can be drawn, and none snap to an anchor while Ctrl is held.

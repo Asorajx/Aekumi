@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Element, Op, Snapshot } from '../../../../shared/schema'
+import type { Element, LineLook, Op, Snapshot } from '../../../../shared/schema'
+import { lineKey } from '../../../../frontend/core/reducer'
 import {
-  addClass, addMember, addRelationship, addTask, canReconnect, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, reconnectRelationship, redo, removeMember, resizeNode, setRelationshipType, setStereotype, undo, updateElement, updateMember, updateRelationship,
+  addClass, addMember, addRelationship, addTask, canReconnect, closeModel, deleteElement, deleteRelationship, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, reconnectRelationship, redo, removeMember, resizeNode, setRelationshipType, setStereotype, undo, updateElement, updateLine, updateMember,
 } from '../../../../frontend/core/model'
 
 
@@ -38,6 +39,9 @@ beforeEach(() => {
    ========================= */
 
 // The properties of a class, or null when the element is not one.
+// How the diagram draws a line.
+const look = (id: string, diagramId = 'd1'): LineLook => getModel().lines[lineKey(diagramId, id)] ?? {}
+
 const classProps = (id: string) => {
   const el = getModel().elements[id]
   return el.type === 'class' ? el.properties : null
@@ -75,11 +79,11 @@ describe('store actions', () => {
   })
 
   it('setRelationshipType changes the kind of a line and drops the changes made to how it looks', () => {
-    updateRelationship('r1', { dashed: true, endEnd: 'open' })
+    updateLine('d1', 'r1', { dashed: true, endEnd: 'open' })
     setRelationshipType('r1', 'composition')
     expect(getModel().relationships.r1).toMatchObject({ type: 'composition' })
-    expect(getModel().relationships.r1.dashed).toBeUndefined()
-    expect(getModel().relationships.r1.endEnd).toBeUndefined()
+    expect(look('r1').dashed).toBeUndefined()
+    expect(look('r1').endEnd).toBeUndefined()
   })
 
   it('setRelationshipType ignores a kind the two elements cannot have', () => {
@@ -88,55 +92,55 @@ describe('store actions', () => {
   })
 
   it('a new line keeps the crosses it was drawn between', () => {
-    addRelationship('b', 'a', { drawnFrom: { side: 'right', offset: 0.25 }, drawnTo: { side: 'left', offset: 0.75 } })
-    const line = Object.values(getModel().relationships).find((r) => r.from === 'b')
-    expect(line?.drawnFrom).toEqual({ side: 'right', offset: 0.25 })
-    expect(line?.drawnTo).toEqual({ side: 'left', offset: 0.75 })
+    addRelationship('d1', 'b', 'a', { drawnFrom: { side: 'right', offset: 0.25 }, drawnTo: { side: 'left', offset: 0.75 } })
+    const id = Object.values(getModel().relationships).find((r) => r.from === 'b')!.id
+    expect(look(id).drawnFrom).toEqual({ side: 'right', offset: 0.25 })
+    expect(look(id).drawnTo).toEqual({ side: 'left', offset: 0.75 })
   })
 
   it('moving a box keeps the crosses its lines were drawn to, and saves the ends it is given as one step', () => {
-    updateRelationship('r1', { drawnTo: { side: 'left', offset: 0.25 } })
+    updateLine('d1', 'r1', { drawnTo: { side: 'left', offset: 0.25 } })
     moveNodes('d1', [{ elementId: 'a', x: 500, y: 500 }])
-    expect(getModel().relationships.r1.drawnTo).toEqual({ side: 'left', offset: 0.25 })
+    expect(look('r1').drawnTo).toEqual({ side: 'left', offset: 0.25 })
     moveNodes('d1', [{ elementId: 'a', x: 600, y: 600 }], { r1: { drawnFrom: { side: 'top', offset: 0.5 }, drawnTo: undefined } })
-    expect(getModel().relationships.r1.drawnTo).toBeUndefined()
-    expect(getModel().relationships.r1.drawnFrom).toEqual({ side: 'top', offset: 0.5 })
+    expect(look('r1').drawnTo).toBeUndefined()
+    expect(look('r1').drawnFrom).toEqual({ side: 'top', offset: 0.5 })
     undo()
-    expect(getModel().relationships.r1.drawnTo).toEqual({ side: 'left', offset: 0.25 })
-    expect(getModel().relationships.r1.drawnFrom).toBeUndefined()
+    expect(look('r1').drawnTo).toEqual({ side: 'left', offset: 0.25 })
+    expect(look('r1').drawnFrom).toBeUndefined()
   })
 
   describe('reconnectRelationship', () => {
     beforeEach(() => loadModel({ ...structuredClone(snapshot), elements: [a, b, c, database] }))
 
     it('moves one end of a line to another class, and undo puts it back', () => {
-      updateRelationship('r1', { fromAnchor: { side: 'top', offset: 0.5 }, drawnTo: { side: 'left', offset: 0.25 } })
-      reconnectRelationship('r1', 'to', 'c', { drawnTo: { side: 'bottom', offset: 0.75 } })
+      updateLine('d1', 'r1', { fromAnchor: { side: 'top', offset: 0.5 }, drawnTo: { side: 'left', offset: 0.25 } })
+      reconnectRelationship('d1', 'r1', 'to', 'c', { drawnTo: { side: 'bottom', offset: 0.75 } })
       const line = getModel().relationships.r1
       expect([line.from, line.to]).toEqual(['a', 'c'])
-      expect(line.drawnTo).toEqual({ side: 'bottom', offset: 0.75 })
-      expect(line.fromAnchor).toEqual({ side: 'top', offset: 0.5 }) // The other end is left as it was.
+      expect(look('r1').drawnTo).toEqual({ side: 'bottom', offset: 0.75 })
+      expect(look('r1').fromAnchor).toEqual({ side: 'top', offset: 0.5 }) // The other end is left as it was.
       undo()
       expect(getModel().relationships.r1.to).toBe('b')
-      expect(getModel().relationships.r1.drawnTo).toEqual({ side: 'left', offset: 0.25 })
+      expect(look('r1').drawnTo).toEqual({ side: 'left', offset: 0.25 })
     })
 
     it('lets go of the crosses of the end that moved, unless it is given new ones', () => {
-      updateRelationship('r1', { toAnchor: { side: 'left', offset: 0.5 }, drawnTo: { side: 'left', offset: 0.25 } })
-      reconnectRelationship('r1', 'to', 'c', {})
-      expect(getModel().relationships.r1.toAnchor).toBeUndefined()
-      expect(getModel().relationships.r1.drawnTo).toBeUndefined()
+      updateLine('d1', 'r1', { toAnchor: { side: 'left', offset: 0.5 }, drawnTo: { side: 'left', offset: 0.25 } })
+      reconnectRelationship('d1', 'r1', 'to', 'c', {})
+      expect(look('r1').toAnchor).toBeUndefined()
+      expect(look('r1').drawnTo).toBeUndefined()
     })
 
     it('can put the same end on another cross of the same class', () => {
-      reconnectRelationship('r1', 'from', 'a', { drawnFrom: { side: 'bottom', offset: 0.25 } })
-      expect(getModel().relationships.r1.drawnFrom).toEqual({ side: 'bottom', offset: 0.25 })
+      reconnectRelationship('d1', 'r1', 'from', 'a', { drawnFrom: { side: 'bottom', offset: 0.25 } })
+      expect(look('r1').drawnFrom).toEqual({ side: 'bottom', offset: 0.25 })
     })
 
     it('ignores a line that would join a class to itself, or two elements the rules do not allow', () => {
       write.mockClear()
-      reconnectRelationship('r1', 'to', 'a', {})
-      reconnectRelationship('r1', 'to', 'db', {})
+      reconnectRelationship('d1', 'r1', 'to', 'a', {})
+      reconnectRelationship('d1', 'r1', 'to', 'db', {})
       expect(getModel().relationships.r1.to).toBe('b')
       expect(write).not.toHaveBeenCalled()
     })
@@ -150,24 +154,25 @@ describe('store actions', () => {
 
     it('keeps the kind and the look of the line', () => {
       setRelationshipType('r1', 'composition')
-      updateRelationship('r1', { dashed: true, width: 3 })
-      reconnectRelationship('r1', 'from', 'c', {})
-      expect(getModel().relationships.r1).toMatchObject({ type: 'composition', dashed: true, width: 3, from: 'c' })
+      updateLine('d1', 'r1', { dashed: true, width: 3 })
+      reconnectRelationship('d1', 'r1', 'from', 'c', {})
+      expect(getModel().relationships.r1).toMatchObject({ type: 'composition', from: 'c' })
+      expect(look('r1')).toMatchObject({ dashed: true, width: 3 })
     })
   })
 
   it('updateRelationship saves where an elbow line bends, and undo puts it back', () => {
-    updateRelationship('r1', { elbowAt: 0.25 })
-    expect(getModel().relationships.r1.elbowAt).toBe(0.25)
+    updateLine('d1', 'r1', { elbowAt: 0.25 })
+    expect(look('r1').elbowAt).toBe(0.25)
     undo()
-    expect(getModel().relationships.r1.elbowAt).toBeUndefined()
+    expect(look('r1').elbowAt).toBeUndefined()
   })
 
   it('updateRelationship changes how a line looks, and undo puts it back', () => {
-    updateRelationship('r1', { width: 3, elbow: true })
-    expect(getModel().relationships.r1).toMatchObject({ width: 3, elbow: true })
+    updateLine('d1', 'r1', { width: 3, elbow: true })
+    expect(look('r1')).toMatchObject({ width: 3, elbow: true })
     undo()
-    expect(getModel().relationships.r1.width).toBeUndefined()
+    expect(look('r1').width).toBeUndefined()
   })
 
   it('pasteElements copies elements and the connection between them, and undo removes the copies', () => {
@@ -318,6 +323,98 @@ describe('places and sizes are always on the grid', () => {
     expect(getModel().diagrams.d1.nodes.find((n) => n.elementId === id)).toMatchObject({ x: 110, y: 100 })
     resizeNode('d1', id, { x: 0, y: 0, width: 243, height: 117 })
     expect(getModel().diagrams.d1.nodes.find((n) => n.elementId === id)).toMatchObject({ width: 240, height: 120 })
+  })
+})
+
+
+/* =========================
+   The same relationship in two diagrams
+   ========================= */
+
+describe('how a diagram draws a relationship', () => {
+  // A second class diagram that shows the same two classes, and so the same relationship.
+  const second = () => {
+    loadModel({ ...structuredClone(snapshot), diagrams: [...structuredClone(snapshot).diagrams, { id: 'd2', type: 'class', name: 'Diagram 2', nodes: [{ elementId: 'a', x: 0, y: 0 }, { elementId: 'b', x: 300, y: 0 }] }] })
+  }
+
+  it('is its own in each diagram, so changing one leaves the other as it was', () => {
+    second()
+    updateLine('d1', 'r1', { dashed: true, elbowAt: 0.2, fromAnchor: { side: 'top', offset: 0.5 } })
+    expect(look('r1', 'd1')).toMatchObject({ dashed: true, elbowAt: 0.2 })
+    expect(look('r1', 'd2')).toEqual({})
+    updateLine('d2', 'r1', { width: 4 })
+    expect(look('r1', 'd1').width).toBeUndefined()
+    expect(look('r1', 'd2').width).toBe(4)
+  })
+
+  it('leaves the meaning of the relationship alone, whichever diagram it is drawn in', () => {
+    second()
+    updateLine('d1', 'r1', { dashed: true })
+    expect(getModel().relationships.r1).toEqual({ id: 'r1', type: 'association', from: 'a', to: 'b' })
+  })
+
+  it('a line with nothing set is not kept, and a look can be taken back', () => {
+    updateLine('d1', 'r1', { dashed: true })
+    expect(Object.keys(getModel().lines)).toHaveLength(1)
+    updateLine('d1', 'r1', { dashed: undefined })
+    expect(Object.keys(getModel().lines)).toHaveLength(0)
+  })
+
+  it('changing the kind drops the changes made to how it looks in every diagram', () => {
+    second()
+    updateLine('d1', 'r1', { dashed: true, width: 3 })
+    updateLine('d2', 'r1', { endEnd: 'open' })
+    setRelationshipType('r1', 'composition')
+    expect(look('r1', 'd1')).toEqual({ diagramId: 'd1', relationshipId: 'r1', width: 3 })
+    expect(look('r1', 'd2')).toEqual({})
+    undo()
+    expect(look('r1', 'd2').endEnd).toBe('open')
+  })
+
+  it('moving an end moves it in every diagram, and every diagram lets go of the crosses that end had', () => {
+    loadModel({ ...structuredClone(snapshot), elements: [a, b, c, database], diagrams: [...structuredClone(snapshot).diagrams, { id: 'd2', type: 'class', name: 'Diagram 2', nodes: [{ elementId: 'a', x: 0, y: 0 }, { elementId: 'b', x: 300, y: 0 }, { elementId: 'c', x: 0, y: 300 }] }] })
+    updateLine('d1', 'r1', { drawnTo: { side: 'left', offset: 0.25 } })
+    updateLine('d2', 'r1', { drawnTo: { side: 'right', offset: 0.75 }, drawnFrom: { side: 'top', offset: 0.5 } })
+    reconnectRelationship('d1', 'r1', 'to', 'c', {})
+    expect(getModel().relationships.r1.to).toBe('c')
+    expect(look('r1', 'd2').drawnTo).toBeUndefined()
+    expect(look('r1', 'd2').drawnFrom).toEqual({ side: 'top', offset: 0.5 }) // The other end is left as it was.
+    undo()
+    expect(look('r1', 'd2').drawnTo).toEqual({ side: 'right', offset: 0.75 })
+  })
+
+  it('deleting a relationship takes its lines in every diagram, and undo brings them back', () => {
+    second()
+    updateLine('d1', 'r1', { dashed: true })
+    updateLine('d2', 'r1', { width: 4 })
+    deleteRelationship('r1')
+    expect(Object.keys(getModel().lines)).toHaveLength(0)
+    undo()
+    expect(look('r1', 'd1').dashed).toBe(true)
+    expect(look('r1', 'd2').width).toBe(4)
+  })
+
+  it('deleting an element takes the lines of its relationships, and undo brings them back', () => {
+    updateLine('d1', 'r1', { dashed: true })
+    deleteElement('a')
+    expect(Object.keys(getModel().lines)).toHaveLength(0)
+    undo()
+    expect(look('r1').dashed).toBe(true)
+  })
+
+  it('a pasted relationship is drawn the way the original was', () => {
+    updateLine('d1', 'r1', { dashed: true, width: 2 })
+    const added = pasteElements('d1', ['a', 'b'], 'd1', 20)
+    const copy = Object.values(getModel().relationships).find((r) => r.id !== 'r1' && r.from === added[0])!
+    expect(look(copy.id)).toMatchObject({ dashed: true, width: 2 })
+  })
+
+  it('a new line starts with the crosses it was drawn between only in the diagram it was drawn in', () => {
+    second()
+    addRelationship('d1', 'b', 'a', { drawnFrom: { side: 'right', offset: 0.25 } })
+    const id = Object.values(getModel().relationships).find((r) => r.from === 'b')!.id
+    expect(look(id, 'd1').drawnFrom).toEqual({ side: 'right', offset: 0.25 })
+    expect(look(id, 'd2')).toEqual({})
   })
 })
 

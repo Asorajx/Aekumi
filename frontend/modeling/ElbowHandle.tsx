@@ -1,6 +1,6 @@
 import { useReactFlow } from '@xyflow/react'
 import type { Anchor } from '../../shared/schema'
-import { updateRelationship } from '../core/model'
+import { updateLine } from '../core/model'
 import { slideEnd } from './anchors'
 import type { Point, Rect } from './anchors'
 import { dragMode, elbowFraction, outerOffset } from './elbow'
@@ -17,6 +17,7 @@ import { onGrid, STEP } from '../../shared/grid'
 export type Drag = { fraction?: number; out?: number; fromAnchor?: Anchor; toAnchor?: Anchor; moving?: { end: 'from' | 'to'; point: Point; side?: Anchor['side'] } }
 
 type Props = {
+  diagramId: string
   id: string
   axis?: 'x' | 'y'
   segments: ReturnType<typeof elbowSegments>
@@ -42,7 +43,7 @@ const SEGMENT = 12
 // along its box moves only that end. The ends hop to the crosses they reach and keep them. A drag does one of
 // these, not both. Double-click to put the bend back in the middle and let the ends choose their crosses again.
 // The line follows the pointer while it is dragged, and the change is saved when it is let go, as one step.
-export default function ElbowHandle({ id, axis, segments, start, end, outer, fromBox, toBox, fromSide, toSide, onDrag }: Props) {
+export default function ElbowHandle({ diagramId, id, axis, segments, start, end, outer, fromBox, toBox, fromSide, toSide, onDrag }: Props) {
   const { screenToFlowPosition } = useReactFlow()
 
   const grab = (part: 'from' | 'middle' | 'to') => (e: React.PointerEvent) => {
@@ -74,14 +75,14 @@ export default function ElbowHandle({ id, axis, segments, start, end, outer, fro
     const release = () => {
       window.removeEventListener('pointermove', move)
       // Only what the drag changed is saved, so moving the bend does not undo crosses that were set, and the other way round.
-      if (latest) updateRelationship(id, latest.fraction === undefined && latest.out === undefined ? { fromAnchor: latest.fromAnchor, toAnchor: latest.toAnchor } : { elbowAt: latest.fraction, elbowOut: latest.out })
+      if (latest) updateLine(diagramId, id, latest.fraction === undefined && latest.out === undefined ? { fromAnchor: latest.fromAnchor, toAnchor: latest.toAnchor } : { elbowAt: latest.fraction, elbowOut: latest.out })
       onDrag(null)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', release, { once: true })
   }
 
-  const reset = () => updateRelationship(id, { elbowAt: undefined, elbowOut: undefined, fromAnchor: undefined, toAnchor: undefined, drawnFrom: undefined, drawnTo: undefined })
+  const reset = () => updateLine(diagramId, id, { elbowAt: undefined, elbowOut: undefined, fromAnchor: undefined, toAnchor: undefined, drawnFrom: undefined, drawnTo: undefined })
 
   return (
     <>

@@ -1,4 +1,4 @@
-import type { Diagram, Element, Op, Relationship, Snapshot, Task } from '../../shared/schema'
+import type { Diagram, DiagramLine, Element, Op, Relationship, Snapshot, Task } from '../../shared/schema'
 
 
 /* =========================
@@ -12,10 +12,14 @@ export type Model = {
   elements: Record<string, Element>
   relationships: Record<string, Relationship>
   diagrams: Record<string, Diagram>
+  lines: Record<string, DiagramLine> // How each diagram draws a relationship, by lineKey.
   tasks: Record<string, Task>
 }
 
-export const emptyModel: Model = { file: null, untitled: false, session: 0, elements: {}, relationships: {}, diagrams: {}, tasks: {} }
+// Where a diagram's line for a relationship is kept.
+export const lineKey = (diagramId: string, relationshipId: string) => `${diagramId}|${relationshipId}`
+
+export const emptyModel: Model = { file: null, untitled: false, session: 0, elements: {}, relationships: {}, diagrams: {}, lines: {}, tasks: {} }
 
 const byId = <T extends { id: string }>(list: T[]) => Object.fromEntries(list.map((x) => [x.id, x]))
 
@@ -26,6 +30,7 @@ export const fromSnapshot = (s: Snapshot, session = 0): Model => ({
   elements: byId(s.elements),
   relationships: byId(s.relationships),
   diagrams: byId(s.diagrams),
+  lines: Object.fromEntries((s.lines ?? []).map((l) => [lineKey(l.diagramId, l.relationshipId), l])),
   tasks: byId(s.tasks),
 })
 
@@ -42,13 +47,14 @@ export function reduce(m: Model, op: Op): Model {
     case 'elementDelete': {
       const { [op.id]: _removed, ...elements } = m.elements
       const relationships = Object.fromEntries(Object.entries(m.relationships).filter(([, r]) => r.from !== op.id && r.to !== op.id))
+      const lines = Object.fromEntries(Object.entries(m.lines).filter(([, l]) => l.relationshipId in relationships))
       const diagrams = Object.fromEntries(
         Object.entries(m.diagrams).map(([id, d]) => [id, { ...d, nodes: d.nodes.filter((n) => n.elementId !== op.id) }]),
       )
       const tasks = Object.fromEntries(
         Object.entries(m.tasks).map(([id, t]) => [id, { ...t, elementIds: t.elementIds.filter((e) => e !== op.id) }]),
       )
-      return { ...m, elements, relationships, diagrams, tasks }
+      return { ...m, elements, relationships, lines, diagrams, tasks }
     }
     case 'task':
       return { ...m, tasks: { ...m.tasks, [op.task.id]: op.task } }
@@ -60,13 +66,19 @@ export function reduce(m: Model, op: Op): Model {
       return { ...m, relationships: { ...m.relationships, [op.relationship.id]: op.relationship } }
     case 'relationshipDelete': {
       const { [op.id]: _removed, ...relationships } = m.relationships
-      return { ...m, relationships }
+      return { ...m, relationships, lines: Object.fromEntries(Object.entries(m.lines).filter(([, l]) => l.relationshipId !== op.id)) }
     }
     case 'diagram':
       return { ...m, diagrams: { ...m.diagrams, [op.diagram.id]: { ...op.diagram, nodes: m.diagrams[op.diagram.id]?.nodes ?? [] } } }
     case 'diagramDelete': {
       const { [op.id]: _removed, ...diagrams } = m.diagrams
-      return { ...m, diagrams }
+      return { ...m, diagrams, lines: Object.fromEntries(Object.entries(m.lines).filter(([, l]) => l.diagramId !== op.id)) }
+    }
+    case 'line':
+      return { ...m, lines: { ...m.lines, [lineKey(op.line.diagramId, op.line.relationshipId)]: op.line } }
+    case 'lineDelete': {
+      const { [lineKey(op.diagramId, op.relationshipId)]: _removed, ...lines } = m.lines
+      return { ...m, lines }
     }
     case 'node': {
       const d = m.diagrams[op.diagramId]

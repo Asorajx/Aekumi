@@ -1,9 +1,10 @@
 import { getSmoothStepPath, Position } from '@xyflow/react'
-import type { Anchor, Relationship } from '../../shared/schema'
+import type { Anchor, LineLook } from '../../shared/schema'
 import { endpoints, pointOn } from './anchors'
 import type { Point, Rect } from './anchors'
 import { OUTER, pathCorners } from './elbow'
 import { lineOf } from './lineStyle'
+import type { DrawnLine } from './lineStyle'
 
 
 /* =========================
@@ -15,10 +16,10 @@ const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bo
 // How close a line may run along the edge of a box, or along another line, before it counts as in the way.
 const TOUCH = 2
 
-type Ends = Pick<Relationship, 'drawnFrom' | 'drawnTo'>
+type Ends = Pick<LineLook, 'drawnFrom' | 'drawnTo'>
 
 // The corners of a line, from one box to the other, with the ends each side has now.
-function routeOf(line: Relationship, boxes: Record<string, Rect>, fromAnchor?: Anchor | null, toAnchor?: Anchor | null): Point[] {
+function routeOf(line: DrawnLine, boxes: Record<string, Rect>, fromAnchor?: Anchor | null, toAnchor?: Anchor | null): Point[] {
   const from = boxes[line.from]
   const to = boxes[line.to]
   const ends = endpoints(from, to, fromAnchor ?? null, toAnchor ?? null)
@@ -80,9 +81,9 @@ export function runsAlong(one: Point[], other: Point[]): boolean {
 // only lets go of them, and chooses new sides that face the other box, when it would go through another box or lie
 // on top of another line. A frame, such as a system boundary, is a box that lines may pass through. This gives the ends to
 // save for each line that has changed.
-export function keepEnds(before: Record<string, Rect>, after: Record<string, Rect>, moved: Set<string>, lines: Relationship[], frames: Set<string> = new Set()): Record<string, Ends> {
+export function keepEnds(before: Record<string, Rect>, after: Record<string, Rect>, moved: Set<string>, lines: DrawnLine[], frames: Set<string> = new Set()): Record<string, Ends> {
   const result: Record<string, Ends> = {}
-  const others = (line: Relationship) => lines.filter((l) => l.id !== line.id && after[l.from] && after[l.to])
+  const others = (line: DrawnLine) => lines.filter((l) => l.id !== line.id && after[l.from] && after[l.to])
   for (const line of lines) {
     if (!(moved.has(line.from) || moved.has(line.to)) || !before[line.from] || !before[line.to] || !after[line.from] || !after[line.to]) continue
     const was = endpoints(before[line.from], before[line.to], line.fromAnchor ?? line.drawnFrom ?? null, line.toAnchor ?? line.drawnTo ?? null)

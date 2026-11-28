@@ -59,7 +59,7 @@ describe('architecture diagrams', () => {
     const app = addElement(diagram, 'container')
     const db = addElement(diagram, 'datastore')
 
-    addRelationship(app, db)
+    addRelationship(diagram, app, db)
     expect(Object.values(getModel().relationships)).toMatchObject([{ type: 'uses', from: app, to: db }])
   })
 
@@ -69,7 +69,7 @@ describe('architecture diagrams', () => {
     const db = addElement(diagram, 'datastore')
     write.mockClear()
 
-    addRelationship(db, app)
+    addRelationship(diagram, db, app)
     expect(getModel().relationships).toEqual({})
     expect(write).not.toHaveBeenCalled()
   })
@@ -78,7 +78,7 @@ describe('architecture diagrams', () => {
     const diagram = addDiagram('architecture')
     const app = addElement(diagram, 'container')
 
-    addRelationship(app, app)
+    addRelationship(diagram, app, app)
     expect(getModel().relationships).toEqual({})
   })
 

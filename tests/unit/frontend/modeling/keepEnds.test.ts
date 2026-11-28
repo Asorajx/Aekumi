@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Relationship } from '../../../../shared/schema'
+import type { DrawnLine } from '../../../../frontend/modeling/lineStyle'
 import { keepEnds, crossesBox, runsAlong } from '../../../../frontend/modeling/keepEnds'
 
 
@@ -8,7 +8,7 @@ import { keepEnds, crossesBox, runsAlong } from '../../../../frontend/modeling/k
    ========================= */
 
 const box = (x: number, y: number) => ({ x, y, width: 100, height: 50 })
-const line = (extra: Partial<Relationship> = {}): Relationship => ({ id: 'r', type: 'association', from: 'a', to: 'b', properties: {}, ...extra }) as Relationship
+const line = (extra: Partial<DrawnLine> = {}): DrawnLine => ({ id: 'r', type: 'association', from: 'a', to: 'b', ...extra })
 
 describe('crossesBox', () => {
   it('is true for a line that goes through the box, and false for one that only touches it or misses it', () => {

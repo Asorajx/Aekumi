@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { lineKey } from '../../../../frontend/core/reducer'
 import type { Op, Snapshot } from '../../../../shared/schema'
 import {
   acceptSuggestions, addDiagram, addElement, addRelationship, createDerivedDiagram, createSequenceDiagram, dismissSuggestions, getModel, loadModel, placeElement, setRelationshipType, suggestionsFor, undo, updateElement,
@@ -52,9 +53,10 @@ describe('use case diagrams', () => {
     const diagram = addDiagram('usecase')
     const actor = addElement(diagram, 'actor')
     const useCase = addElement(diagram, 'use_case')
-    addRelationship(actor, useCase)
+    addRelationship(diagram, actor, useCase)
     const [line] = Object.values(getModel().relationships)
-    expect(line).toMatchObject({ type: 'association', from: actor, to: useCase, endEnd: 'none' })
+    expect(line).toMatchObject({ type: 'association', from: actor, to: useCase })
+    expect(getModel().lines[lineKey(diagram, line.id)]).toMatchObject({ endEnd: 'none' })
     undo()
     expect(Object.values(getModel().relationships)).toHaveLength(0)
   })
@@ -64,8 +66,8 @@ describe('use case diagrams', () => {
     const one = addElement(diagram, 'use_case')
     const two = addElement(diagram, 'use_case')
     const boundary = addElement(diagram, 'system_boundary')
-    addRelationship(one, two)
-    addRelationship(one, boundary)
+    addRelationship(diagram, one, two)
+    addRelationship(diagram, one, boundary)
     expect(Object.values(getModel().relationships).map((r) => r.type)).toEqual(['include'])
   })
 
@@ -93,8 +95,8 @@ describe('classes from a use case diagram', () => {
     updateElement(customer, { name: 'Customer' })
     updateElement(pay, { name: 'Pay' })
     updateElement(order, { name: 'Place order' })
-    addRelationship(customer, pay)
-    addRelationship(order, pay) // An include.
+    addRelationship(uc, customer, pay)
+    addRelationship(uc, order, pay) // An include.
     return { uc, customer, pay, order }
   }
 
@@ -178,8 +180,8 @@ const drawn = () => {
   updateElement(actor, { name: 'Customer' })
   updateElement(useCase, { name: 'Place order' })
   updateElement(other, { name: 'Pay' })
-  addRelationship(actor, useCase)
-  addRelationship(useCase, other)
+  addRelationship(diagram, actor, useCase)
+  addRelationship(diagram, useCase, other)
   const include = Object.values(getModel().relationships).find((r) => r.from === useCase && r.to === other)!
   setRelationshipType(include.id, 'include')
   return { diagram, actor, useCase, other, include }
