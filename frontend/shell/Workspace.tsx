@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import DiagramView from '../modeling/DiagramView'
+import SequenceView from '../modeling/SequenceView'
 import Board from '../scrumban/Board'
 import TaskPanel from '../scrumban/TaskPanel'
 import { addDiagram, useModel } from '../core/model'
@@ -58,7 +59,9 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
         {view === 'board'
           ? <Board selectedId={selectedTask} onSelect={setSelectedTask} />
           : activeId
-            ? <DiagramView key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} />
+            ? diagrams[activeId].type === 'sequence'
+              ? <SequenceView key={activeId} diagramId={activeId} focus={focus} />
+              : <DiagramView key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} />
             : (
               <div className="empty">
                 <p>No diagrams</p>
@@ -66,6 +69,7 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
                   <button className="button" onClick={() => onOpenId(addDiagram('class'))}>Class diagram</button>
                   <button className="button" onClick={() => onOpenId(addDiagram('architecture'))}>Architecture diagram</button>
                   <button className="button" onClick={() => onOpenId(addDiagram('usecase'))}>Use case diagram</button>
+                  <button className="button" onClick={() => onOpenId(addDiagram('sequence'))}>Sequence diagram</button>
                 </div>
               </div>
             )}

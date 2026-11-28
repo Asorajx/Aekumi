@@ -40,12 +40,12 @@ describe('resizing a box on a diagram', () => {
   })
 
   it('saves the new size and position', () => {
-    resizeNode('d1', 'a', { x: 0, y: 5, width: 240, height: 120 })
-    expect(node()).toEqual({ elementId: 'a', x: 0, y: 5, width: 240, height: 120 })
+    resizeNode('d1', 'a', { x: 0, y: 10, width: 240, height: 120 })
+    expect(node()).toEqual({ elementId: 'a', x: 0, y: 10, width: 240, height: 120 })
   })
 
   it('is one undo step that brings back the old size and position', () => {
-    resizeNode('d1', 'a', { x: 0, y: 5, width: 240, height: 120 })
+    resizeNode('d1', 'a', { x: 0, y: 10, width: 240, height: 120 })
     undo()
     expect(node()).toEqual({ elementId: 'a', x: 10, y: 20 })
   })

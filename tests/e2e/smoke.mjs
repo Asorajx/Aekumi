@@ -63,6 +63,29 @@ await page.locator('.class-node').getByText('NewClass').waitFor()
 await menuClick('redo')
 await page.locator('.class-node').getByText('Order').waitFor()
 
+// With snapping off, a dragged box still moves a whole step at a time from where it started.
+await openMenu('View')
+await page.getByRole('menuitemcheckbox', { name: 'Snap to grid', exact: true }).click()
+const shift = async () => {
+  const place = () => page.locator('.react-flow__node').first().evaluate((e) => (e.style.transform.match(/-?[\d.]+/g) ?? []).map(Number).slice(0, 2))
+  const [x0, y0] = await place()
+  const box = await page.locator('.class-node').first().boundingBox()
+  const grab = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await page.mouse.move(grab.x, grab.y)
+  await page.mouse.down()
+  await page.mouse.move(grab.x + 33, grab.y + 27, { steps: 12 })
+  // It is a whole number of steps while it is dragged, not only when it is dropped.
+  const [mx, my] = await place()
+  assert.ok((mx - x0) % 10 === 0 && (my - y0) % 10 === 0, `a box should move whole steps while it is dragged, but moved ${mx - x0}, ${my - y0}`)
+  await page.mouse.up()
+  const [x1, y1] = await place()
+  return [x1 - x0, y1 - y0]
+}
+const [moveX, moveY] = await shift()
+assert.ok(moveX !== 0 && moveY !== 0 && moveX % 10 === 0 && moveY % 10 === 0, `a drag should move whole steps, but moved ${moveX}, ${moveY}`)
+await openMenu('View')
+await page.getByRole('menuitemcheckbox', { name: 'Snap to grid', exact: true }).click()
+
 // Clicking the attributes of the selected class starts a new line. Enter saves it, and Enter on a blank line finishes.
 await page.locator('.class-attributes').click()
 await page.getByLabel('Edit attribute').fill('id: string')
@@ -320,6 +343,55 @@ assert.equal(useCaseLine.type, 'association')
 assert.equal(JSON.parse(useCaseLine.properties).endEnd, 'none')
 useCaseDb.close()
 fs.rmSync(useCaseFile)
+
+// Sequence diagram: classes go across the top, and a message drawn between two of them fills in the class it is sent to.
+const sequenceFile = path.join(os.tmpdir(), `aekumi-sequence-${Date.now()}.aekumi`)
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', sequenceFile, settingsFlag] })
+page = await app.firstWindow()
+await addDiagramFromMenu('Sequence diagram')
+await addFromMenu('Add class')
+await addFromMenu('Add class')
+await page.locator('.seq-head').nth(1).waitFor()
+const lifelineLines = page.locator('.seq-lifeline > line.seq-hit')
+// Ctrl and drag moves the view, also when it starts on a lifeline.
+const sequenceViewBefore = await page.locator('.react-flow__viewport').getAttribute('style')
+const panFrom = await centre(lifelineLines.nth(0))
+await page.keyboard.down('Control')
+await page.mouse.move(panFrom.x, panFrom.y)
+await page.mouse.down()
+await page.mouse.move(panFrom.x + 60, panFrom.y + 40, { steps: 8 })
+await page.mouse.up()
+await page.keyboard.up('Control')
+await eventually(async () => (await page.locator('.react-flow__viewport').getAttribute('style')) !== sequenceViewBefore, 'Ctrl and drag should move the sequence diagram')
+const sender = await centre(lifelineLines.nth(0))
+const receiver = await centre(lifelineLines.nth(1))
+await page.mouse.move(sender.x, sender.y)
+await page.waitForTimeout(300) // The arrows that show where a message can start are drawn first, beside the lifeline.
+const arrow = await centre(page.locator('.seq-ghost path').first())
+await page.mouse.move(arrow.x, arrow.y)
+await page.mouse.down()
+await page.mouse.move(receiver.x, sender.y + 20, { steps: 10 })
+await page.mouse.up()
+await page.locator('.seq-message').waitFor({ state: 'attached' }) // The message is made as it is dropped, with no name, so it is a line with no height.
+await page.locator('.seq-message').dblclick({ force: true })
+await page.getByLabel('Message').fill('notify(): void')
+await page.keyboard.press('Enter')
+await page.locator('.seq-message').click({ button: 'right' })
+await page.getByRole('menuitem', { name: 'Add return' }).click() // A call can be answered with a return.
+await eventually(async () => (await page.locator('.seq-message').count()) === 2, 'a return should be added under the call')
+await page.keyboard.press('Escape')
+await app.close()
+
+const sequenceDb = new Database(sequenceFile, { readonly: true })
+const sequence = sequenceDb.prepare("SELECT messages, bars FROM diagram WHERE type = 'sequence'").get()
+const sent = JSON.parse(sequence.messages)
+assert.deepEqual(sent.map((m) => m.kind), ['call', 'return'])
+assert.equal(JSON.parse(sequence.bars).length, 0, 'a message should not add a bar')
+const operations = sequenceDb.prepare("SELECT properties FROM element WHERE type = 'class'").all().flatMap((r) => JSON.parse(r.properties).operations)
+assert.deepEqual(operations.map((o) => [o.name, o.type]), [['notify', 'void']], 'the call should have made the operation on the class that got it')
+assert.equal(sent[0].operationId, operations[0].id)
+sequenceDb.close()
+fs.rmSync(sequenceFile)
 
 // Untitled project: New project asks for no location, and only Save picks one.
 const dataDir = path.join(os.tmpdir(), `aekumi-userdata-${Date.now()}`)
@@ -798,8 +870,9 @@ await app.close()
 
 assert.equal(fs.existsSync(`${legacy}.v1.bak`), true, 'backup of the old file should exist')
 const upgraded = new Database(legacy, { readonly: true })
-assert.equal(upgraded.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4')
+assert.equal(upgraded.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '6')
 assert.ok(upgraded.prepare('PRAGMA table_info(diagram)').all().some((c) => c.name === 'source_id'), 'a diagram should be able to follow another')
+assert.ok(upgraded.prepare('PRAGMA table_info(diagram)').all().some((c) => c.name === 'messages'), 'a sequence diagram should be able to keep its messages')
 assert.ok(upgraded.prepare('PRAGMA table_info(diagram_node)').all().some((c) => c.name === 'width'), 'boxes should be able to have a size')
 assert.equal(upgraded.prepare('SELECT COUNT(*) AS n FROM task').get().n, 1)
 upgraded.close()

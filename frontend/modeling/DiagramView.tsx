@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ConnectionMode, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow, useViewport,
+  ConnectionMode, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow,
 } from '@xyflow/react'
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -23,7 +23,10 @@ import { ConnectingContext } from './connecting'
 import { ArchNode, ClassNode, SuggestedNode, TYPE_LABELS, USE_CASE_LABELS, UseCaseNode } from './nodes'
 import { ghostSpots } from './ghosts'
 import { clipboard } from './clipboard'
-import { GRID, gridStep, pageBounds } from './page'
+import { GRID, pageBounds, STEP, stepped } from './page'
+import { useSeveralPicked } from './picking'
+import Sheet from './Sheet'
+import { isInView } from './view'
 import { nextBox } from './tabOrder'
 import type { Rect } from './anchors'
 import './modeling.css'
@@ -33,32 +36,6 @@ const nodeTypes = { class: ClassNode, arch: ArchNode, actor: UseCaseNode, usecas
 // The kind of node that draws an element.
 const NODE_TYPE = { class: 'class', actor: 'actor', use_case: 'usecase', system_boundary: 'boundary' } as const
 const edgeTypes = { anchored: AnchoredEdge }
-
-
-/* =========================
-   Sheet
-   ========================= */
-
-// The white page the diagram sits on, drawn under the nodes and moving with the view. The grid is
-// inside the page only.
-function Sheet({ page, grid }: { page: { x: number; y: number; width: number; height: number }; grid: boolean }) {
-  const { x: tx, y: ty, zoom } = useViewport()
-  const step = gridStep(zoom)
-  const offset = (v: number) => ((((-v) % step) + step) % step) * zoom
-  return (
-    <div
-      className="page"
-      style={{ left: tx + page.x * zoom, top: ty + page.y * zoom, width: page.width * zoom, height: page.height * zoom }}
-    >
-      {grid && (
-        <div
-          className="page-grid"
-          style={{ backgroundSize: `${step * zoom}px ${step * zoom}px`, backgroundPosition: `${offset(page.x)}px ${offset(page.y)}px` }}
-        />
-      )}
-    </div>
-  )
-}
 
 
 /* =========================
@@ -76,10 +53,15 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   const { diagrams, elements, relationships, tasks } = useModel()
   const diagram = diagrams[diagramId]
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
+  // Where the boxes that are dragged were when the drag started.
+  const dragStarts = useRef(new Map<string, { x: number; y: number }>())
   // The view fits the content when a diagram opens, but an empty diagram stays put when its first element is added.
   const [startedWithNodes] = useState(diagram.nodes.length > 0)
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
-  const { fitView, getInternalNode, getNodes, screenToFlowPosition } = useReactFlow()
+  const { fitView, getInternalNode, getNodes, getZoom, screenToFlowPosition, setCenter } = useReactFlow()
+  const frame = useRef<HTMLDivElement>(null)
+  // With several things picked, none of them shows its arrows, anchors or toolbar.
+  const several = useSeveralPicked()
 
   // Whether Ctrl is held. It is not React state, so pressing it does not redraw the diagram.
   // While it is held, lines ignore the anchors.
@@ -174,12 +156,24 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
     if (renameId && !diagram.nodes.some((n) => n.elementId === renameId)) setRenameId(null)
   }, [diagram.nodes, renameId])
 
-  // The sidebar asked for an element: select it and bring it into view.
+  // The sidebar asked for an element: select it. The view only moves when the element is not wholly on screen, and then
+  // it keeps the zoom if the element fits.
   useEffect(() => {
     if (!focus || !diagram.nodes.some((n) => n.elementId === focus.id)) return
     pendingSelect.current = focus.id
     setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === focus.id })))
-    const timer = setTimeout(() => fitView({ nodes: [{ id: focus.id }], maxZoom: 1, duration: 250 }), 50)
+    const timer = setTimeout(() => {
+      const node = getInternalNode(focus.id)
+      const rect = node && rectOf(node)
+      const screen = frame.current?.getBoundingClientRect()
+      if (!rect || !screen) return fitView({ nodes: [{ id: focus.id }], maxZoom: 1, duration: 250 })
+      const from = screenToFlowPosition({ x: screen.left, y: screen.top })
+      const to = screenToFlowPosition({ x: screen.right, y: screen.bottom })
+      const view = { x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y }
+      if (isInView(rect, view)) return
+      if (rect.width < view.width && rect.height < view.height) setCenter(rect.x + rect.width / 2, rect.y + rect.height / 2, { zoom: getZoom(), duration: 250 })
+      else fitView({ nodes: [{ id: focus.id }], maxZoom: 1, duration: 250 })
+    }, 50)
     return () => clearTimeout(timer)
     // Only a new request should do this, not every change to the diagram.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -301,7 +295,11 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   // A group that was dragged together is saved as one step. Lines keep the sides they had, except those that
   // would now go through another box or lie on top of another line.
   const saveMoves = (dragged: Node[]) => {
-    const moves = dragged.map((n) => ({ elementId: n.id, x: n.position.x, y: n.position.y }))
+    // With snapping off, a box lands a whole number of steps from where it started.
+    const moves = dragged.map((n) => {
+      const start = snap ? undefined : dragStarts.current.get(n.id)
+      return { elementId: n.id, x: start ? start.x + stepped(n.position.x - start.x) : n.position.x, y: start ? start.y + stepped(n.position.y - start.y) : n.position.y }
+    })
     const before: Record<string, Rect> = {}
     const after: Record<string, Rect> = {}
     for (const node of getModel().diagrams[diagramId].nodes) {
@@ -343,7 +341,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   // What can be added: new elements, then the ones that exist but are not on this diagram. With a point they
   // go there, snapped to the grid when snapping is on, and without one they step down from the others.
   const snapped = (at?: { x: number; y: number }) =>
-    at && snap ? { x: Math.round(at.x / (GRID / 2)) * (GRID / 2), y: Math.round(at.y / (GRID / 2)) * (GRID / 2) } : at
+    at && snap ? { x: Math.round(at.x / STEP) * STEP, y: Math.round(at.y / STEP) * STEP } : at
   const addItems = (at?: { x: number; y: number }): ContextItem[] => {
     const place = snapped(at)
     const create: ContextItem[] =
@@ -402,7 +400,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
   }
 
   return (
-    <section className="diagram">
+    <section className={`diagram${several ? ' several' : ''}`}>
       <header className="toolbar">
         <button
           className="button button-add"
@@ -422,12 +420,25 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
       </header>
       <ConnectingContext.Provider value={setConnecting}>
       <ReactFlow
+        ref={frame}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         className={connecting ? 'connecting' : undefined}
-        onNodesChange={onNodesChange}
+        onNodesChange={(changes) => {
+          // With snapping off, a dragged box still moves a whole step at a time from where it started.
+          if (!snap) {
+            for (const change of changes.getByType('position')) {
+              const start = dragStarts.current.get(change.id)
+              if (!start || !change.position) continue
+              changes.remove(change)
+              changes.add({ ...change, position: { x: start.x + stepped(change.position.x - start.x), y: start.y + stepped(change.position.y - start.y) } })
+            }
+          }
+          onNodesChange(changes)
+        }}
+        onNodeDragStart={(_, __, dragged) => (dragStarts.current = new Map(dragged.map((n) => [n.id, { ...n.position }])))}
         onEdgesChange={onEdgesChange}
         onNodeDragStop={(_, __, dragged) => saveMoves(dragged)}
         onSelectionDragStop={(_, dragged) => saveMoves(dragged)}
@@ -464,7 +475,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask }: Props) {
         multiSelectionKeyCode="Shift"
         zoomOnDoubleClick={false}
         snapToGrid={snap}
-        snapGrid={[GRID / 2, GRID / 2]}
+        snapGrid={[STEP, STEP]}
         minZoom={0.2}
         fitView={startedWithNodes}
         fitViewOptions={{ maxZoom: 1, padding: 0.4 }}

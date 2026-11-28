@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import Database from 'better-sqlite3'
-import { Element, Relationship, Task } from '../shared/schema'
+import { Bar, Element, Message, Relationship, Task } from '../shared/schema'
 import type { Diagram, DiagramType, Op, Snapshot } from '../shared/schema'
 
 
@@ -23,7 +23,7 @@ export const releaseLock = (file: string) => fs.rmSync(lockPath(file), { force: 
    Open and create
    ========================= */
 
-const SCHEMA_VERSION = 4
+const SCHEMA_VERSION = 6
 
 const TASK_SCHEMA = `
   CREATE TABLE task (
@@ -44,6 +44,10 @@ const MIGRATIONS: Record<number, string> = {
   3: 'ALTER TABLE diagram_node ADD COLUMN width REAL; ALTER TABLE diagram_node ADD COLUMN height REAL;',
   // A diagram can follow another one, and remembers the suggestions that were dismissed.
   4: "ALTER TABLE diagram ADD COLUMN source_id TEXT; ALTER TABLE diagram ADD COLUMN dismissed TEXT NOT NULL DEFAULT '[]';",
+  // A sequence diagram keeps its messages, in order.
+  5: "ALTER TABLE diagram ADD COLUMN messages TEXT NOT NULL DEFAULT '[]';",
+  // A sequence diagram keeps the bars on its lifelines.
+  6: "ALTER TABLE diagram ADD COLUMN bars TEXT NOT NULL DEFAULT '[]';",
 }
 
 const SCHEMA = `
@@ -58,7 +62,7 @@ const SCHEMA = `
     to_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE,
     properties TEXT NOT NULL DEFAULT '{}'
   );
-  CREATE TABLE diagram (id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL, source_id TEXT, dismissed TEXT NOT NULL DEFAULT '[]');
+  CREATE TABLE diagram (id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL, source_id TEXT, dismissed TEXT NOT NULL DEFAULT '[]', messages TEXT NOT NULL DEFAULT '[]', bars TEXT NOT NULL DEFAULT '[]');
   CREATE TABLE diagram_node (
     diagram_id TEXT NOT NULL REFERENCES diagram(id) ON DELETE CASCADE,
     element_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE,
@@ -109,13 +113,15 @@ export function load(db: Database.Database, file: string, untitled = false): Sna
     Relationship.parse({ id: r.id, type: r.type, from: r.from_id, to: r.to_id, ...JSON.parse(r.properties) }),
   )
   const nodes = db.prepare('SELECT * FROM diagram_node').all() as { diagram_id: string; element_id: string; x: number; y: number; width: number | null; height: number | null }[]
-  const diagrams = (db.prepare('SELECT * FROM diagram').all() as { id: string; type: DiagramType; name: string; source_id: string | null; dismissed: string }[]).map(
+  const diagrams = (db.prepare('SELECT * FROM diagram').all() as { id: string; type: DiagramType; name: string; source_id: string | null; dismissed: string; messages: string; bars: string }[]).map(
     (d): Diagram => ({
       id: d.id,
       type: d.type,
       name: d.name,
       ...(d.source_id ? { sourceId: d.source_id } : {}),
       ...(JSON.parse(d.dismissed).length ? { dismissed: JSON.parse(d.dismissed) as string[] } : {}),
+      ...(JSON.parse(d.messages).length ? { messages: Message.array().parse(JSON.parse(d.messages)) } : {}),
+      ...(JSON.parse(d.bars).length ? { bars: Bar.array().parse(JSON.parse(d.bars)) } : {}),
       nodes: nodes.filter((n) => n.diagram_id === d.id).map((n) => ({ elementId: n.element_id, x: n.x, y: n.y, ...(n.width === null ? {} : { width: n.width }), ...(n.height === null ? {} : { height: n.height }) })),
     }),
   )
@@ -168,8 +174,8 @@ export function apply(db: Database.Database, op: Op) {
     // Updates the row if it exists instead of replacing it, because replacing would also delete the diagram's nodes.
     case 'diagram':
       db.prepare(
-        'INSERT INTO diagram (id, type, name, source_id, dismissed) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, source_id = excluded.source_id, dismissed = excluded.dismissed',
-      ).run(op.diagram.id, op.diagram.type, op.diagram.name, op.diagram.sourceId ?? null, JSON.stringify(op.diagram.dismissed ?? []))
+        'INSERT INTO diagram (id, type, name, source_id, dismissed, messages, bars) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, source_id = excluded.source_id, dismissed = excluded.dismissed, messages = excluded.messages, bars = excluded.bars',
+      ).run(op.diagram.id, op.diagram.type, op.diagram.name, op.diagram.sourceId ?? null, JSON.stringify(op.diagram.dismissed ?? []), JSON.stringify(op.diagram.messages ?? []), JSON.stringify(op.diagram.bars ?? []))
       break
     case 'task': {
       const t = Task.parse(op.task)

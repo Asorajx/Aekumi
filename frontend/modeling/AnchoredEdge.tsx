@@ -13,6 +13,7 @@ import type { Drag } from './ElbowHandle'
 import { END_SHAPES, LINE_LABELS } from './lineEnds'
 import { roundedPath, trimEnds } from './linePath'
 import LineToolbar from './LineToolbar'
+import { useSeveralPicked } from './picking'
 import { lineOf } from './lineStyle'
 
 
@@ -46,7 +47,10 @@ export function EndMarker({ id, shape, size, reach }: { id: string; shape: Exclu
 
 // Draws a line between two nodes. An end with no anchor of its own meets the side that faces the other
 // node, so the line follows along the edges as the nodes are moved around. A selected line has a toolbar.
-export default function AnchoredEdge({ id, source, target, data, selected }: EdgeProps) {
+export default function AnchoredEdge({ id, source, target, data, selected: picked }: EdgeProps) {
+  // With several things picked, no line shows its toolbar or handles.
+  const several = useSeveralPicked()
+  const selected = picked && !several
   const { relationships, elements } = useModel()
   const [dragged, setDragged] = useState<Drag | null>(null) // What the handle has changed while it is dragged.
   const fromNode = useInternalNode(source)

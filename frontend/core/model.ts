@@ -3,7 +3,10 @@ import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relati
 import { pendingClasses, suggestClasses } from '../../shared/derive'
 import type { SuggestedClass } from '../../shared/derive'
 import { isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
-import type { ArchType, Attribute, ClassProps, DiagramNode, DiagramType, Element, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
+import { parseOperation } from '../modeling/attributeText'
+import { onGrid } from '../modeling/page'
+import { ROW, TOP } from '../modeling/sequence'
+import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramNode, Message, DiagramType, Element, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, reduce } from './reducer'
 import type { Model } from './reducer'
@@ -97,7 +100,12 @@ export function redo() {
    Actions
    ========================= */
 
-const nodeOp = (diagramId: string, node: DiagramNode): Op => ({ t: 'node', diagramId, node })
+// Every place and size is on the grid, whatever made it: a drag, a paste, a new box or an arrangement.
+const nodeOp = (diagramId: string, node: DiagramNode): Op => ({
+  t: 'node',
+  diagramId,
+  node: { ...node, x: onGrid(node.x), y: onGrid(node.y), ...(node.width === undefined ? {} : { width: onGrid(node.width) }), ...(node.height === undefined ? {} : { height: onGrid(node.height) }) },
+})
 
 type ElementPatch = { name?: string; description?: string; properties?: Element['properties'] }
 
@@ -151,7 +159,7 @@ export const setStereotype = (elementId: string, stereotype?: Stereotype) =>
 export const setTechnology = (elementId: string, technology: string) =>
   updateElement(elementId, { properties: { technology } }, true)
 
-const DIAGRAM_NAMES: Record<DiagramType, string> = { class: 'Diagram', architecture: 'Architecture', usecase: 'Use case' }
+const DIAGRAM_NAMES: Record<DiagramType, string> = { class: 'Diagram', architecture: 'Architecture', usecase: 'Use case', sequence: 'Sequence' }
 
 export function addDiagram(type: DiagramType = 'class') {
   const id = uid()
@@ -332,21 +340,176 @@ export function resizeNode(diagramId: string, elementId: string, box: { x: numbe
   run([nodeOp(diagramId, { ...before, ...box })], [nodeOp(diagramId, before)])
 }
 
+// The diagram with the messages and bars that were on a lifeline left where they were, joined to nothing. It is nothing when
+// the lifeline had none.
+const LIFELINE_WIDTH = 160
+const ACTOR_WIDTH = 100
+function detach(diagram: Diagram, elementId: string): Omit<Diagram, 'nodes'> | null {
+  const { nodes, ...rest } = diagram
+  const node = nodes.find((n) => n.elementId === elementId)
+  if (!node) return null
+  const x = node.x + (node.width ?? (model.elements[elementId]?.type === 'actor' ? ACTOR_WIDTH : LIFELINE_WIDTH)) / 2
+  const used = rest.messages?.some((m) => m.from === elementId || m.to === elementId) || rest.bars?.some((b) => b.lifeline === elementId)
+  if (!used) return null
+  return {
+    ...rest,
+    ...(rest.messages && { messages: rest.messages.map((m) => ({ ...m, ...(m.from === elementId ? { from: '', fromX: x } : {}), ...(m.to === elementId ? { to: '', toX: x } : {}) })) }),
+    ...(rest.bars && { bars: rest.bars.map((b) => (b.lifeline === elementId ? { ...b, lifeline: '', x } : b)) }),
+  }
+}
+
 // Removes the element from one diagram only; the model keeps it.
 export function removeFromDiagram(diagramId: string, elementId: string) {
-  const before = model.diagrams[diagramId].nodes.find((n) => n.elementId === elementId)!
-  run([{ t: 'nodeDelete', diagramId, elementId }], [nodeOp(diagramId, before)])
+  const { nodes, ...diagram } = model.diagrams[diagramId]
+  const before = nodes.find((n) => n.elementId === elementId)!
+  // The messages and bars of a lifeline that is taken off a sequence diagram stay where they were, joined to nothing.
+  const detached = detach(model.diagrams[diagramId], elementId)
+  const changed = detached !== null
+  run(
+    [{ t: 'nodeDelete', diagramId, elementId }, ...(changed ? [{ t: 'diagram' as const, diagram: detached }] : [])],
+    [nodeOp(diagramId, before), ...(changed ? [{ t: 'diagram' as const, diagram }] : [])],
+  )
 }
+
+/* =========================
+   Sequence diagram messages
+   ========================= */
+
+// The operation a call to a class is a call to. If the class has an operation of that name it is that one, and if it has
+// not, the call makes it, so drawing a call fills in the class. Returns nothing for anything that is not a class, or when the
+// text has no name yet.
+function operationFor(receiverId: string, text: string): { operationId?: string; ops: Op[]; back: Op[] } {
+  const receiver = model.elements[receiverId]
+  if (receiver?.type !== 'class') return { ops: [], back: [] }
+  const { name, params, type } = parseOperation(text, { name: '' })
+  if (!name) return { ops: [], back: [] }
+  const existing = receiver.properties.operations.find((o) => o.name === name)
+  if (existing) return { operationId: existing.id, ops: [], back: [] }
+  const made: Operation = { id: uid(), name, params, type, visibility: 'public' }
+  const element: Element = { ...receiver, properties: { ...receiver.properties, operations: [...receiver.properties.operations, made] } }
+  return { operationId: made.id, ops: [{ t: 'element', element }], back: [{ t: 'element', element: receiver }] }
+}
+
+// Gives the messages that have no height of their own the one they are drawn at, so they stay there when others are added or
+// taken away.
+const withHeights = (messages: Message[]) => messages.map((m, i) => (m.y === undefined ? { ...m, y: TOP + i * ROW } : m))
+
+// Saves a sequence diagram's messages and bars, with any other changes that go with them, as one step.
+function saveSequence(diagramId: string, patch: { messages?: Message[]; bars?: Bar[] }, extra: { ops: Op[]; back: Op[] } = { ops: [], back: [] }) {
+  const { nodes: _nodes, ...diagram } = model.diagrams[diagramId]
+  run([...extra.ops, { t: 'diagram', diagram: { ...diagram, ...patch } }], [...extra.back, { t: 'diagram', diagram }])
+}
+
+const saveMessages = (diagramId: string, messages: Message[], extra?: { ops: Op[]; back: Op[] }) => saveSequence(diagramId, { messages }, extra)
+
+// How long a bar is when it is added without a length.
+const BAR_LENGTH = 40
+
+// Whether a lifeline has a bar at a height.
+export const busyAt = (bars: Bar[] | undefined, lifeline: string, y: number) => !!bars?.some((b) => b.lifeline === lifeline && b.top <= y && y <= b.bottom)
+
+// Adds a bar to a lifeline. Returns its id.
+export function addBar(diagramId: string, lifeline: string, top: number, bottom = top + BAR_LENGTH, width?: number) {
+  const bar: Bar = { id: uid(), lifeline, top: onGrid(top), bottom: onGrid(bottom), ...(width === undefined ? {} : { width: onGrid(width) }) }
+  saveSequence(diagramId, { bars: [...(model.diagrams[diagramId].bars ?? []), bar] })
+  return bar.id
+}
+
+// Moves a bar to another height, or another lifeline, or makes it longer or shorter.
+export function updateBar(diagramId: string, barId: string, patch: Partial<Pick<Bar, 'lifeline' | 'x' | 'width' | 'top' | 'bottom'>>) {
+  const bars = model.diagrams[diagramId].bars ?? []
+  const bar = bars.find((b) => b.id === barId)
+  if (!bar || (Object.keys(patch) as (keyof typeof patch)[]).every((k) => patch[k] === bar[k])) return
+  const place = { ...patch, ...(patch.x === undefined ? {} : { x: onGrid(patch.x) }), ...(patch.width === undefined ? {} : { width: onGrid(patch.width) }), ...(patch.top === undefined ? {} : { top: onGrid(patch.top) }), ...(patch.bottom === undefined ? {} : { bottom: onGrid(patch.bottom) }) }
+  saveSequence(diagramId, { bars: bars.map((b) => (b.id === barId ? { ...b, ...place } : b)) })
+}
+
+export function deleteBar(diagramId: string, barId: string) {
+  saveSequence(diagramId, { bars: (model.diagrams[diagramId].bars ?? []).filter((b) => b.id !== barId) })
+}
+
+// Where a lifeline is across, how wide its box is, and how far down the line goes from the top of the box.
+export function resizeLifeline(diagramId: string, elementId: string, size: { x?: number; width?: number; height?: number }) {
+  const node = model.diagrams[diagramId].nodes.find((n) => n.elementId === elementId)
+  const next = node && { ...node, ...size }
+  if (!node || !next || (next.x === node.x && next.width === node.width && next.height === node.height)) return
+  run([nodeOp(diagramId, next)], [nodeOp(diagramId, node)])
+}
+
+// Adds a message, as the index-th one, or at the end. A call to a class is a call to one of its operations, which is made
+// on that class when it is not there yet. Returns the id of the message.
+export function addMessage(diagramId: string, message: { from: string; to: string; fromX?: number; toX?: number; kind?: 'call' | 'return'; text: string; y?: number }, index?: number) {
+  const messages = withHeights(model.diagrams[diagramId].messages ?? [])
+  const kind = message.kind ?? 'call'
+  const { operationId, ops, back } = kind === 'call' ? operationFor(message.to, message.text) : { operationId: undefined, ops: [], back: [] }
+  const added: Message = { id: uid(), from: message.from, to: message.to, ...(message.fromX === undefined ? {} : { fromX: onGrid(message.fromX) }), ...(message.toX === undefined ? {} : { toX: onGrid(message.toX) }), kind, text: message.text, ...(operationId ? { operationId } : {}), ...(message.y === undefined ? {} : { y: onGrid(message.y) }) }
+  const at = index === undefined ? messages.length : Math.max(0, Math.min(index, messages.length))
+  saveMessages(diagramId, [...messages.slice(0, at), added, ...messages.slice(at)], { ops, back })
+  return added.id
+}
+
+// Changes what a message says. For a call to an operation that is the operation, so every call to it follows.
+export function updateMessage(diagramId: string, messageId: string, text: string) {
+  const messages = model.diagrams[diagramId].messages ?? []
+  const message = messages.find((m) => m.id === messageId)
+  if (!message) return
+  const receiver = model.elements[message.to]
+  let extra: { ops: Op[]; back: Op[] } = { ops: [], back: [] }
+  let operationId = message.operationId
+  if (message.kind === 'call' && receiver?.type === 'class') {
+    const operation = receiver.properties.operations.find((o) => o.id === operationId)
+    if (operation) {
+      const next = parseOperation(text, operation)
+      const operations = receiver.properties.operations.map((o) => (o.id === operation.id ? { ...o, name: next.name, params: next.params, type: next.type, visibility: next.visibility } : o))
+      extra = { ops: [{ t: 'element', element: { ...receiver, properties: { ...receiver.properties, operations } } }], back: [{ t: 'element', element: receiver }] }
+    } else {
+      const found = operationFor(message.to, text)
+      operationId = found.operationId
+      extra = { ops: found.ops, back: found.back }
+    }
+  }
+  saveMessages(diagramId, messages.map((m) => (m.id === messageId ? { ...m, text, ...(operationId ? { operationId } : {}) } : m)), extra)
+}
+
+// Moves a message up or down. The order of the messages, and the bars on the lifelines, follow.
+export function moveMessage(diagramId: string, messageId: string, height: number) {
+  const y = onGrid(height)
+  const messages = model.diagrams[diagramId].messages ?? []
+  if (!messages.some((m) => m.id === messageId && m.y !== y)) return
+  saveMessages(diagramId, messages.map((m) => (m.id === messageId ? { ...m, y } : m)))
+}
+
+// Makes a message a call or a return. A call to a class is a call to one of its operations, and a return is only text.
+export function setMessageKind(diagramId: string, messageId: string, kind: 'call' | 'return') {
+  const messages = model.diagrams[diagramId].messages ?? []
+  const message = messages.find((m) => m.id === messageId)
+  if (!message || message.kind === kind) return
+  const { operationId: _operation, ...rest } = message
+  const { operationId, ops, back } = kind === 'call' ? operationFor(message.to, message.text) : { operationId: undefined, ops: [], back: [] }
+  saveMessages(diagramId, messages.map((m) => (m.id === messageId ? { ...rest, kind, ...(operationId ? { operationId } : {}) } : m)), { ops, back })
+}
+
+export function deleteMessage(diagramId: string, messageId: string) {
+  const messages = model.diagrams[diagramId].messages ?? []
+  saveMessages(diagramId, withHeights(messages).filter((m) => m.id !== messageId))
+}
+
+
+const omitNodes = ({ nodes: _nodes, ...diagram }: Diagram) => diagram
 
 // Removes the element, its relationships and its place in every diagram.
 export function deleteElement(elementId: string) {
   const relationships = Object.values(model.relationships).filter((r) => r.from === elementId || r.to === elementId)
   const nodes = Object.values(model.diagrams).flatMap((d) => d.nodes.filter((n) => n.elementId === elementId).map((n) => nodeOp(d.id, n)))
   const tasks = Object.values(model.tasks).filter((t) => t.elementIds.includes(elementId))
+  // The messages of a sequence diagram that mention the element go too.
+  const sequences = Object.values(model.diagrams).filter((d) => detach(d, elementId))
+  const without = (d: Diagram): Op => ({ t: 'diagram', diagram: detach(d, elementId)! })
   run(
-    [{ t: 'elementDelete', id: elementId }],
+    [{ t: 'elementDelete', id: elementId }, ...sequences.map(without)],
     [
       { t: 'element', element: model.elements[elementId] },
+      ...sequences.map((d): Op => ({ t: 'diagram', diagram: omitNodes(d) })),
       ...relationships.map((relationship): Op => ({ t: 'relationship', relationship })),
       ...nodes,
       ...tasks.map((task): Op => ({ t: 'task', task })), // Restores the links the delete removed.

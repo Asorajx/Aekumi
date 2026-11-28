@@ -159,6 +159,17 @@
   transition-duration: var(--transition);
 }
 
+/* With several things picked, their arrows and anchors are put away. */
+.several .arrow,
+.several .anchor {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.several .react-flow__resize-control {
+  display: none;
+}
+
 /* The arrows are put away while a line is being drawn, so only the dots are left to drop it on. */
 .connecting .class-node .arrow,
 .connecting .arch-node .arrow,
@@ -650,4 +661,187 @@
   gap: var(--space-2);
   padding: var(--space-1);
   border-top: 1px dashed var(--node-border);
+}
+
+
+/* =========================
+   Sequence Diagram
+   ========================= */
+
+/* React Flow switches the pointer off on a node that cannot be moved or picked, and the picture has to take it back. */
+.sequence-page {
+  position: relative;
+  pointer-events: all;
+}
+
+.sequence svg {
+  display: block;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+}
+
+.seq-line {
+  stroke: var(--border-strong);
+  stroke-dasharray: 5 4;
+}
+
+/* A wide invisible strip to start a message from. */
+.seq-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18;
+  cursor: crosshair;
+}
+
+.seq-head {
+  cursor: move;
+}
+
+/* The picture may be dragged beyond its edge, so nothing is cut off while it is. */
+.sequence-page svg {
+  overflow: visible;
+}
+
+/* The lifeline a message being drawn would reach. */
+.seq-line.target {
+  stroke: var(--accent);
+}
+
+/* The arrows that show where a message can start, following the pointer along the lifeline. */
+.seq-ghost path {
+  fill: var(--accent);
+  opacity: 0.3;
+  cursor: crosshair;
+  transition: opacity 60ms ease;
+}
+
+.seq-ghost path:hover {
+  opacity: 1;
+}
+
+/* The ends of a bar can be dragged up and down. */
+.seq-handle {
+  pointer-events: all;
+  fill: transparent;
+  cursor: ns-resize;
+}
+
+/* The box dragged over empty space to pick things. */
+.seq-marquee {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+/* The anchors on a bar, where a message can start. */
+.seq-anchor {
+  fill: var(--surface);
+  stroke: var(--accent);
+  cursor: crosshair;
+}
+
+.seq-bar:hover,
+.seq-bar.selected {
+  stroke: var(--accent);
+}
+
+/* The outline of a picked lifeline and the points that resize it. */
+.seq-frame rect {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 4 3;
+}
+
+.seq-size {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  cursor: nwse-resize;
+}
+
+/* The points at the top and bottom of a bar only change its length. */
+.seq-ghost .seq-size {
+  cursor: ns-resize;
+}
+
+.seq-ghost .seq-size.across {
+  cursor: ew-resize;
+}
+.seq-box {
+  fill: var(--surface);
+  stroke: var(--node-border);
+}
+
+.seq-head.chosen .seq-box,
+.seq-head.chosen .seq-figure {
+  stroke: var(--accent);
+}
+
+.seq-figure {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.seq-name {
+  fill: var(--text);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.seq-bar {
+  fill: var(--surface);
+  stroke: var(--node-border);
+  cursor: move;
+}
+
+.seq-arrow {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+}
+
+.seq-message {
+  cursor: pointer;
+}
+
+.seq-message.return .seq-arrow {
+  stroke-dasharray: 6 4;
+}
+
+.seq-message.selected {
+  color: var(--accent);
+}
+
+.seq-label {
+  fill: var(--text);
+  font-size: var(--text-sm);
+}
+
+.seq-message.selected .seq-label {
+  fill: var(--accent);
+}
+
+.seq-draft path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  color: var(--accent);
+}
+
+/* Text is changed in place, in the size and place of the text it replaces. */
+.seq-inline {
+  position: absolute;
+  z-index: 5;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  white-space: pre;
+}
+
+.seq-inline.name {
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 600;
 }

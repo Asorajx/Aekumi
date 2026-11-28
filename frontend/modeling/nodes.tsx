@@ -94,7 +94,7 @@ type InputProps = {
 
 // The text is edited in place, with only a caret. It saves on Enter, Tab or when it loses focus, and cancels on
 // Escape. All the text is selected when it opens.
-function InlineInput({ label, value, placeholder, onSave, onDone, onEnter, onTab, onEmptyBackspace }: InputProps) {
+export function InlineInput({ label, value, placeholder, onSave, onDone, onEnter, onTab, onEmptyBackspace }: InputProps) {
   const settled = useRef(false)
   const inputRef = useRef<HTMLSpanElement>(null)
 

@@ -24,4 +24,7 @@ export function allowedRelationshipTypes(from: ElementType, to: ElementType): Re
 
 // Each kind of diagram holds its own kinds of element.
 export const canPlaceInDiagram = (diagram: DiagramType, element: ElementType) =>
-  diagram === 'class' ? element === 'class' : diagram === 'architecture' ? isArchType(element) : isUseCaseType(element)
+  diagram === 'class' ? element === 'class'
+    : diagram === 'architecture' ? isArchType(element)
+    : diagram === 'sequence' ? element === 'class' || element === 'actor'
+    : isUseCaseType(element)

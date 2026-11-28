@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import ContextMenu, { below } from '../components/ContextMenu'
 import {
   ActorIcon, ArchitectureDiagramIcon, BlockIcon, BoundaryIcon, ChevronRightIcon, ClassDiagramIcon, ClassIcon, ComponentIcon, DatabaseIcon, ExternalIcon, PlusIcon,
-  ScreenIcon, SearchIcon, UseCaseDiagramIcon, UseCaseIcon,
+  ScreenIcon, SearchIcon, SequenceDiagramIcon, UseCaseDiagramIcon, UseCaseIcon,
 } from '../components/icons'
 import type { DiagramType, ElementType } from '../../shared/schema'
 import { addDiagram, createDerivedDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
@@ -20,6 +20,7 @@ const DIAGRAM_ICONS: Record<DiagramType, IconComponent> = {
   class: ClassDiagramIcon,
   architecture: ArchitectureDiagramIcon,
   usecase: UseCaseDiagramIcon,
+  sequence: SequenceDiagramIcon,
 }
 
 const ELEMENT_ICONS: Record<ElementType, IconComponent> = {
@@ -261,6 +262,7 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
             { label: 'Class diagram', onSelect: () => onOpenDiagram(addDiagram('class')) },
             { label: 'Architecture diagram', onSelect: () => onOpenDiagram(addDiagram('architecture')) },
             { label: 'Use case diagram', onSelect: () => onOpenDiagram(addDiagram('usecase')) },
+            { label: 'Sequence diagram', onSelect: () => onOpenDiagram(addDiagram('sequence')) },
           ]}
         />
       )}

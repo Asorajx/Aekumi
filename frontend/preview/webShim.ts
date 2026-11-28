@@ -34,6 +34,12 @@ const THRYFT: [string, string][] = [
 ]
 const THRYFT_SPOTS = [[340, 60], [340, 130], [340, 200], [340, 270], [340, 340], [600, 200], [560, 300], [340, 450], [600, 450], [340, 530], [340, 600]]
 
+// The classes and messages of the sequence diagram in the lab test sample: grading the items in a trade in.
+const op = (id: string, name: string, params: string, type = '') => ({ id, name, params, type, visibility: 'public' as const })
+const bce = (id: string, name: string, stereotype: 'boundary' | 'control' | undefined, operations: ReturnType<typeof op>[]): Element => ({
+  id, type: 'class', name, description: '', parentId: null, properties: { attributes: [], operations, stereotype },
+})
+
 const sample: Snapshot = {
   file: 'Sample.aekumi',
   untitled: false,
@@ -44,6 +50,16 @@ const sample: Snapshot = {
     block('web', 'container', 'Web App', 'React'),
     block('api', 'container', 'API', 'Node.js'),
     block('db', 'datastore', 'Database', 'PostgreSQL'),
+    bce('g-page', 'GradeTradeInPage', 'boundary', [
+      op('p1', 'openTradeIn', 'tradeInId: String'), op('p2', 'displayTradeIn', 'tradeIn: TradeIn'), op('p3', 'gradeItem', 'barcode: String, grade: String'),
+      op('p4', 'displayItemValue', 'value: double'), op('p5', 'finishGrading', ''), op('p6', 'displayCompleted', 'total: double'),
+    ]),
+    bce('g-ctrl', 'GradeTradeInController', 'control', [
+      op('c1', 'openTradeIn', 'tradeInId: String', 'TradeIn'), op('c2', 'gradeItem', 'barcode: String, grade: String', 'double'), op('c3', 'finishGrading', '', 'double'),
+    ]),
+    bce('g-title', 'Title', undefined, [op('t1', 'getTradeInValue', 'barcode: String, grade: String', 'double')]),
+    bce('g-item', 'TradeInItem', undefined, [op('i1', 'create', 'tradeInId: String, barcode: String, grade: String, value: double', 'void')]),
+    bce('g-trade', 'TradeIn', undefined, [op('r1', 'findById', 'tradeInId: String', 'TradeIn'), op('r2', 'complete', '', 'double')]),
     useCase('platform', 'system_boundary', 'Thryft Platform'),
     useCase('customer-actor', 'actor', 'Customer'),
     useCase('admin-actor', 'actor', 'Admin'),
@@ -72,6 +88,53 @@ const sample: Snapshot = {
     {
       id: 'd2', type: 'architecture', name: 'Architecture',
       nodes: [{ elementId: 'web', x: 40, y: 80 }, { elementId: 'api', x: 300, y: 80 }, { elementId: 'db', x: 560, y: 80 }],
+    },
+    {
+      id: 'd4', type: 'sequence', name: 'Grade trade in sequence',
+      nodes: [
+        { elementId: 'staff', x: 40, y: 20 },
+        { elementId: 'g-page', x: 240, y: 20 },
+        { elementId: 'g-ctrl', x: 440, y: 20 },
+        { elementId: 'g-title', x: 640, y: 20 },
+        { elementId: 'g-item', x: 840, y: 20 },
+        { elementId: 'g-trade', x: 1040, y: 20 },
+      ],
+      messages: [
+        { id: 'm1', from: 'staff', to: 'g-page', kind: 'call', text: 'openTradeIn(tradeInId)', operationId: 'p1' },
+        { id: 'm2', from: 'g-page', to: 'g-ctrl', kind: 'call', text: 'openTradeIn(tradeInId)', operationId: 'c1' },
+        { id: 'm3', from: 'g-ctrl', to: 'g-trade', kind: 'call', text: 'findById(tradeInId)', operationId: 'r1' },
+        { id: 'm4', from: 'g-trade', to: 'g-ctrl', kind: 'return', text: 'tradeIn' },
+        { id: 'm5', from: 'g-ctrl', to: 'g-page', kind: 'return', text: 'tradeIn' },
+        { id: 'm6', from: 'g-page', to: 'g-page', kind: 'call', text: 'displayTradeIn(tradeIn)', operationId: 'p2' },
+        { id: 'm7', from: 'staff', to: 'g-page', kind: 'call', text: 'gradeItem(barcode, grade)', operationId: 'p3' },
+        { id: 'm8', from: 'g-page', to: 'g-ctrl', kind: 'call', text: 'gradeItem(barcode, grade)', operationId: 'c2' },
+        { id: 'm9', from: 'g-ctrl', to: 'g-title', kind: 'call', text: 'getTradeInValue(barcode, grade)', operationId: 't1' },
+        { id: 'm10', from: 'g-title', to: 'g-ctrl', kind: 'return', text: 'value' },
+        { id: 'm11', from: 'g-ctrl', to: 'g-item', kind: 'call', text: 'create(tradeInId, barcode, grade, value)', operationId: 'i1' },
+        { id: 'm12', from: 'g-ctrl', to: 'g-page', kind: 'return', text: 'value' },
+        { id: 'm13', from: 'g-page', to: 'g-page', kind: 'call', text: 'displayItemValue(value)', operationId: 'p4' },
+        { id: 'm14', from: 'staff', to: 'g-page', kind: 'call', text: 'finishGrading()', operationId: 'p5' },
+        { id: 'm15', from: 'g-page', to: 'g-ctrl', kind: 'call', text: 'finishGrading()', operationId: 'c3' },
+        { id: 'm16', from: 'g-ctrl', to: 'g-trade', kind: 'call', text: 'complete()', operationId: 'r2' },
+        { id: 'm17', from: 'g-trade', to: 'g-ctrl', kind: 'return', text: 'total' },
+        { id: 'm18', from: 'g-ctrl', to: 'g-page', kind: 'return', text: 'total' },
+        { id: 'm19', from: 'g-page', to: 'g-page', kind: 'call', text: 'displayCompleted(total)', operationId: 'p6' },
+      ],
+      bars: [
+        { id: 'b1', lifeline: 'g-page', top: 120, bottom: 140 },
+        { id: 'b2', lifeline: 'g-ctrl', top: 170, bottom: 320 },
+        { id: 'b3', lifeline: 'g-trade', top: 220, bottom: 270 },
+        { id: 'b4', lifeline: 'g-page', top: 370, bottom: 390 },
+        { id: 'b5', lifeline: 'g-page', top: 420, bottom: 440 },
+        { id: 'b6', lifeline: 'g-ctrl', top: 470, bottom: 670 },
+        { id: 'b7', lifeline: 'g-title', top: 520, bottom: 570 },
+        { id: 'b8', lifeline: 'g-item', top: 620, bottom: 640 },
+        { id: 'b9', lifeline: 'g-page', top: 720, bottom: 740 },
+        { id: 'b10', lifeline: 'g-page', top: 770, bottom: 790 },
+        { id: 'b11', lifeline: 'g-ctrl', top: 820, bottom: 970 },
+        { id: 'b12', lifeline: 'g-trade', top: 870, bottom: 920 },
+        { id: 'b13', lifeline: 'g-page', top: 1020, bottom: 1040 },
+      ],
     },
     {
       id: 'd3', type: 'usecase', name: 'Thryft use cases',

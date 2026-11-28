@@ -23,14 +23,14 @@ A project you opened from a file saves every change by itself. To keep a copy un
 
 - **Title bar (top):** click the Aekumi logo to open File, Edit and View. Next to it is the file name.
 - **Undo and Redo** are above the diagram, next to the buttons that add things.
-- **Sidebar (left):** the **Model | Board** switch, a **Search** box for diagrams and elements, then a tree of your diagrams, each holding the elements drawn on it. Elements that are on no diagram are listed at the end under **Not on a diagram**. Use the arrow beside a diagram to show or hide its elements. Click an element to select it on the diagram and bring it into view. Right-click an element to delete it from the model. Drag its right edge to make it wider or narrower, and double-click the edge to reset it. Aekumi remembers the width.
+- **Sidebar (left):** the **Model | Board** switch, a **Search** box for diagrams and elements, then a tree of your diagrams, each holding the elements drawn on it. Elements that are on no diagram are listed at the end under **Not on a diagram**. Use the arrow beside a diagram to show or hide its elements. Click an element to select it on the diagram. The view only moves when the element is not wholly on screen, and then it keeps your zoom. On a sequence diagram the lifeline is shown picked. Right-click an element to delete it from the model. Drag its right edge to make it wider or narrower, and double-click the edge to reset it. Aekumi remembers the width.
 - **Main area (middle):** the open diagram, or the board.
 - **Task panel (right, on the Board only):** appears when you select a task.
 
 
 ## Diagrams
 
-Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture diagram** or a **Use case diagram**. Double-click a diagram's name in the sidebar to rename it. Press Enter or click away to save, or Escape to keep the old name. Right-click a diagram's name in the sidebar to rename it or delete it. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
+Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture diagram** or a **Use case diagram** or a **Sequence diagram**. Double-click a diagram's name in the sidebar to rename it. Press Enter or click away to save, or Escape to keep the old name. Right-click a diagram's name in the sidebar to rename it or delete it. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
 
 ### Class diagram
 
@@ -68,6 +68,18 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
 - Connect actors and use cases the same way as classes, with the arrows, crosses and Ctrl. An actor and a use case are joined by a plain **Association**, with no arrowhead.
 - A line between two use cases starts as an **Include**. Select it and choose **Open arrow (Extend)** from the end shape menu to make it an **Extend**, or **Triangle (Generalisation)** to make it a special case. Include and extend are dashed, with an open arrowhead and the word written on the line. Two actors can be joined by a **Generalisation**.
 
+### Sequence diagram
+
+- **Add** offers a new class or actor, and lists the classes and actors that exist but are not on this diagram. Each one becomes a lifeline with a dashed line down, shown by its name only. Drag a lifeline's box anywhere, and its line goes with it. Click a box to show its resize points, which make it wider and the line longer or shorter.
+- Click a lifeline, or its box, to pick the whole of it. Point at a lifeline and arrows show to either side where a message can start, following the pointer, and beside the outline when the lifeline is picked. To add a message, drag from an arrow to another lifeline (anywhere along it) and let go. The message is made at once, with no name. Double-click it to name it. Dropping it on the same lifeline makes a call to itself, and dropping it in empty space ends it there, joined to nothing. The message goes where you started it, and the bars on the lifelines show who is busy.
+- Drag a message up or down to move it. Double-click a message, or the name on a lifeline, to change it where it is.
+- Bars are only added by you. Choose **Add activation bar** under **Add**, double-click a lifeline, or right-click it and choose **Add activation bar**, to add another. Point at a bar and the same arrows show beside it, so a call to itself can be drawn from the bar, with four points in the middle of its sides: left and right start a message, and top and bottom change its length. Press Ctrl+C on a picked bar and Ctrl+V to paste a copy at the pointer, on the nearest lifeline. Drag a bar anywhere. It snaps to a lifeline when it is dropped close to one. Drag its top or bottom to make it longer or shorter, and press Delete to remove the one that is picked.
+- When several things are picked, in any diagram, none of them shows its arrows, anchors, handles or toolbar.
+- Press and drag over empty space to draw a box, which picks the messages and bars it touches. Delete removes all that are picked. Ctrl and drag moves the view.
+- A call to a class is a call to one of its operations. If the class does not have it yet, drawing the call adds it, so the class diagram fills in as you draw. Type it the way operations are typed on a class, such as `gradeItem(barcode, grade): double`. The class's operations are offered while you type. Renaming the operation in one call renames it in every call to it and on the class.
+- Right-click a message to edit it, add a return under a call, or delete it. A return is dashed and is only text. Double-click a message to change it, and press Delete to remove the one that is picked. Right-click a lifeline to rename it or take it off the diagram. Its messages and bars stay where they are, joined to nothing, so they can be left or tidied up as you like. **Undo** takes back a message together with the operation it added.
+- Loops and alternatives are not drawn yet.
+
 ### Class diagram from a use case diagram
 
 - Right-click a use case diagram's name in the sidebar and choose **Create class diagram**. The new diagram follows the use case diagram and suggests classes for what is drawn there.
@@ -90,7 +102,7 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
   - If the element has tasks, they are listed at the bottom of the menu. Click one to open it on the board.
 - Click a line to select it, then press **Delete** or **Backspace** to remove it. Deleting a connection removes it from every diagram, and **Undo** brings it back.
 - **Dark theme** is in the View menu, and switches the whole app between light and dark. Aekumi remembers the choice.
-- **Grid** and **Snap to grid** are in the View menu. Snap makes elements line up with the grid as you move them.
+- **Grid** and **Snap to grid** are in the View menu. Snap makes elements line up with a fine grid of 10 units as you move them. With Snap off, elements still move in steps of 10 from where they started, so dragging is never smooth or floating. Every place and size that is saved, including new, pasted and arranged boxes and the bends of lines, is a multiple of 10, whatever the zoom and whether or not the grid is shown.
 
 The canvas is an A4 page. It grows by whole pages when an element is moved past its edge.
 

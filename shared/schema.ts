@@ -35,7 +35,7 @@ export const UseCaseProps = z.object({})
 
 export const ARCH_TYPES = ['system', 'container', 'component', 'external_system', 'datastore', 'screen'] as const
 export const USE_CASE_TYPES = ['actor', 'use_case', 'system_boundary'] as const
-export const DIAGRAM_TYPES = ['class', 'architecture', 'usecase'] as const
+export const DIAGRAM_TYPES = ['class', 'architecture', 'usecase', 'sequence'] as const
 export const RELATIONSHIP_TYPES = ['association', 'aggregation', 'composition', 'generalisation', 'realisation', 'dependency', 'uses', 'realised_by', 'include', 'extend'] as const
 
 // What can be at either end of a line.
@@ -78,6 +78,26 @@ export const Relationship = z.object({
 
 // A box with no size fits its content. Once it is resized by hand it keeps the size it was given.
 export const DiagramNode = z.object({ elementId: z.string(), x: z.number(), y: z.number(), width: z.number().optional(), height: z.number().optional() })
+// A message on a sequence diagram: a call from one lifeline to another, or a return. A call to a class is a call to one of its
+// operations, which is the operationId. The messages are in the order they happen.
+export const Message = z.object({
+  id: z.string(),
+  // The lifeline an end is joined to, or nothing when it is not. An end that is joined to nothing has a place across of its own.
+  from: z.string(),
+  to: z.string(),
+  fromX: z.number().optional(),
+  toX: z.number().optional(),
+  kind: z.enum(['call', 'return']),
+  text: z.string(),
+  operationId: z.string().optional(),
+  // How far down it is drawn, once it was placed or moved. Without one, a message goes in its row, in the order it was added.
+  y: z.number().optional(),
+})
+
+// A bar on a lifeline that shows it is busy, from top to bottom. It is a part of the diagram of its own, so it can be moved,
+// resized and removed.
+export const Bar = z.object({ id: z.string(), lifeline: z.string(), x: z.number().optional(), width: z.number().optional(), top: z.number(), bottom: z.number() })
+
 // A diagram can follow another one, and suggest what to put on it. The suggestions that were dismissed are remembered.
 export const Diagram = z.object({
   id: z.string(),
@@ -85,6 +105,8 @@ export const Diagram = z.object({
   name: z.string(),
   sourceId: z.string().optional(),
   dismissed: z.array(z.string()).optional(),
+  messages: z.array(Message).optional(),
+  bars: z.array(Bar).optional(),
   nodes: z.array(DiagramNode),
 })
 
@@ -117,6 +139,8 @@ export type Element = z.infer<typeof Element>
 export type Anchor = z.infer<typeof Anchor>
 export type Relationship = z.infer<typeof Relationship>
 export type DiagramNode = z.infer<typeof DiagramNode>
+export type Message = z.infer<typeof Message>
+export type Bar = z.infer<typeof Bar>
 export type Diagram = z.infer<typeof Diagram>
 
 export type Snapshot = {

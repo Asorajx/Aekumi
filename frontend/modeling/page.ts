@@ -9,6 +9,15 @@ export const PAGE = { width: 1123, height: 794 }
 // Lines are drawn every 40 units at normal zoom.
 export const GRID = 40
 
+// Snapping moves between points this far apart, a small grid that is not drawn, so things jump into place a step at a time.
+export const STEP = GRID / 4
+
+// A position or a size on the grid, so no coordinate is ever fractional or off by a few units.
+export const onGrid = (value: number) => Math.round(value / STEP) * STEP
+
+// A distance moved, in whole steps. Things dragged move by this from where they started, wherever the grid is.
+export const stepped = (distance: number) => Math.round(distance / STEP) * STEP
+
 type Rect = { x: number; y: number; width: number; height: number }
 
 // The pages that cover every rectangle, with at least one page.

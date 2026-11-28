@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import {
-  addClass, addMember, addRelationship, addTask, canReconnect, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, reconnectRelationship, redo, removeMember, setRelationshipType, setStereotype, undo, updateElement, updateMember, updateRelationship,
+  addClass, addMember, addRelationship, addTask, canReconnect, closeModel, deleteElement, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, reconnectRelationship, redo, removeMember, resizeNode, setRelationshipType, setStereotype, undo, updateElement, updateMember, updateRelationship,
 } from '../../../../frontend/core/model'
 
 
@@ -19,7 +19,7 @@ const snapshot: Snapshot = {
   untitled: false,
   elements: [a, b],
   relationships: [{ id: 'r1', type: 'association', from: 'a', to: 'b' }],
-  diagrams: [{ id: 'd1', type: 'class', name: 'Diagram 1', nodes: [{ elementId: 'a', x: 1, y: 2 }] }],
+  diagrams: [{ id: 'd1', type: 'class', name: 'Diagram 1', nodes: [{ elementId: 'a', x: 10, y: 20 }] }],
   tasks: [{ id: 't1', title: 'Build', description: '', status: 'backlog', position: 1, elementIds: ['a'] }],
 }
 
@@ -175,7 +175,7 @@ describe('store actions', () => {
     const m = getModel()
     expect(added).toHaveLength(2)
     expect(added.map((id) => m.elements[id].name)).toEqual(['Order copy', 'Line copy'])
-    expect(m.diagrams.d1.nodes.find((n) => n.elementId === added[0])).toMatchObject({ x: 21, y: 22 })
+    expect(m.diagrams.d1.nodes.find((n) => n.elementId === added[0])).toMatchObject({ x: 30, y: 40 })
     const copies = Object.values(m.relationships).filter((r) => r.id !== 'r1')
     expect(copies).toHaveLength(1)
     expect([copies[0].from, copies[0].to]).toEqual(added)
@@ -304,3 +304,20 @@ describe('moving nodes', () => {
     expect(getModel().diagrams.d1.nodes[0]).toEqual(node)
   })
 })
+
+
+/* =========================
+   The grid
+   ========================= */
+
+describe('places and sizes are always on the grid', () => {
+  it('a new box, a move and a resize are rounded to the grid', () => {
+    const id = addClass('d1', { x: 13, y: 27 })
+    expect(getModel().diagrams.d1.nodes.find((n) => n.elementId === id)).toMatchObject({ x: 10, y: 30 })
+    moveNodes('d1', [{ elementId: id, x: 114, y: 96 }])
+    expect(getModel().diagrams.d1.nodes.find((n) => n.elementId === id)).toMatchObject({ x: 110, y: 100 })
+    resizeNode('d1', id, { x: 0, y: 0, width: 243, height: 117 })
+    expect(getModel().diagrams.d1.nodes.find((n) => n.elementId === id)).toMatchObject({ width: 240, height: 120 })
+  })
+})
+

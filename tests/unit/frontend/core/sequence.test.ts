@@ -1,0 +1,217 @@
+import { TOP, ROW } from '../../../../frontend/modeling/sequence'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Element, Op, Operation, Snapshot } from '../../../../shared/schema'
+import { addBar, addDiagram, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage } from '../../../../frontend/core/model'
+
+
+/* =========================
+   Fixtures
+   ========================= */
+
+const cls = (id: string, name: string, operations: Operation[] = []): Element => ({
+  id, type: 'class', name, description: '', parentId: null, properties: { attributes: [], operations },
+})
+const staff: Element = { id: 'staff', type: 'actor', name: 'Grading Staff', description: '', parentId: null, properties: {} }
+const useCase: Element = { id: 'uc', type: 'use_case', name: 'Grade', description: '', parentId: null, properties: {} }
+
+const snapshot: Snapshot = {
+  file: 'x.aekumi',
+  untitled: false,
+  elements: [cls('page', 'GradePage'), cls('ctrl', 'GradeController', [{ id: 'op1', name: 'finish', params: '', type: 'double' }]), staff, useCase],
+  relationships: [],
+  diagrams: [],
+  tasks: [],
+}
+
+const write = vi.fn<(ops: Op[]) => Promise<void>>(async () => {})
+
+beforeEach(() => {
+  vi.stubGlobal('window', { aekumi: { write } })
+  write.mockClear()
+  loadModel(structuredClone(snapshot))
+})
+
+// A sequence diagram with the grading staff, the page and the controller across the top.
+const sequence = () => {
+  const id = addDiagram('sequence')
+  placeElement(id, 'staff', { x: 60, y: 20 })
+  placeElement(id, 'page', { x: 260, y: 20 })
+  placeElement(id, 'ctrl', { x: 460, y: 20 })
+  return id
+}
+const operationsOf = (id: string) => {
+  const el = getModel().elements[id]
+  return el.type === 'class' ? el.properties.operations : []
+}
+
+
+/* =========================
+   Sequence diagrams
+   ========================= */
+
+describe('sequence diagrams', () => {
+  it('addDiagram makes a sequence diagram with no messages', () => {
+    const id = addDiagram('sequence')
+    expect(getModel().diagrams[id]).toMatchObject({ type: 'sequence', name: 'Sequence 1' })
+    expect(getModel().diagrams[id].messages ?? []).toEqual([])
+  })
+
+  it('classes and actors can be on it, and nothing else', () => {
+    const id = addDiagram('sequence')
+    placeElement(id, 'page')
+    placeElement(id, 'staff')
+    placeElement(id, 'uc')
+    expect(getModel().diagrams[id].nodes.map((n) => n.elementId)).toEqual(['page', 'staff'])
+  })
+
+  it('a call to a class makes the operation on that class when it does not have it, in one undo step', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'page', to: 'ctrl', text: 'gradeItem(barcode, grade): double' })
+    const [saved] = getModel().diagrams[id].messages!
+    expect(saved).toMatchObject({ id: message, kind: 'call', from: 'page', to: 'ctrl' })
+    const made = operationsOf('ctrl').find((o) => o.name === 'gradeItem')
+    expect(made).toMatchObject({ params: 'barcode, grade', type: 'double' })
+    expect(saved.operationId).toBe(made!.id)
+
+    undo()
+    expect(getModel().diagrams[id].messages ?? []).toEqual([])
+    expect(operationsOf('ctrl').map((o) => o.name)).toEqual(['finish'])
+  })
+
+  it('a call to an operation the class already has uses that one', () => {
+    const id = sequence()
+    addMessage(id, { from: 'page', to: 'ctrl', text: 'finish' })
+    expect(operationsOf('ctrl')).toHaveLength(1)
+    expect(getModel().diagrams[id].messages![0].operationId).toBe('op1')
+  })
+
+  it('a call to an actor, and a return, are only text and make no operation', () => {
+    const id = sequence()
+    addMessage(id, { from: 'page', to: 'staff', text: 'show total' })
+    addMessage(id, { from: 'ctrl', to: 'page', kind: 'return', text: 'total' })
+    expect(operationsOf('ctrl')).toHaveLength(1)
+    expect(operationsOf('page')).toHaveLength(0)
+    expect(getModel().diagrams[id].messages!.map((m) => m.operationId)).toEqual([undefined, undefined])
+  })
+
+  it('a message goes where it is asked to', () => {
+    const id = sequence()
+    const first = addMessage(id, { from: 'staff', to: 'page', text: 'open' })
+    const last = addMessage(id, { from: 'page', to: 'ctrl', text: 'finish' })
+    const middle = addMessage(id, { from: 'ctrl', to: 'page', kind: 'return', text: 'total' }, 1)
+    expect(getModel().diagrams[id].messages!.map((m) => m.id)).toEqual([first, middle, last])
+  })
+
+  it('changing the text of a call changes the operation, and the other calls to it follow', () => {
+    const id = sequence()
+    addMessage(id, { from: 'page', to: 'ctrl', text: 'finish' })
+    addMessage(id, { from: 'staff', to: 'ctrl', text: 'finish' })
+    updateMessage(id, getModel().diagrams[id].messages![0].id, 'finishGrading(): double')
+    expect(operationsOf('ctrl')).toEqual([{ id: 'op1', name: 'finishGrading', params: '', type: 'double', visibility: undefined }])
+    expect(getModel().diagrams[id].messages!.map((m) => m.operationId)).toEqual(['op1', 'op1'])
+  })
+
+  it('changing the text of a return only changes the text', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'ctrl', to: 'page', kind: 'return', text: 'total' })
+    updateMessage(id, message, 'value')
+    expect(getModel().diagrams[id].messages![0].text).toBe('value')
+  })
+
+  it('a message keeps the height it was put at, and can be moved to another', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'page', to: 'ctrl', text: 'finish', y: 300 })
+    expect(getModel().diagrams[id].messages![0].y).toBe(300)
+    moveMessage(id, message, 420)
+    expect(getModel().diagrams[id].messages![0].y).toBe(420)
+    undo()
+    expect(getModel().diagrams[id].messages![0].y).toBe(300)
+  })
+
+  it('deleting a message takes it away, and undo brings it back', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'page', to: 'ctrl', text: 'finish' })
+    deleteMessage(id, message)
+    expect(getModel().diagrams[id].messages ?? []).toEqual([])
+    undo()
+    expect(getModel().diagrams[id].messages).toHaveLength(1)
+  })
+
+  it('taking a lifeline off the diagram leaves its messages where they were, joined to nothing', () => {
+    const id = sequence()
+    addMessage(id, { from: 'staff', to: 'page', text: 'open' })
+    addMessage(id, { from: 'page', to: 'ctrl', text: 'finish' })
+    removeFromDiagram(id, 'page')
+    const [open, finish] = getModel().diagrams[id].messages!
+    expect(open).toMatchObject({ from: 'staff', to: '', toX: 340 })
+    expect(finish).toMatchObject({ from: '', fromX: 340, to: 'ctrl' })
+    undo()
+    expect(getModel().diagrams[id].messages![0]).toMatchObject({ from: 'staff', to: 'page' })
+  })
+
+  it('a message can end at a place, joined to no lifeline', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'page', to: '', toX: 900, text: '', y: 200 })
+    expect(getModel().diagrams[id].messages!.find((m) => m.id === message)).toMatchObject({ to: '', toX: 900 })
+  })
+
+  it('a bar is a part of the diagram of its own, which can be added, changed and removed', () => {
+    const id = sequence()
+    const bar = addBar(id, 'page', 200, 260)
+    expect(getModel().diagrams[id].bars).toEqual([{ id: bar, lifeline: 'page', top: 200, bottom: 260 }])
+    updateBar(id, bar, { top: 180, bottom: 300, lifeline: 'ctrl' })
+    updateBar(id, bar, { width: 33 })
+    expect(getModel().diagrams[id].bars![0].width).toBe(30)
+    expect(getModel().diagrams[id].bars![0]).toMatchObject({ lifeline: 'ctrl', top: 180, bottom: 300 })
+    deleteBar(id, bar)
+    expect(getModel().diagrams[id].bars ?? []).toEqual([])
+    undo()
+    expect(getModel().diagrams[id].bars).toHaveLength(1)
+  })
+
+  it('a message never adds a bar', () => {
+    const id = sequence()
+    addMessage(id, { from: 'staff', to: 'page', text: 'open', y: 200 })
+    addMessage(id, { from: 'ctrl', to: 'ctrl', text: 'self', y: 500 })
+    expect(getModel().diagrams[id].bars ?? []).toEqual([])
+  })
+
+  it('taking a lifeline off the diagram leaves its bars where they were', () => {
+    const id = sequence()
+    addBar(id, 'page', 200, 260)
+    removeFromDiagram(id, 'page')
+    expect(getModel().diagrams[id].bars![0]).toMatchObject({ lifeline: '', x: 340, top: 200 })
+    undo()
+    expect(getModel().diagrams[id].bars![0].lifeline).toBe('page')
+  })
+
+  it('a lifeline can be moved across, made wider and made longer, and undone', () => {
+    const id = sequence()
+    resizeLifeline(id, 'page', { x: 240, width: 220, height: 500 })
+    expect(getModel().diagrams[id].nodes.find((n) => n.elementId === 'page')).toMatchObject({ x: 240, width: 220, height: 500 })
+    undo()
+    expect(getModel().diagrams[id].nodes.find((n) => n.elementId === 'page')!.height).toBeUndefined()
+  })
+
+  it('a call can be made a return, which is only text, and a return can be made a call to an operation', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'page', to: 'ctrl', text: 'finish' })
+    setMessageKind(id, message, 'return')
+    expect(getModel().diagrams[id].messages![0]).toMatchObject({ kind: 'return', text: 'finish' })
+    expect(getModel().diagrams[id].messages![0].operationId).toBeUndefined()
+    setMessageKind(id, message, 'call')
+    expect(getModel().diagrams[id].messages![0].operationId).toBe('op1')
+    undo()
+    expect(getModel().diagrams[id].messages![0].kind).toBe('return')
+  })
+
+  it('taking a message away leaves the others at the height they were drawn at', () => {
+    const id = sequence()
+    addMessage(id, { from: 'staff', to: 'page', text: 'one' })
+    const two = addMessage(id, { from: 'page', to: 'ctrl', text: 'two' })
+    const three = addMessage(id, { from: 'ctrl', to: 'page', kind: 'return', text: '' })
+    deleteMessage(id, two)
+    // It was the third row, two rows from the top.
+    expect(getModel().diagrams[id].messages!.find((m) => m.id === three)!.y).toBe(TOP + 2 * ROW)
+  })
+})

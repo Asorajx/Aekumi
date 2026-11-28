@@ -1,12 +1,11 @@
 import { useReactFlow } from '@xyflow/react'
 import type { Anchor } from '../../shared/schema'
-import { useSnap } from '../core/viewSettings'
 import { updateRelationship } from '../core/model'
 import { slideEnd } from './anchors'
 import type { Point, Rect } from './anchors'
 import { dragMode, elbowFraction, outerOffset } from './elbow'
 import type { elbowSegments } from './elbow'
-import { GRID } from './page'
+import { STEP } from './page'
 
 
 /* =========================
@@ -38,14 +37,13 @@ const START = 6
 const SEGMENT = 12
 
 // Any straight part of a selected elbow line can be dragged, and the one under the pointer is highlighted. Dragging
-// the moving part across the line, or either end part along it, moves the bend, which snaps to the grid when
-// snapping is on. Dragging the moving part along the line shifts the whole line sideways, and dragging an end part
+// the moving part across the line, or either end part along it, moves the bend, which always moves on the grid.
+// Dragging the moving part along the line shifts the whole line sideways, and dragging an end part
 // along its box moves only that end. The ends hop to the crosses they reach and keep them. A drag does one of
 // these, not both. Double-click to put the bend back in the middle and let the ends choose their crosses again.
 // The line follows the pointer while it is dragged, and the change is saved when it is let go, as one step.
 export default function ElbowHandle({ id, axis, segments, start, end, outer, fromBox, toBox, fromSide, toSide, onDrag }: Props) {
   const { screenToFlowPosition } = useReactFlow()
-  const [snap] = useSnap()
 
   const grab = (part: 'from' | 'middle' | 'to') => (e: React.PointerEvent) => {
     e.stopPropagation()
@@ -59,10 +57,10 @@ export default function ElbowHandle({ id, axis, segments, start, end, outer, fro
       mode = mode ?? (axis ? dragMode(axis, moved, START) : Math.hypot(moved.x, moved.y) < START ? null : 'along')
       if (mode === 'across' && axis) {
         if (outer) {
-          const place = snap ? Math.round(pointer[axis] / (GRID / 2)) * (GRID / 2) : pointer[axis]
+          const place = Math.round(pointer[axis] / STEP) * STEP
           latest = { out: outerOffset(axis, outer, start, end, place) }
         } else {
-          const fraction = elbowFraction(axis, start, end, pointer, snap ? GRID / 2 : 0)
+          const fraction = elbowFraction(axis, start, end, pointer, STEP)
           if (fraction !== null) latest = { fraction }
         }
       } else if (mode === 'along') {

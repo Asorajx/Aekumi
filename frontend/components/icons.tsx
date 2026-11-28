@@ -183,3 +183,10 @@ export const UseCaseDiagramIcon = ({ size }: Props) => (
     <ellipse cx="16" cy="12" rx="6" ry="4" />
   </Icon>
 )
+
+export const SequenceDiagramIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M6 4v17M18 4v17M6 10h12M18 16H6" />
+    <path d="M15 8l3 2-3 2M9 14l-3 2 3 2" />
+  </Icon>
+)
