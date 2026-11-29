@@ -2,6 +2,7 @@ import { useReactFlow } from '@xyflow/react'
 import type { Anchor } from '../../shared/schema'
 import { updateLine } from '../core/model'
 import { slideEnd } from './anchors'
+import { whileDragging } from './canvasKeys'
 import type { Point, Rect } from './anchors'
 import { dragMode, elbowFraction, outerOffset } from './elbow'
 import type { elbowSegments } from './elbow'
@@ -72,8 +73,14 @@ export default function ElbowHandle({ diagramId, id, axis, segments, start, end,
       }
       if (latest) onDrag(latest)
     }
+    const stop = whileDragging(() => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', release)
+      onDrag(null)
+    })
     const release = () => {
       window.removeEventListener('pointermove', move)
+      stop()
       // Only what the drag changed is saved, so moving the bend does not undo crosses that were set, and the other way round.
       if (latest) updateLine(diagramId, id, latest.fraction === undefined && latest.out === undefined ? { fromAnchor: latest.fromAnchor, toAnchor: latest.toAnchor } : { elbowAt: latest.fraction, elbowOut: latest.out })
       onDrag(null)

@@ -3,6 +3,7 @@ import type { ConnectionLineComponentProps } from '@xyflow/react'
 import { anchorFromHandle, pointOn } from './anchors'
 import { rectOf, EndMarker } from './AnchoredEdge'
 import { pathCorners } from './elbow'
+import { connection } from './connecting'
 import { roundedPath, trimEnds } from './linePath'
 
 
@@ -20,6 +21,7 @@ const SIZE = 12
 // right angles and ends with an arrowhead, like the line that will be made. Over a cross of another class it ends
 // on that cross, and anywhere else it follows the pointer.
 export default function ConnectionLine({ fromNode, fromHandle, toNode, toHandle, toX, toY }: ConnectionLineComponentProps) {
+  if (connection.cancelled) return null
   const fromRect = rectOf(fromNode)
   const fromAnchor = anchorFromHandle(fromHandle?.id)
   if (!fromRect || !fromAnchor) return null

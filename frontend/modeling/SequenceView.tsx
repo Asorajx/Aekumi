@@ -13,6 +13,7 @@ import type { Picked } from '../core/selection'
 import { useGrid } from '../core/viewSettings'
 import type { ViewProps } from './diagramViews'
 import { InlineInput } from './nodes'
+import { AXIS_LOCK, drags, isPanning, PAN_KEYS, useSpaceHeld, whileDragging } from './canvasKeys'
 import { GRID, pageBounds } from './page'
 import { labelOf, layoutSequence, ROW, SELF_DROP, SELF_WIDTH } from './sequence'
 import Sheet from './Sheet'
@@ -67,6 +68,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   const { getZoom, screenToFlowPosition, setCenter } = useReactFlow()
   const frame = useRef<HTMLDivElement>(null)
   const [grid] = useGrid()
+  const space = useSpaceHeld() // While Space is down, dragging moves the view.
   // Things dragged move a whole step at a time from where they were, and with snapping on they also land on the grid.
   const { nudge, place: snap } = useSnapping()
   const { canUndo, canRedo } = useHistoryState()
@@ -156,24 +158,39 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   }
 
   // Follows the pointer from a press until it is let go, and says where it ended.
-  const drag = (onMove: (p: { x: number; y: number }) => void, onEnd: (p: { x: number; y: number }) => void) => {
-    const move = (e: PointerEvent) => onMove(at(e))
+  // Escape stops it, and puts everything back as it was.
+  const cancelAll = () => {
+    setDraft(null)
+    setMoving(null)
+    setShifting(null)
+    setBarDrag(null)
+    setSizing(null)
+    setMarquee(null)
+  }
+  const drag = (onMove: (p: { x: number; y: number }, shift: boolean) => void, onEnd: (p: { x: number; y: number }) => void) => {
+    const move = (e: PointerEvent) => onMove(at(e), e.shiftKey)
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      stopKeys()
+    }
+    const up = (e: PointerEvent) => {
+      stop()
+      onEnd(at(e))
+    }
+    const stopKeys = whileDragging(() => {
+      stop()
+      cancelAll()
+    })
     window.addEventListener('pointermove', move)
-    window.addEventListener(
-      'pointerup',
-      (e) => {
-        window.removeEventListener('pointermove', move)
-        onEnd(at(e))
-      },
-      { once: true },
-    )
+    window.addEventListener('pointerup', up)
   }
 
   // Drawing a message: press on a lifeline, drag to another, and let go. It is made at once, and has no name until it is given one.
   // The message is level, so it stays at the height it was started at, which can be given when it starts at an anchor.
   // It can end on a lifeline, or anywhere else, where it is joined to nothing. A bar that is joined to no lifeline starts it from where it is.
   const startDraft = (from: string, fx: number, event: React.PointerEvent, level?: number) => {
-    if (event.ctrlKey) return // Ctrl and drag moves the view, as on the other diagrams.
+    if (isPanning(event)) return // Ctrl or Space and drag moves the view, as on the other diagrams.
     event.preventDefault()
     pickNone()
     const first = at(event)
@@ -194,21 +211,33 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
 
   // Pressing a lifeline picks the whole of it, the box and the line.
   const select = (id: string, event: React.PointerEvent) => {
-    if (event.ctrlKey) return
+    if (isPanning(event)) return
     event.stopPropagation()
     chooseLifeline(id)
   }
 
   // A lifeline's box can be put anywhere, and the lifeline goes with it.
   const startMove = (id: string, event: React.PointerEvent) => {
-    if (event.ctrlKey) return
+    if (isPanning(event)) return
     event.stopPropagation()
     const start = at(event)
     const node = diagram.nodes.find((n) => n.elementId === id)!
     // The box jumps a step at a time while it is dragged, to the place it will be saved at.
-    const to = (p: { x: number; y: number }) => ({ x: Math.max(0, nudge(node.x, p.x - start.x)), y: Math.max(0, nudge(node.y, p.y - start.y)) })
+    // With Shift held it keeps to the direction it is moved furthest in.
+    let level = false
+    let along: 'x' | 'y' | null = null // The direction that was chosen, once it was moved far enough to be clear.
+    const to = (p: { x: number; y: number }) => {
+      if (level && along === null && Math.max(Math.abs(p.x - start.x), Math.abs(p.y - start.y)) >= AXIS_LOCK) along = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? 'x' : 'y'
+      const x = level && along !== 'x' ? node.x : nudge(node.x, p.x - start.x)
+      const y = level && along !== 'y' ? node.y : nudge(node.y, p.y - start.y)
+      return { x: Math.max(0, x), y: Math.max(0, y) }
+    }
     drag(
-      (p) => setMoving({ id, dx: to(p).x - node.x, dy: to(p).y - node.y }),
+      (p, shift) => {
+        level = shift
+        if (!shift) along = null
+        setMoving({ id, dx: to(p).x - node.x, dy: to(p).y - node.y })
+      },
       (p) => {
         setMoving(null)
         if (Math.hypot(p.x - start.x, p.y - start.y) > 4) moveNodes(diagramId, [{ ...node, ...to(p) }])
@@ -218,7 +247,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
 
   // A picked lifeline has points to make its box wider and its line longer or shorter. A point on the left moves the left edge.
   const startResize = (id: string, side: 'left' | 'right' | 'middle', lower: boolean, event: React.PointerEvent) => {
-    if (event.ctrlKey) return
+    if (isPanning(event)) return
     event.stopPropagation()
     const node = diagram.nodes.find((n) => n.elementId === id)!
     const box = headOf(node)
@@ -249,7 +278,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
 
   // A message can be dragged up or down.
   const startShift = (id: string, event: React.PointerEvent) => {
-    if (event.ctrlKey) return
+    if (isPanning(event)) return
     event.stopPropagation()
     pickMessage(id)
     const start = at(event)
@@ -266,7 +295,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
 
   // Dragging over empty space draws a box, and the messages and bars it touches are picked. Ctrl and drag moves the view.
   const startMarquee = (event: React.PointerEvent) => {
-    if (event.ctrlKey || event.button !== 0) return
+    if (isPanning(event) || event.button !== 0) return
     if (event.target !== event.currentTarget && event.target !== area.current) return
     pickNone()
     const { x: x0, y: y0 } = at(event)
@@ -289,13 +318,16 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   // A bar can be dragged up and down, and to another lifeline, where it snaps to the line. Its top or its bottom can be
   // dragged to make it longer or shorter.
   const startBar = (id: string, part: 'bar' | 'top' | 'bottom' | 'left' | 'right', event: React.PointerEvent) => {
-    if (event.ctrlKey) return
+    if (isPanning(event)) return
     event.stopPropagation()
     pickBar(id)
     const bar = bars.find((b) => b.id === id)!
     const start = at(event)
+    let level = false // With Shift held, a bar that is moved keeps to the direction it is moved furthest in.
+    let along: 'x' | 'y' | null = null
     const next = (p: { x: number; y: number }) => {
-      const dy = p.y - start.y
+      if (level && along === null && Math.max(Math.abs(p.x - start.x), Math.abs(p.y - start.y)) >= AXIS_LOCK) along = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? 'x' : 'y'
+      const dy = level && along === 'x' ? 0 : level && along === null ? 0 : p.y - start.y
       const kept = { id, lifeline: bar.lifeline, x: bar.x, width: bar.width }
       if (part === 'top') return { ...kept, top: Math.min(nudge(bar.top, dy), bar.bottom - BAR_LEAST), bottom: bar.bottom }
       if (part === 'bottom') return { ...kept, top: bar.top, bottom: Math.max(nudge(bar.bottom, dy), bar.top + BAR_LEAST) }
@@ -304,11 +336,16 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
       const top = Math.max(nudge(bar.top, dy), 80)
       // It snaps to a lifeline that is close, and is anywhere else when it is not.
       const centre = centreOf(bar)!
+      if (level && along !== 'x') return { id, lifeline: bar.lifeline, x: bar.x, width: bar.width, top, bottom: top + bar.bottom - bar.top }
       const near = lifelineAt(centre + p.x - start.x, BAR_SNAP)
       return { id, lifeline: near?.id ?? '', x: near ? undefined : nudge(centre, p.x - start.x), width: bar.width, top, bottom: top + bar.bottom - bar.top }
     }
     drag(
-      (p) => Math.hypot(p.x - start.x, p.y - start.y) > 3 && setBarDrag(next(p)),
+      (p, shift) => {
+        level = shift
+        if (!shift) along = null
+        if (Math.hypot(p.x - start.x, p.y - start.y) > 3) setBarDrag(next(p))
+      },
       (p) => {
         setBarDrag(null)
         if (Math.hypot(p.x - start.x, p.y - start.y) > 3) {
@@ -355,6 +392,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
           pickBar(addBar(diagramId, line.id, Math.max(top, 100), Math.max(top, 100) + length, width))
         }
       }
+      if (e.key === 'Escape' && !typing && drags.active === 0 && !document.querySelector('[role="menu"]')) pickNone()
       const pickedBars = selected.filter((id) => diagram.bars?.some((b) => b.id === id))
       const pickedMessages = selected.filter((id) => !pickedBars.includes(id))
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length && !editing && !(e.target as HTMLElement).closest('input, [contenteditable]')) {
@@ -706,8 +744,8 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
           nodes={nodes}
           edges={[]}
           nodeTypes={nodeTypes}
-          panOnDrag={[1, 2]}
-          panActivationKeyCode="Control"
+          panOnDrag={space ? true : [1, 2]}
+          panActivationKeyCode={PAN_KEYS}
           zoomOnDoubleClick={false}
           nodesDraggable={false}
           nodesConnectable={false}

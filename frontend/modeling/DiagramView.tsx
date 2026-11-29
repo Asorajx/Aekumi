@@ -31,6 +31,8 @@ import { followed, place, STEP } from '../../shared/grid'
 import { useSeveralPicked } from './picking'
 import Sheet from './Sheet'
 import { lineKey } from '../core/reducer'
+import { AXIS_LOCK, drags, held, PAN_KEYS, useSpaceHeld } from './canvasKeys'
+import { connection } from './connecting'
 import { createFromItems } from './derivedActions'
 import type { ViewProps } from './diagramViews'
 import type { DrawnLine } from './lineStyle'
@@ -58,6 +60,9 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   // Where the boxes that are dragged were when the drag started.
   const dragStarts = useRef(new Map<string, { x: number; y: number }>())
+  const axis = useRef<'x' | 'y' | null>(null) // The one direction a box is kept to while Shift is held.
+  const cancelled = useRef(false) // Escape stopped the drag that is going on, so it changes nothing.
+  const connectingRef = useRef(false)
   // The view fits the content when a diagram opens, but an empty diagram stays put when its first element is added.
   const [startedWithNodes] = useState(diagram.nodes.length > 0)
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
@@ -65,6 +70,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
   const frame = useRef<HTMLDivElement>(null)
   // With several things picked, none of them shows its arrows, anchors or toolbar.
   const several = useSeveralPicked()
+  const space = useSpaceHeld() // While Space is down, dragging moves the view instead of picking.
   // What is picked here is kept where every diagram keeps it, for whatever shows or edits the selection.
   const picked = usePicked(diagramId)
   useEffect(() => () => clearPicked(diagramId), [diagramId])
@@ -317,6 +323,24 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         return
       }
       if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return
+      // Escape puts away what is picked, unless a menu is open, which it closes instead.
+      if (e.key === 'Escape') {
+        if (drags.active > 0) return // A handle that is being dragged takes it.
+        // A box that is being dragged goes back where it was, and a line that is being drawn is dropped.
+        if (dragStarts.current.size > 0 && !cancelled.current) {
+          cancelled.current = true
+          setNodes((prev) => prev.map((n) => (dragStarts.current.has(n.id) ? { ...n, position: dragStarts.current.get(n.id)! } : n)))
+          return
+        }
+        if (connectingRef.current) {
+          connection.cancelled = true
+          return
+        }
+        if (document.querySelector('[role="menu"]')) return
+        setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)))
+        setEdges((prev) => prev.map((x) => (x.selected ? { ...x, selected: false } : x)))
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v' && clipboard.ids.length > 0) {
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -373,11 +397,25 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
 
   // A group that was dragged together is saved as one step. Lines keep the sides they had, except those that
   // would now go through another box or lie on top of another line.
+  // Where a box that is dragged from a start is. With snapping off it is a whole number of steps from the start, and with Shift
+  // held it is kept to the direction it first moved in.
+  const dragPlace = (start: { x: number; y: number }, position: { x: number; y: number }) => {
+    let place = snap ? position : followed(start, position)
+    if (!held.shift) {
+      axis.current = null
+      return place
+    }
+    if (axis.current === null && (Math.abs(place.x - start.x) >= AXIS_LOCK || Math.abs(place.y - start.y) >= AXIS_LOCK)) axis.current = Math.abs(place.x - start.x) >= Math.abs(place.y - start.y) ? 'x' : 'y'
+    if (axis.current === 'x') place = { x: place.x, y: start.y }
+    else if (axis.current === 'y') place = { x: start.x, y: place.y }
+    else place = start
+    return place
+  }
   const saveMoves = (dragged: Node[], key?: string) => {
-    // With snapping off, a box lands a whole number of steps from where it started.
+    // A box lands where the drag took it, by the same rules as while it was dragged.
     const moves = dragged.map((n) => {
-      const start = snap ? undefined : dragStarts.current.get(n.id)
-      return { elementId: n.id, ...(start ? followed(start, n.position) : n.position) }
+      const start = dragStarts.current.get(n.id)
+      return { elementId: n.id, ...(start ? dragPlace(start, n.position) : n.position) }
     })
     const before: Record<string, Rect> = {}
     const after: Record<string, Rect> = {}
@@ -396,13 +434,14 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
   // A new line starts out on the arrow or cross it was drawn from and the cross it was dropped on. When a box is moved,
   // its ends let go of them and choose crosses that face the other box.
   const onConnect = (c: Connection) =>
+    !connection.cancelled &&
     addRelationship(diagramId, c.source, c.target, { drawnFrom: anchorFromHandle(c.sourceHandle) ?? undefined, drawnTo: anchorFromHandle(c.targetHandle) ?? undefined })
 
   // A line dropped on a box, not on one of its dots, joins to that box and meets the side that faces the other box.
   // With Ctrl held the dots are ignored: the line ends exactly where it was dropped on the box's edge.
   const dropFree = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
     setConnecting(false)
-    if (!state.fromNode || !('clientX' in event)) return
+    if (connection.cancelled || !state.fromNode || !('clientX' in event)) return
     if (!ctrlRef.current && state.toNode) return // Dropped on a dot, so the line was already made, or the rules refused it.
     const under = document.elementsFromPoint(event.clientX, event.clientY).find((el) => el.classList.contains('react-flow__node'))
     const toId = under?.getAttribute('data-id')
@@ -512,23 +551,30 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         edgeTypes={edgeTypes}
         className={connecting ? 'connecting' : undefined}
         onNodesChange={(changes) => {
-          // With snapping off, a dragged box still moves a whole step at a time from where it started.
-          if (!snap) {
-            for (const change of changes.getByType('position')) {
-              const start = dragStarts.current.get(change.id)
-              if (!start || !change.position) continue
-              changes.remove(change)
-              changes.add({ ...change, position: followed(start, change.position) })
-            }
+          // A dragged box moves a whole step at a time from where it started when snapping is off, and keeps to one direction
+          // while Shift is held.
+          for (const change of changes.getByType('position')) {
+            const start = dragStarts.current.get(change.id)
+            if (!start || !change.position) continue
+            changes.remove(change)
+            if (!cancelled.current) changes.add({ ...change, position: dragPlace(start, change.position) })
           }
           onNodesChange(changes)
         }}
         onSelectionChange={({ nodes: boxes, edges: lines }) =>
           setPicked(diagramId, [...boxes.map((n): Picked => ({ kind: 'element', id: n.id })), ...lines.map((e): Picked => ({ kind: 'relationship', id: e.id }))])
         }
-        onNodeDragStart={(_, __, dragged) => (dragStarts.current = new Map(dragged.map((n) => [n.id, { ...n.position }])))}
+        onNodeDragStart={(_, __, dragged) => {
+          cancelled.current = false
+          dragStarts.current = new Map(dragged.map((n) => [n.id, { ...n.position }]))
+        }}
         onEdgesChange={onEdgesChange}
-        onNodeDragStop={(_, __, dragged) => saveMoves(dragged)}
+        onNodeDragStop={(_, __, dragged) => {
+          if (!cancelled.current) saveMoves(dragged)
+          dragStarts.current = new Map()
+          cancelled.current = false
+          axis.current = null
+        }}
         onSelectionDragStop={(_, dragged) => saveMoves(dragged)}
         onNodeClick={(_, n) => {
           tabTrail.current = []
@@ -551,15 +597,23 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         onNodesDelete={(ns) => removeElementsFromDiagram(diagramId, ns.map((n) => n.id))}
         onEdgesDelete={(es) => es.forEach((e) => deleteRelationship(e.id))}
         onConnect={onConnect}
-        onConnectStart={() => setConnecting(true)}
-        onConnectEnd={dropFree}
+        onConnectStart={() => {
+          connection.cancelled = false
+          connectingRef.current = true
+          setConnecting(true)
+        }}
+        onConnectEnd={(event, state) => {
+          connectingRef.current = false
+          dropFree(event, state)
+        }}
         connectionMode={ConnectionMode.Loose}
         connectionRadius={28}
         connectionLineComponent={ConnectionLine}
         isValidConnection={isValidConnection}
-        selectionOnDrag
-        panOnDrag={[1, 2]}
-        panActivationKeyCode="Control"
+        selectionOnDrag={!space}
+        panOnDrag={space ? true : [1, 2]}
+        panActivationKeyCode={PAN_KEYS}
+        selectionKeyCode={null}
         multiSelectionKeyCode="Shift"
         zoomOnDoubleClick={false}
         snapToGrid={snap}

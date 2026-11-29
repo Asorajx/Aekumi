@@ -5,6 +5,7 @@ import { canReconnect, reconnectRelationship } from '../core/model'
 import { anchorFromHandle, nearestOnEdge, pointOn } from './anchors'
 import type { Point } from './anchors'
 import { rectOf } from './AnchoredEdge'
+import { whileDragging } from './canvasKeys'
 import { ConnectingContext } from './connecting'
 import type { Drag } from './ElbowHandle'
 
@@ -54,8 +55,15 @@ export default function EndHandle({ diagramId, id, end, at, onDrag }: Props) {
       if (target?.anchor && rect) onDrag({ moving: { end, point: pointOn(rect, target.anchor), side: target.anchor.side } })
       else onDrag({ moving: { end, point: screenToFlowPosition({ x: event.clientX, y: event.clientY }) } })
     }
+    const stop = whileDragging(() => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', release)
+      setConnecting(false)
+      onDrag(null)
+    })
     const release = (event: PointerEvent) => {
       window.removeEventListener('pointermove', move)
+      stop()
       setConnecting(false)
       onDrag(null)
       const target = targetAt(event.clientX, event.clientY)
