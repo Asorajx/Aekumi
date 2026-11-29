@@ -1,7 +1,7 @@
 import { TOP, ROW } from '../../../../frontend/modeling/sequence'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Operation, Snapshot } from '../../../../shared/schema'
-import { addBar, addDiagram, deleteSequenceItems, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage } from '../../../../frontend/core/model'
+import { addBar, addDiagram, deleteElement, deleteSequenceItems, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage } from '../../../../frontend/core/model'
 
 
 /* =========================
@@ -244,5 +244,63 @@ describe('sequence diagrams', () => {
     undo()
     expect(getModel().diagrams[id].bars).toHaveLength(2)
     expect(getModel().diagrams[id].messages).toHaveLength(1)
+  })
+})
+
+
+/* =========================
+   Deleting a lifeline from the model
+   ========================= */
+
+describe('deleting a lifeline from the model', () => {
+  // Staff calls the page, the page calls the controller (which makes no operation, it already has one), and the controller returns.
+  const withMessages = () => {
+    loadModel({
+      ...structuredClone(snapshot),
+      relationships: [{ id: 'r1', type: 'association', from: 'page', to: 'ctrl' }],
+      tasks: [{ id: 't1', title: 'Build page', description: '', status: 'backlog', position: 1, elementIds: ['page', 'ctrl'] }],
+    })
+    const id = sequence()
+    addMessage(id, { from: 'staff', to: 'page', kind: 'call', text: 'open()', y: TOP })
+    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP + ROW })
+    addMessage(id, { from: 'ctrl', to: 'page', kind: 'return', text: 'done', y: TOP + 2 * ROW })
+    addBar(id, 'page', 100)
+    return id
+  }
+
+  it('takes the element, its relationships and its place, and leaves the messages joined to nothing at the lifeline it had', () => {
+    const id = withMessages()
+    const lifelineX = getModel().diagrams[id].nodes.find((n) => n.elementId === 'page')!.x + 80
+    deleteElement('page')
+    const after = getModel()
+    expect(after.elements.page).toBeUndefined()
+    expect(after.relationships.r1).toBeUndefined()
+    expect(after.diagrams[id].nodes.map((n) => n.elementId)).toEqual(['staff', 'ctrl'])
+    expect(after.tasks.t1.elementIds).toEqual(['ctrl'])
+    const messages = after.diagrams[id].messages!
+    expect(messages).toHaveLength(3) // None is lost.
+    expect(messages.map((m) => [m.from, m.to])).toEqual([['staff', ''], ['', 'ctrl'], ['ctrl', '']])
+    expect(messages[0].toX).toBe(lifelineX)
+    expect(messages[1].fromX).toBe(lifelineX)
+    expect(after.diagrams[id].bars![0]).toMatchObject({ lifeline: '', x: lifelineX })
+    expect(messages.some((m) => m.from === 'page' || m.to === 'page')).toBe(false) // Nothing points at the element that is gone.
+  })
+
+  it('is one undo step that brings everything back as it was', () => {
+    withMessages()
+    const before = structuredClone(getModel())
+    deleteElement('page')
+    undo()
+    // The boxes come back in a different order in the list, which does not matter, since lifelines are placed by where they are.
+    const byId = (m: typeof before) => ({ ...m, diagrams: Object.fromEntries(Object.entries(m.diagrams).map(([k, d]) => [k, { ...d, nodes: [...d.nodes].sort((x, y) => x.elementId.localeCompare(y.elementId)) }])) })
+    expect(byId(getModel())).toEqual(byId(before))
+  })
+
+  it('writes the same changes to the project file, once', () => {
+    withMessages()
+    write.mockClear()
+    deleteElement('page')
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['elementDelete', 'diagram'])
   })
 })

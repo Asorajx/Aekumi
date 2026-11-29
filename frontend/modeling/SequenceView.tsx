@@ -2,11 +2,11 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import type { NodeProps } from '@xyflow/react'
 import type { Element } from '../../shared/schema'
-import ContextMenu, { below } from '../components/ContextMenu'
+import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
-  addBar, addClass, addElement, addMessage, deleteMessage, deleteSequenceItems, getModel, nudgeSequence, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
+  addBar, addClass, addElement, addMessage, deleteElement, deleteMessage, deleteSequenceItems, getModel, nudgeSequence, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
@@ -19,6 +19,7 @@ import { labelOf, layoutSequence, ROW, SELF_DROP, SELF_WIDTH } from './sequence'
 import Sheet from './Sheet'
 import { onGrid, STEP } from '../../shared/grid'
 import { useSnapping } from './snapping'
+import { describeUsage } from '../core/usage'
 import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
 import { useViewCommands } from './viewCommands'
@@ -81,6 +82,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const selected = picked.filter((p) => p.kind === 'message' || p.kind === 'bar').map((p) => p.id)
   const chosen = picked.find((p) => p.kind === 'element')?.id ?? null
   const pickNone = () => setPicked(diagramId, [])
+  const selectAll = () => setPicked(diagramId, [...(diagram.bars ?? []).map((b): Picked => ({ kind: 'bar', id: b.id })), ...messages.map((m): Picked => ({ kind: 'message', id: m.id }))])
   const pickMessage = (id: string) => setPicked(diagramId, [{ kind: 'message', id }])
   const pickBar = (id: string) => setPicked(diagramId, [{ kind: 'bar', id }])
   const chooseLifeline = (id: string) => setPicked(diagramId, [{ kind: 'element', id }])
@@ -436,7 +438,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
       if (command === 'a') {
         e.preventDefault()
         e.stopImmediatePropagation()
-        setPicked(diagramId, [...(diagram.bars ?? []).map((b): Picked => ({ kind: 'bar', id: b.id })), ...messages.map((m): Picked => ({ kind: 'message', id: m.id }))])
+        selectAll()
       } else if (command === 'x' && pickedBars.length) {
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -512,14 +514,26 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
             }]
           : []),
         'separator',
-        { label: 'Delete', danger: true, onSelect: () => deleteMessage(diagramId, id) },
+        { label: 'Delete', shortcut: 'Delete', danger: true, onSelect: () => deleteMessage(diagramId, id) },
       ],
     })
   }
 
   const headMenu = (id: string, event: React.MouseEvent) => {
     event.preventDefault()
-    setMenu({ x: event.clientX, y: event.clientY, items: [{ label: 'Rename', onSelect: () => editName(id) }, usageItem(getModel(), id, diagramId, onShowElement, onOpenTask), { label: 'Remove from diagram', onSelect: () => removeFromDiagram(diagramId, id) }] })
+    // The same groups as the menu of a box on the other diagrams: editing, where it is used, then what takes it away.
+    setMenu({
+      x: event.clientX,
+      y: event.clientY,
+      items: grouped(
+        [{ label: 'Rename', onSelect: () => editName(id) }],
+        [usageItem(getModel(), id, diagramId, onShowElement, onOpenTask)],
+        [
+          { label: 'Remove from diagram', onSelect: () => removeFromDiagram(diagramId, id) },
+          { label: 'Delete from model', danger: true, detail: describeUsage(getModel(), id), onSelect: () => deleteElement(id) },
+        ],
+      ),
+    })
   }
 
   const lifelineMenu = (id: string, event: React.MouseEvent) => {
@@ -536,6 +550,14 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     const nearest = lifelines.reduce((best, l) => (Math.abs(l.x - middle.x) < Math.abs(best.x - middle.x) ? l : best))
     const line = chosen && lifeX.has(chosen) ? chosen : nearest.id
     pickBar(addBar(diagramId, line, Math.max(snap(middle.y - BAR_LENGTH / 2), 100)))
+  }
+
+  // Right-clicking empty space offers what the toolbar's Add offers, and Select all, as on the other diagrams. A lifeline, bar or message
+  // has a menu of its own.
+  const paneMenu = (event: React.MouseEvent) => {
+    if (event.defaultPrevented || (event.target as HTMLElement).closest('.seq-bar, .seq-handle, .seq-size')) return // A bar has no menu.
+    event.preventDefault()
+    setMenu({ x: event.clientX, y: event.clientY, items: grouped(addItems(), messages.length || diagram.bars?.length ? [{ label: 'Select all', shortcut: 'Ctrl+A', onSelect: selectAll }] : []) })
   }
 
   // What can be added: a new class or actor, and the ones that exist but are not on this diagram.
@@ -560,7 +582,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
 
   // The picture is one thing on the canvas, so it moves and zooms like the other diagrams.
   const canvas = () => (
-    <div className="sequence-page nodrag" style={{ width, height }} onPointerDown={startMarquee} onPointerMove={(e) => (cursor.current = at(e))}>
+    <div className="sequence-page nodrag" style={{ width, height }} onPointerDown={startMarquee} onPointerMove={(e) => (cursor.current = at(e))} onContextMenu={paneMenu}>
       <svg ref={area} width={width} height={height} role="img" aria-label="Sequence diagram">
         <defs>
           <marker id="seq-call" viewBox="0 0 12 12" refX="12" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse" markerUnits="userSpaceOnUse">

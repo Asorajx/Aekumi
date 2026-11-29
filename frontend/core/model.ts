@@ -657,7 +657,7 @@ export function deleteElement(elementId: string) {
   const lines = relationships.flatMap((r) => linesOf(r.id))
   const nodes = Object.values(model.diagrams).flatMap((d) => d.nodes.filter((n) => n.elementId === elementId).map((n) => nodeOp(d.id, n)))
   const tasks = Object.values(model.tasks).filter((t) => t.elementIds.includes(elementId))
-  // The messages of a sequence diagram that mention the element go too.
+  // The messages and bars of a sequence diagram that mention the element stay, joined to nothing, where the lifeline was.
   const sequences = Object.values(model.diagrams).filter((d) => detach(d, elementId))
   const without = (d: Diagram): Op => ({ t: 'diagram', diagram: detach(d, elementId)! })
   run(

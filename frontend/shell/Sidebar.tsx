@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import ContextMenu, { below } from '../components/ContextMenu'
+import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import {
   ActorIcon, BlockIcon, BoundaryIcon, ChevronRightIcon, ClassIcon, ComponentIcon, DatabaseIcon, ExternalIcon, PlusIcon,
   ScreenIcon, SearchIcon, UseCaseIcon,
@@ -129,12 +129,13 @@ function DiagramRow({ id, active, open, onToggle, onOpen, onOpenId }: RowProps) 
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          items={[
-            ...(diagram.type === 'usecase' ? [{ label: 'Create class diagram', onSelect: () => onOpenId(createDerivedDiagram(id)) }] : []),
-            { label: 'Rename', onSelect: () => setEditing(true) },
-            'separator',
-            { label: 'Delete', danger: true, onSelect: () => deleteDiagram(id) },
-          ]}
+          items={grouped(
+            [
+              { label: 'Rename', onSelect: () => setEditing(true) },
+              ...(diagram.type === 'usecase' ? [{ label: 'Create class diagram', onSelect: () => onOpenId(createDerivedDiagram(id)) }] : []),
+            ],
+            [{ label: 'Delete', danger: true, onSelect: () => deleteDiagram(id) }],
+          )}
         />
       )}
     </li>
@@ -268,11 +269,10 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          items={[
-            ...createFromItems(elements[menu.id], onOpenDiagram),
-            usageItem({ diagrams, tasks }, menu.id, activeId, (id, diagramId) => onSelect(id, diagramId), onOpenTask),
-            { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, menu.id), onSelect: () => deleteElement(menu.id) },
-          ]}
+          items={grouped(
+            [...createFromItems(elements[menu.id], onOpenDiagram), usageItem({ diagrams, tasks }, menu.id, activeId, (id, diagramId) => onSelect(id, diagramId), onOpenTask)],
+            [{ label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, menu.id), onSelect: () => deleteElement(menu.id) }],
+          )}
         />
       )}
     </aside>

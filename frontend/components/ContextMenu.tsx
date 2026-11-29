@@ -13,6 +13,10 @@ type Submenu = { label: string; items: Action[] }
 
 export type ContextItem = 'separator' | Action | Submenu
 
+// Puts the groups of items of a menu one after the other with a line between them. A group with nothing in it is left out, so a
+// menu never starts or ends with a line, or has two together.
+export const grouped = (...groups: ContextItem[][]): ContextItem[] => groups.filter((g) => g.length > 0).flatMap((g, i) => (i === 0 ? g : ['separator', ...g]))
+
 // Where a menu opens when it hangs just below the button that was clicked.
 export const below = (button: HTMLElement) => {
   const box = button.getBoundingClientRect()

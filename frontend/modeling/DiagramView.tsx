@@ -10,7 +10,7 @@ import type { Alignment, Box, Move } from '../../shared/align'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
 import { ARCH_TYPES, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
 import type { Relationship } from '../../shared/schema'
-import ContextMenu, { below } from '../components/ContextMenu'
+import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
   acceptSuggestions, addClass, addElement, addRelationship, deleteElement, deleteRelationship, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setStereotype, sizeNodes, suggestionsFor, undo,
@@ -568,18 +568,22 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
             { label: el.properties.hideOperations ? 'Add operations' : 'Remove operations', onSelect: () => setCompartment(id, 'operations', !!el.properties.hideOperations) },
           ]
         : []
-    return [
-      { label: 'Rename', onSelect: () => setRenameId(id) },
-      { label: 'Cut', shortcut: 'Ctrl+X', onSelect: () => { keep(aboutId(id), true); removeElementsFromDiagram(diagramId, clipboard.ids) } },
-      { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => keep(aboutId(id), false) },
-      { label: 'Duplicate', shortcut: 'Ctrl+D', onSelect: () => { pastedSelect.current = new Set(pasteElements(diagramId, aboutId(id), diagramId, GRID)) } },
-      ...classItems,
-      ...createFromItems(el, onOpenDiagram),
-      usageItem(getModel(), id, diagramId, onShowElement, onOpenTask),
-      { label: 'Remove from diagram', shortcut: 'Delete', onSelect: () => removeFromDiagram(diagramId, id) },
-      { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, id), onSelect: () => deleteElement(id) },
-      ...(linked.length ? (['separator', ...linked.map((t): ContextItem => ({ label: t.title, detail: 'Open task', onSelect: () => onOpenTask(t.id) }))] as ContextItem[]) : []),
-    ]
+    // Editing first, then what is particular to the kind of element, then where it is used, and last what takes it away.
+    return grouped(
+      [
+        { label: 'Rename', shortcut: 'F2', onSelect: () => setRenameId(id) },
+        { label: 'Cut', shortcut: 'Ctrl+X', onSelect: () => { keep(aboutId(id), true); removeElementsFromDiagram(diagramId, clipboard.ids) } },
+        { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => keep(aboutId(id), false) },
+        { label: 'Duplicate', shortcut: 'Ctrl+D', onSelect: () => { pastedSelect.current = new Set(pasteElements(diagramId, aboutId(id), diagramId, GRID)) } },
+      ],
+      classItems,
+      [...createFromItems(el, onOpenDiagram), usageItem(getModel(), id, diagramId, onShowElement, onOpenTask)],
+      [
+        { label: 'Remove from diagram', shortcut: 'Delete', onSelect: () => removeFromDiagram(diagramId, id) },
+        { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, id), onSelect: () => deleteElement(id) },
+      ],
+      linked.map((t): ContextItem => ({ label: t.title, detail: 'Open task', onSelect: () => onOpenTask(t.id) })),
+    )
   }
 
   return (

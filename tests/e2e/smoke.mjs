@@ -65,6 +65,15 @@ await page.locator('.page-grid').waitFor()
 
 // Undo and redo go through the Edit menu.
 // The menus are behind the logo: open it, then choose File, Edit or View.
+// What the right-click menu that is open shows, top to bottom: each item's name, and '-' for a line between groups.
+const menuShape = () => page.locator('.context-menu').last().evaluate((menu) => [...menu.children].map((li) => (li.classList.contains('menu-separator') ? '-' : li.querySelector('.menu-text > span').textContent)))
+const menuShortcut = (name) => page.locator('.context-menu').last().locator('.menu-item', { has: page.locator('.menu-text > span', { hasText: new RegExp(`^${name}$`) }) }).locator('.menu-shortcut').textContent()
+// Every menu is in groups with a line between them, and none starts or ends with a line or has two together.
+const assertGroups = (shape, label) => {
+  assert.notEqual(shape[0], '-', `${label}: should not start with a line`)
+  assert.notEqual(shape.at(-1), '-', `${label}: should not end with a line`)
+  assert.ok(shape.every((item, i) => item !== '-' || shape[i - 1] !== '-'), `${label}: should not have two lines together`)
+}
 const openMenu = async (name) => {
   await page.getByRole('button', { name: 'Menu' }).click()
   await page.getByRole('menuitem', { name }).click()
@@ -209,6 +218,14 @@ await page.keyboard.press('Enter')
 
 // Deleting from the model and undoing restores the class with its attribute.
 await page.locator('.class-node').click({ button: 'right' })
+{
+  // The menu of a box: editing, then what is particular to the kind, then where it is used, and last what takes it away.
+  const shape = await menuShape()
+  assertGroups(shape, 'the menu of a class')
+  assert.deepEqual(shape.slice(0, 4), ['Rename', 'Cut', 'Copy', 'Duplicate'])
+  assert.deepEqual(shape.slice(-4), ['Show usages', '-', 'Remove from diagram', 'Delete from model'], 'the menu of a class should end with where it is used, then what takes it away')
+  assert.equal(await menuShortcut('Rename'), 'F2')
+}
 const deleteItem = page.getByRole('menuitem', { name: /^Delete from model/ })
 assert.match(await deleteItem.textContent(), /On Diagram 1/)
 await deleteItem.click()
@@ -227,6 +244,11 @@ await page.keyboard.press('Enter')
 await sidebar.getByRole('button', { name: 'Orders', exact: true }).waitFor()
 await addDiagramFromMenu('Class diagram')
 await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).click({ button: 'right' })
+{
+  const shape = await menuShape()
+  assertGroups(shape, 'the menu of a diagram in the sidebar')
+  assert.deepEqual(shape, ['Rename', '-', 'Delete'])
+}
 await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
 await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).waitFor({ state: 'detached' })
 await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFor() // It is listed under each diagram it is on.
@@ -851,7 +873,24 @@ await page.locator('.seq-message').waitFor({ state: 'attached' }) // The message
 await page.locator('.seq-message').dblclick({ force: true })
 await page.getByLabel('Message').fill('notify(): void')
 await page.keyboard.press('Enter')
+// The menu of a lifeline has the same groups as the menu of a box on the other diagrams.
+await page.locator('.seq-head').first().click({ button: 'right' })
+{
+  const shape = await menuShape()
+  assertGroups(shape, 'the menu of a lifeline')
+  assert.deepEqual(shape, ['Rename', '-', 'Show usages', '-', 'Remove from diagram', 'Delete from model'])
+}
+await page.keyboard.press('Escape')
+// Empty space has a menu too, with what Add offers and Select all, and a bar has none of its own.
+await page.locator('.sequence-page').click({ button: 'right', position: { x: 600, y: 500 } })
+{
+  const shape = await menuShape()
+  assertGroups(shape, 'the menu of empty space in a sequence diagram')
+  assert.ok(shape.includes('Add class') && shape.includes('Add actor'), 'empty space should offer to add a class or actor')
+}
+await page.keyboard.press('Escape')
 await page.locator('.seq-message').click({ button: 'right' })
+assert.equal(await menuShortcut('Delete'), 'Delete', 'the menu of a message should show its key')
 await page.getByRole('menuitem', { name: 'Add return' }).click() // A call can be answered with a return.
 await eventually(async () => (await page.locator('.seq-message').count()) === 2, 'a return should be added under the call')
 await page.keyboard.press('Escape')
@@ -864,6 +903,20 @@ await page.keyboard.press('ArrowDown')
 await eventually(async () => (await messageLine()) !== lineBefore, 'an arrow key should move the picked messages')
 await menuClick('undo')
 await eventually(async () => (await messageLine()) === lineBefore, 'the move should undo in one step')
+// Delete from model on the lifeline that receives the messages takes the lifeline, leaves the messages where they were, and one Undo
+// brings it all back. The checks of the project file below show that it was saved the same way.
+await page.keyboard.press('Escape')
+const lifelinesBefore = await page.locator('.seq-head').count()
+await page.locator('.seq-head').nth(1).click({ button: 'right' })
+const gone = page.getByRole('menuitem', { name: /^Delete from model/ })
+assert.match(await gone.innerText(), /On Sequence/, 'the menu should say where the element is used')
+await gone.click()
+await eventually(async () => (await page.locator('.seq-head').count()) === lifelinesBefore - 1, 'the lifeline should be deleted')
+assert.equal(await page.locator('.seq-message').count(), 2, 'the messages should stay')
+await menuClick('undo')
+await eventually(async () => (await page.locator('.seq-head').count()) === lifelinesBefore, 'one Undo should bring the lifeline back')
+await eventually(async () => (await messageLine()) === lineBefore, 'the message should be on the lifeline again')
+assert.equal(await page.locator('.seq-message').count(), 2)
 await app.close()
 
 const sequenceDb = new Database(sequenceFile, { readonly: true })
