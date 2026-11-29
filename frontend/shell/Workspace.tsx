@@ -54,6 +54,7 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
         selected={view === 'model' ? selected : null}
         onOpenDiagram={(id) => { onOpenId(id); onView('model') }}
         onSelect={showElement}
+        onOpenTask={openTask}
       />
       <Resizer width={sidebarWidth} onChange={setSidebarWidth} />
       <main className="main">
@@ -62,7 +63,7 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
           : activeId
             ? (() => {
                 const { View } = DIAGRAM_VIEWS[diagrams[activeId].type]
-                return <View key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} onOpenDiagram={onOpenId} />
+                return <View key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} onOpenDiagram={onOpenId} onShowElement={showElement} />
               })()
             : (
               <div className="empty">

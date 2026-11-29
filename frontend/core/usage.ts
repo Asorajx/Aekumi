@@ -17,3 +17,11 @@ export function describeUsage(m: Pick<Model, 'diagrams' | 'tasks' | 'relationshi
   if (tasks) parts.push(count(tasks, 'task'))
   return parts.join(' · ')
 }
+
+// The diagrams that show an element, in the order they are kept.
+export const diagramsWith = (m: Pick<Model, 'diagrams'>, elementId: string) =>
+  Object.values(m.diagrams).filter((d) => d.nodes.some((n) => n.elementId === elementId)).map((d) => ({ id: d.id, name: d.name }))
+
+// The tasks that are linked to an element.
+export const tasksWith = (m: Pick<Model, 'tasks'>, elementId: string) =>
+  Object.values(m.tasks).filter((t) => t.elementIds.includes(elementId)).map((t) => ({ id: t.id, title: t.title }))

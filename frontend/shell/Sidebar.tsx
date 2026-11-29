@@ -8,6 +8,7 @@ import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { DIAGRAM_TYPES } from '../../shared/schema'
 import type { ElementType } from '../../shared/schema'
 import { createFromItems } from '../modeling/derivedActions'
+import { usageItem } from '../modeling/usageItems'
 import { DIAGRAM_VIEWS } from '../modeling/diagramViews'
 import { addDiagram, createDerivedDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
 import { describeUsage } from '../core/usage'
@@ -151,6 +152,7 @@ type Props = {
   activeId: string
   selected: string | null
   onOpenDiagram: (id: string) => void
+  onOpenTask: (id: string) => void
   onSelect: (elementId: string, diagramId?: string) => void
 }
 
@@ -159,7 +161,7 @@ const LOOSE = ''
 
 // The model as a tree: each diagram is a folder holding the elements drawn on it. Elements that are not on any
 // diagram are listed at the end. An element on several diagrams appears in each.
-export default function Sidebar({ view, onView, activeId, selected, onOpenDiagram, onSelect }: Props) {
+export default function Sidebar({ view, onView, activeId, selected, onOpenDiagram, onOpenTask, onSelect }: Props) {
   const { diagrams, elements, relationships, tasks } = useModel()
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const [query, setQuery] = useState('')
@@ -268,6 +270,7 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
           onClose={() => setMenu(null)}
           items={[
             ...createFromItems(elements[menu.id], onOpenDiagram),
+            usageItem({ diagrams, tasks }, menu.id, activeId, (id, diagramId) => onSelect(id, diagramId), onOpenTask),
             { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, menu.id), onSelect: () => deleteElement(menu.id) },
           ]}
         />

@@ -37,6 +37,7 @@ import { lineKey } from '../core/reducer'
 import { AXIS_LOCK_PX, drags, held, PAN_KEYS, useSpaceHeld } from './canvasKeys'
 import { connection } from './connecting'
 import { createFromItems } from './derivedActions'
+import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
 import { useViewCommands } from './viewCommands'
 import type { ViewProps } from './diagramViews'
@@ -57,7 +58,7 @@ const edgeTypes = { anchored: AnchoredEdge }
    Diagram
    ========================= */
 
-function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: ViewProps) {
+function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShowElement }: ViewProps) {
   const { diagrams, elements, relationships, lines, tasks } = useModel()
   // A relationship as this diagram draws it: what it means, with how this diagram draws it.
   const drawnAs = (r: Relationship): DrawnLine => ({ ...r, ...lines[lineKey(diagramId, r.id)] })
@@ -574,6 +575,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
       { label: 'Duplicate', shortcut: 'Ctrl+D', onSelect: () => { pastedSelect.current = new Set(pasteElements(diagramId, aboutId(id), diagramId, GRID)) } },
       ...classItems,
       ...createFromItems(el, onOpenDiagram),
+      usageItem(getModel(), id, diagramId, onShowElement, onOpenTask),
       { label: 'Remove from diagram', shortcut: 'Delete', onSelect: () => removeFromDiagram(diagramId, id) },
       { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, id), onSelect: () => deleteElement(id) },
       ...(linked.length ? (['separator', ...linked.map((t): ContextItem => ({ label: t.title, detail: 'Open task', onSelect: () => onOpenTask(t.id) }))] as ContextItem[]) : []),

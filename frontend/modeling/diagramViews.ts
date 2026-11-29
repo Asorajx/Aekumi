@@ -16,6 +16,7 @@ export type ViewProps = {
   onSelect: (elementId: string | null) => void
   onOpenTask: (taskId: string) => void
   onOpenDiagram: (diagramId: string) => void
+  onShowElement: (elementId: string, diagramId: string) => void // Opens a diagram with an element picked and in view.
 }
 
 // The picture of each kind in the sidebar, so a diagram is not mistaken for a thing in it, and the view that draws it. A kind

@@ -6,7 +6,7 @@ import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
-  addBar, addClass, addElement, addMessage, deleteMessage, deleteSequenceItems, nudgeSequence, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
+  addBar, addClass, addElement, addMessage, deleteMessage, deleteSequenceItems, getModel, nudgeSequence, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
@@ -19,6 +19,7 @@ import { labelOf, layoutSequence, ROW, SELF_DROP, SELF_WIDTH } from './sequence'
 import Sheet from './Sheet'
 import { onGrid, STEP } from '../../shared/grid'
 import { useSnapping } from './snapping'
+import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
 import { useViewCommands } from './viewCommands'
 import { isInView } from './view'
@@ -65,7 +66,7 @@ const isLifeline = (e?: Element) => e?.type === 'class' || e?.type === 'actor'
 // add a message. Double-click a lifeline to add a bar, which can be moved to another lifeline and made longer or shorter. A
 // message can be dragged up and down. Double-click a message, or a name, to change it. A call to a class is a call to one of
 // its operations, so the class is filled in as the diagram is drawn.
-function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) {
+function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProps, 'diagramId' | 'focus' | 'onShowElement' | 'onOpenTask'>) {
   const { diagrams, elements } = useModel()
   const { fitBounds, fitView, getViewport, getZoom, screenToFlowPosition, setCenter, zoomIn, zoomOut, zoomTo } = useReactFlow()
   const frame = useRef<HTMLDivElement>(null)
@@ -518,7 +519,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
 
   const headMenu = (id: string, event: React.MouseEvent) => {
     event.preventDefault()
-    setMenu({ x: event.clientX, y: event.clientY, items: [{ label: 'Rename', onSelect: () => editName(id) }, { label: 'Remove from diagram', onSelect: () => removeFromDiagram(diagramId, id) }] })
+    setMenu({ x: event.clientX, y: event.clientY, items: [{ label: 'Rename', onSelect: () => editName(id) }, usageItem(getModel(), id, diagramId, onShowElement, onOpenTask), { label: 'Remove from diagram', onSelect: () => removeFromDiagram(diagramId, id) }] })
   }
 
   const lifelineMenu = (id: string, event: React.MouseEvent) => {
@@ -801,10 +802,10 @@ function SequenceNode(_: NodeProps) {
 
 const nodeTypes = { sequence: SequenceNode }
 
-export default function SequenceView({ diagramId, focus }: ViewProps) {
+export default function SequenceView({ diagramId, focus, onShowElement, onOpenTask }: ViewProps) {
   return (
     <ReactFlowProvider>
-      <Sequence diagramId={diagramId} focus={focus} />
+      <Sequence diagramId={diagramId} focus={focus} onShowElement={onShowElement} onOpenTask={onOpenTask} />
     </ReactFlowProvider>
   )
 }

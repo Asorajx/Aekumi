@@ -231,6 +231,29 @@ await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
 await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).waitFor({ state: 'detached' })
 await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFor() // It is listed under each diagram it is on.
 
+// Show usages lists the diagrams an element is on and marks the one that is open. Choosing another opens it with the element picked,
+// from a box on a diagram and from the element in the sidebar.
+{
+  const diagramRow = (name) => sidebar.getByRole('button', { name, exact: true }).first().locator('xpath=ancestor::*[contains(@class, "row")][1]')
+  await sidebar.getByRole('button', { name: 'Orders', exact: true }).click()
+  await page.locator('.class-node').waitFor()
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+  await page.locator('.class-node').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Show usages', exact: true }).click()
+  assert.deepEqual(await page.locator('.submenu [role^="menuitem"]').allInnerTexts().then((t) => t.map((x) => x.trim())), ['Diagram 1', 'Orders'], 'Show usages should list every diagram the element is on')
+  assert.equal(await page.getByRole('menuitemradio', { name: 'Orders', exact: true }).getAttribute('aria-checked'), 'true', 'the open diagram should be marked')
+  assert.equal(await page.getByRole('menuitemradio', { name: 'Diagram 1', exact: true }).getAttribute('aria-checked'), 'false')
+  await page.getByRole('menuitemradio', { name: 'Diagram 1', exact: true }).click()
+  await page.locator('section.diagram[data-picked="1"]').waitFor()
+  assert.equal(await page.locator('.react-flow__node.selected').count(), 1, 'the element should be picked in the diagram it was shown in')
+  // From the sidebar, the element opens in the diagram that was chosen.
+  await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Show usages', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Orders', exact: true }).click()
+  await eventually(async () => (await page.locator('section.diagram[data-picked="1"]').count()) === 1, 'the element should be picked after it is shown from the sidebar')
+  assert.equal(await page.locator('.react-flow__node.selected').count(), 1)
+}
+
 // Board: add a task, link it to Order, and move it by status and by drag.
 await page.getByRole('button', { name: 'Board', exact: true }).click()
 await page.getByRole('button', { name: 'Add task to Backlog' }).click()
@@ -248,6 +271,18 @@ await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click(
 await page.locator('.class-node').click({ button: 'right' })
 await page.getByRole('menuitem', { name: /Build checkout/ }).click()
 assert.equal(await page.getByLabel('Title').inputValue(), 'Build checkout')
+
+// Show usages also lists the tasks an element is linked to, and choosing one opens it on the board.
+await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
+await page.locator('.class-node').click({ button: 'right' })
+await page.getByRole('menuitem', { name: 'Show usages', exact: true }).click()
+const usedBy = page.locator('.submenu').getByRole('menuitem', { name: /Build checkout/ })
+assert.match(await usedBy.innerText(), /Task/, 'a linked task should be listed as a task')
+await usedBy.click()
+await page.getByRole('region', { name: 'In Progress' }).waitFor()
+assert.equal(await page.getByLabel('Title').inputValue(), 'Build checkout', 'choosing the task should open it')
+await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
+await page.locator('.class-node').waitFor()
 
 // Deleting the element drops the link; undo brings it back.
 await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
