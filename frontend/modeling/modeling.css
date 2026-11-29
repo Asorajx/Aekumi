@@ -779,6 +779,14 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
 }
 
 /* The ends of a bar can be dragged up and down. */
+.seq-end {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  cursor: crosshair;
+  pointer-events: all;
+}
+
 .seq-handle {
   pointer-events: all;
   fill: transparent;

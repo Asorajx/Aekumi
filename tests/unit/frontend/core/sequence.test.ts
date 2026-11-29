@@ -1,7 +1,8 @@
 import { labelOf, TOP, ROW } from '../../../../frontend/modeling/sequence'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Message } from '../../../../shared/schema'
 import type { Element, Op, Operation, Snapshot } from '../../../../shared/schema'
-import { addBar, addDiagram, deleteElement, deleteSequenceItems, updateMember, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage, removeMember, setCompartment, addMember } from '../../../../frontend/core/model'
+import { addBar, addDiagram, deleteElement, deleteSequenceItems, updateMember, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage, removeMember, setCompartment, addMember, reconnectMessage, redo } from '../../../../frontend/core/model'
 
 
 /* =========================
@@ -463,5 +464,190 @@ describe('a call to an operation that is deleted', () => {
     write.mockClear()
     removeMember('ctrl', 'attributes', attribute)
     expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['element'])
+  })
+})
+
+
+/* =========================
+   Asynchronous messages
+   ========================= */
+
+describe('an asynchronous message', () => {
+  const messagesOf = (id: string) => getModel().diagrams[id].messages!
+
+  it('is a kind of message the diagram can hold', () => {
+    expect(Message.parse({ id: 'm', from: 'a', to: 'b', kind: 'async', text: 'notify()' }).kind).toBe('async')
+    expect(() => Message.parse({ id: 'm', from: 'a', to: 'b', kind: 'other', text: '' })).toThrow()
+  })
+
+  it('is a call to an operation of the class that gets it, so it makes the operation, like a call', () => {
+    const id = sequence()
+    addMessage(id, { from: 'page', to: 'ctrl', kind: 'async', text: 'notify(): void', y: TOP })
+    expect(messagesOf(id)[0]).toMatchObject({ kind: 'async', to: 'ctrl' })
+    expect(messagesOf(id)[0].operationId).toBeDefined()
+    expect(operationsOf('ctrl').map((o) => o.name)).toContain('notify')
+  })
+
+  it('can be made from a call and back, and keeps its operation and its place', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP + ROW })
+    const operation = messagesOf(id)[0].operationId
+    setMessageKind(id, message, 'async')
+    expect(messagesOf(id)[0]).toMatchObject({ id: message, kind: 'async', operationId: operation, y: TOP + ROW })
+    setMessageKind(id, message, 'call')
+    expect(messagesOf(id)[0]).toMatchObject({ kind: 'call', operationId: operation })
+  })
+
+  it('is a return when made a return, which has no operation, and undo brings the operation back', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'async', text: 'finish()', y: TOP })
+    const operation = messagesOf(id)[0].operationId
+    setMessageKind(id, message, 'return')
+    expect(messagesOf(id)[0].operationId).toBeUndefined()
+    undo()
+    expect(messagesOf(id)[0]).toMatchObject({ kind: 'async', operationId: operation })
+  })
+
+  it('follows the operation when its words are changed, as a call does', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'async', text: 'finish()', y: TOP })
+    updateMessage(id, message, 'complete(): void')
+    expect(operationsOf('ctrl').map((o) => o.name)).toContain('complete')
+    expect(messagesOf(id)[0].text).toBe('complete(): void')
+  })
+
+  it('changing the kind is one undo step', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP })
+    setMessageKind(id, message, 'async')
+    undo()
+    expect(messagesOf(id)[0].kind).toBe('call')
+  })
+})
+
+
+/* =========================
+   Reconnecting a message
+   ========================= */
+
+describe('reconnecting a message', () => {
+  // The grading staff, the page and the controller. The controller has an operation, finish(): double.
+  const setUp = (kind: 'call' | 'async' | 'return' = 'call') => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'staff', to: 'ctrl', kind, text: 'finish()', y: TOP })
+    return { id, message }
+  }
+  const messageOf = (id: string, message: string) => getModel().diagrams[id].messages!.find((m) => m.id === message)!
+  const labelNow = (id: string, message: string) => {
+    const m = messageOf(id, message)
+    return labelOf(m, operationsOf(m.to))
+  }
+
+  for (const kind of ['call', 'async'] as const) {
+    it(`moves the receiving end of ${kind === 'call' ? 'a call' : 'an asynchronous message'} to the operation of the same name on the new class, which it makes, keeping the words`, () => {
+      const { id, message } = setUp(kind)
+      const before = labelNow(id, message)
+      expect(operationsOf('page')).toEqual([])
+      reconnectMessage(id, message, 'to', 'page')
+      const after = messageOf(id, message)
+      expect(after).toMatchObject({ from: 'staff', to: 'page', kind, y: TOP })
+      expect(operationsOf('page').map((o) => o.name)).toEqual(['finish'])
+      expect(after.operationId).toBe(operationsOf('page')[0].id) // It is a call to the new class's operation.
+      expect(labelNow(id, message)).toBe(before)
+      expect(operationsOf('ctrl').map((o) => o.id)).toEqual(['op1']) // The old class keeps its operation.
+    })
+  }
+
+  it('is a call to the operation the new class already has with that name, and makes no other', () => {
+    loadModel({ ...structuredClone(snapshot), elements: [cls('page', 'GradePage', [{ id: 'p1', name: 'finish', params: '', type: 'void' }]), snapshot.elements[1], staff, useCase] })
+    const id = sequence()
+    const message = addMessage(id, { from: 'staff', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP })
+    reconnectMessage(id, message, 'to', 'page')
+    expect(messageOf(id, message).operationId).toBe('p1')
+    expect(operationsOf('page')).toHaveLength(1)
+  })
+
+  it('leaves a return with no operation, and keeps its words', () => {
+    const { id, message } = setUp('return')
+    reconnectMessage(id, message, 'to', 'page')
+    expect(messageOf(id, message)).toMatchObject({ kind: 'return', to: 'page', text: 'finish()' })
+    expect(messageOf(id, message).operationId).toBeUndefined()
+    expect(operationsOf('page')).toEqual([])
+  })
+
+  it('moving the sending end changes nothing about the operation or the words', () => {
+    const { id, message } = setUp()
+    const before = messageOf(id, message)
+    reconnectMessage(id, message, 'from', 'page')
+    expect(messageOf(id, message)).toEqual({ ...before, from: 'page' })
+    expect(operationsOf('page')).toEqual([])
+  })
+
+  it('forgets the operation when the new receiver is not a class, and keeps the words the message was showing', () => {
+    const { id, message } = setUp()
+    const before = labelNow(id, message)
+    reconnectMessage(id, message, 'to', 'staff')
+    expect(messageOf(id, message).operationId).toBeUndefined()
+    expect(messageOf(id, message).to).toBe('staff')
+    expect(labelOf(messageOf(id, message), [])).toBe(before)
+  })
+
+  it('keeps the words that were showing when the operation had been renamed since the message was written', () => {
+    const { id, message } = setUp()
+    updateMember('ctrl', 'operations', 'op1', { name: 'complete' })
+    const before = labelNow(id, message)
+    expect(before).toContain('complete')
+    reconnectMessage(id, message, 'to', 'page')
+    expect(labelNow(id, message)).toBe(before)
+  })
+
+  it('joins an end that was free to the lifeline it is dropped on, and its place across is let go of', () => {
+    const id = sequence()
+    const message = addMessage(id, { from: 'staff', to: '', toX: 333, kind: 'call', text: 'finish()', y: TOP })
+    reconnectMessage(id, message, 'to', 'ctrl')
+    const after = messageOf(id, message)
+    expect(after).toMatchObject({ to: 'ctrl', from: 'staff' })
+    expect(after.toX).toBeUndefined()
+    expect(after.operationId).toBeDefined()
+  })
+
+  it('can make a call to itself, when both ends are on one lifeline', () => {
+    const { id, message } = setUp()
+    reconnectMessage(id, message, 'from', 'ctrl')
+    expect(messageOf(id, message)).toMatchObject({ from: 'ctrl', to: 'ctrl' })
+  })
+
+  it('does nothing for the lifeline it is already on, a lifeline that is not on the diagram, or a message that is not there', () => {
+    const { id, message } = setUp()
+    write.mockClear()
+    reconnectMessage(id, message, 'to', 'ctrl')
+    reconnectMessage(id, message, 'to', 'uc') // A use case is not a lifeline.
+    reconnectMessage(id, message, 'to', 'nowhere')
+    reconnectMessage(id, 'nowhere', 'to', 'page')
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('is one undo step that puts back the message and takes away the operation it made, and redo does it again', () => {
+    const { id, message } = setUp()
+    const before = structuredClone(getModel())
+    reconnectMessage(id, message, 'to', 'page')
+    const after = structuredClone(getModel())
+    undo()
+    expect(getModel().diagrams[id].messages).toEqual(before.diagrams[id].messages)
+    expect(getModel().elements).toEqual(before.elements)
+    redo()
+    expect(getModel().diagrams[id].messages).toEqual(after.diagrams[id].messages)
+    expect(getModel().elements).toEqual(after.elements)
+  })
+
+  it('is written in one go: the class that got the operation, and the diagram', () => {
+    const { id, message } = setUp()
+    write.mockClear()
+    reconnectMessage(id, message, 'to', 'page')
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['element', 'diagram'])
+    write.mockClear()
+    reconnectMessage(id, message, 'from', 'page')
+    expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['diagram']) // Nothing was made.
   })
 })

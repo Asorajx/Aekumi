@@ -101,7 +101,8 @@ export const Message = z.object({
   to: z.string(),
   fromX: z.number().optional(),
   toX: z.number().optional(),
-  kind: z.enum(['call', 'return']),
+  // A call waits for the answer, an asynchronous message does not, and a return is the answer.
+  kind: z.enum(['call', 'async', 'return']),
   text: z.string(),
   operationId: z.string().optional(),
   // How far down it is drawn, once it was placed or moved. Without one, a message goes in its row, in the order it was added.

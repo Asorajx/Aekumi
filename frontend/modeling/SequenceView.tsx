@@ -6,7 +6,7 @@ import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
-  addBar, addClass, addElement, addMessage, deleteElement, deleteMessage, deleteSequenceItems, getModel, nudgeSequence, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
+  addBar, addClass, addElement, addMessage, deleteElement, deleteMessage, deleteSequenceItems, getModel, nudgeSequence, moveMessage, reconnectMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
@@ -94,6 +94,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const [draft, setDraft] = useState<{ from: string; fx: number; x: number; y: number } | null>(null)
   const [moving, setMoving] = useState<{ id: string; dx: number; dy: number } | null>(null)
   const [shifting, setShifting] = useState<{ id: string; y: number } | null>(null) // A message that is being dragged up or down.
+  const [reconnecting, setReconnecting] = useState<{ id: string; end: 'from' | 'to'; x: number } | null>(null) // The end of a message that is being dragged to another lifeline.
   const [barDrag, setBarDrag] = useState<{ id: string; lifeline: string; x?: number; width?: number; top: number; bottom: number } | null>(null)
   const [sizing, setSizing] = useState<{ id: string; x: number; width: number; end: number } | null>(null) // A lifeline that is being resized.
   const [menu, setMenu] = useState<{ x: number; y: number; items: ContextItem[] } | null>(null)
@@ -121,7 +122,10 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   }
   const lifelines = heads.map((n) => ({ id: n.elementId, x: headOf(n).left + headOf(n).width / 2 }))
   const messages = diagram.messages ?? []
-  const live = messages.map((m) => (shifting?.id === m.id ? { ...m, y: shifting.y } : m))
+  // While an end of a message is dragged, that end is joined to nothing and follows the pointer.
+  const live = messages.map((m) =>
+    shifting?.id === m.id ? { ...m, y: shifting.y } : reconnecting?.id === m.id ? (reconnecting.end === 'from' ? { ...m, from: '', fromX: reconnecting.x } : { ...m, to: '', toX: reconnecting.x }) : m,
+  )
   const layout = layoutSequence(lifelines, live)
   const placed = new Map(layout.messages.map((m) => [m.id, m]))
   const lifeX = new Map(lifelines.map((l) => [l.id, l.x]))
@@ -172,6 +176,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     setDraft(null)
     setMoving(null)
     setShifting(null)
+    setReconnecting(null)
     setBarDrag(null)
     setSizing(null)
     setMarquee(null)
@@ -298,6 +303,21 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
       (p) => {
         setShifting(null)
         if (Math.abs(p.y - start.y) > 3) moveMessage(diagramId, id, to(p))
+      },
+    )
+  }
+
+  // The end of a picked message can be dragged to another lifeline. Let go on a lifeline and the end is joined to it. Let go anywhere else
+  // and the message is left as it was.
+  const startReconnect = (id: string, end: 'from' | 'to', event: React.PointerEvent) => {
+    if (isPanning(event)) return
+    event.stopPropagation()
+    drag(
+      (p) => setReconnecting({ id, end, x: p.x }),
+      (p) => {
+        setReconnecting(null)
+        const target = lifelineAt(p.x)
+        if (target) reconnectMessage(diagramId, id, end, target.id)
       },
     )
   }
@@ -507,6 +527,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
       y: event.clientY,
       items: [
         { label: 'Edit', onSelect: () => editMessage(id) },
+        { label: 'Asynchronous', checked: message.kind === 'async', onSelect: () => setMessageKind(diagramId, id, message.kind === 'async' ? 'call' : 'async') },
         { label: 'Dashed', checked: message.kind === 'return', onSelect: () => setMessageKind(diagramId, id, message.kind === 'return' ? 'call' : 'return') },
         ...(message.kind === 'call'
           ? [{
@@ -577,7 +598,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const ghost = hover
 
   // The lifeline a message being drawn would reach, shown picked while it is dragged.
-  const reach = draft ? lifelineAt(draft.x) : null
+  const reach = draft ? lifelineAt(draft.x) : reconnecting ? lifelineAt(reconnecting.x) : null
 
   const editedMessage = editing?.kind === 'message' ? messages.find((m) => m.id === editing.id) : undefined
 
@@ -613,7 +634,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
                 y2={end}
                 onPointerDown={(e) => select(n.elementId, e)}
                 onPointerMove={(e) => {
-                  if (draft || moving || barDrag) return
+                  if (draft || moving || barDrag || reconnecting) return
                   keep()
                   // The arrows are beside the lifeline, or beside its outline when it is picked.
                   const picked = chosen === n.elementId
@@ -667,7 +688,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
           return (
             <rect key={b.id} className={`seq-bar${selected.includes(b.id) ? ' selected' : ''}`} x={x} y={b.top} width={b.width ?? BAR_WIDTH} height={b.bottom - b.top} onPointerDown={(e) => startBar(b.id, 'bar', e)}
               onPointerMove={(e) => {
-                if (draft || moving || barDrag) return
+                if (draft || moving || barDrag || reconnecting) return
                 keep()
                 // The arrow jumps to the anchor in the middle of the sides when it is near it.
                 const y = onGrid(at(e).y)
@@ -679,13 +700,13 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
           )
         })}
 
-        {messages.map((message) => {
+        {live.map((message) => {
           const m = placed.get(message.id)
           if (!m) return null
           const sign = m.toX >= m.fromX ? 1 : -1
           const x1 = meet(message.from, m.fromX, m.y, sign)
           const x2 = meet(message.to, m.toX, m.y, (-sign) as 1 | -1)
-          const label = labelFor(message)
+          const label = labelFor(messages.find((x) => x.id === message.id)!)
           const picked = selected.includes(message.id)
           const d = m.self
             ? `M${meet(message.from, m.fromX, m.y, 1)},${m.y} H${m.fromX + SELF_WIDTH} V${m.y + SELF_DROP} H${meet(message.to, m.toX, m.y + SELF_DROP, 1)}`
@@ -693,13 +714,19 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
           return (
             <g
               key={message.id}
-              className={`seq-message${picked ? ' selected' : ''}${message.kind === 'return' ? ' return' : ''}`}
+              className={`seq-message${picked ? ' selected' : ''}${message.kind === 'return' ? ' return' : ''}${message.kind === 'async' ? ' async' : ''}`}
               onPointerDown={(e) => startShift(message.id, e)}
               onDoubleClick={() => editMessage(message.id)}
               onContextMenu={(e) => messageMenu(message.id, e)}
             >
               <path className="seq-hit" d={d} />
-              <path className="seq-arrow" d={d} markerEnd={`url(#${message.kind === 'return' ? 'seq-return' : 'seq-call'})`} />
+              <path className="seq-arrow" d={d} markerEnd={`url(#${message.kind === 'call' ? 'seq-call' : 'seq-return'})`} />
+              {picked && selected.length === 1 && (
+                <>
+                  <circle className="seq-end" cx={m.self ? meet(message.from, m.fromX, m.y, 1) : x1} cy={m.y} r={5} onPointerDown={(e) => startReconnect(message.id, 'from', e)} />
+                  <circle className="seq-end" cx={m.self ? meet(message.to, m.toX, m.y + SELF_DROP, 1) : x2} cy={m.self ? m.y + SELF_DROP : m.y} r={5} onPointerDown={(e) => startReconnect(message.id, 'to', e)} />
+                </>
+              )}
               {editing?.id !== message.id && (
                 m.self
                   ? <text x={m.fromX + SELF_WIDTH + 8} y={m.y + SELF_DROP / 2 + 4} className="seq-label">{label}</text>
@@ -721,7 +748,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         })}
 
         {/* The arrows that show where a message can start. Dragging one starts the message. */}
-        {ghost && !draft && !moving && !barDrag && !sizing && (
+        {ghost && !draft && !moving && !barDrag && !sizing && !reconnecting && (
           <g className="seq-ghost">
             <path
               transform={`translate(${ghost.right} ${ghost.y - 11}) rotate(90 11 11) scale(0.9167)`}

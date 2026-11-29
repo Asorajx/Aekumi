@@ -1,4 +1,4 @@
-import type { Operation } from '../../shared/schema'
+import type { Message, Operation } from '../../shared/schema'
 import { ROW, TOP } from '../../shared/sequenceRows'
 import { formatOperation } from './attributeText'
 
@@ -15,7 +15,7 @@ const SELF_HEIGHT = 20
 
 type Lifeline = { id: string; x: number }
 // A message has a height of its own once it was placed or moved. Without one it goes in its row, one under the one before.
-type Item = { id: string; from: string; to: string; fromX?: number; toX?: number; kind: 'call' | 'return'; y?: number }
+type Item = { id: string; from: string; to: string; fromX?: number; toX?: number; kind: Message['kind']; y?: number }
 
 export type PlacedMessage = { id: string; y: number; fromX: number; toX: number; self: boolean; kind: Item['kind'] }
 // Where each message is drawn. A message goes from the lifeline it leaves to the

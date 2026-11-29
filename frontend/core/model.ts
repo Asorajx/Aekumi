@@ -641,10 +641,10 @@ export function resizeLifeline(diagramId: string, elementId: string, size: { x?:
 
 // Adds a message, as the index-th one, or at the end. A call to a class is a call to one of its operations, which is made
 // on that class when it is not there yet. Returns the id of the message.
-export function addMessage(diagramId: string, message: { from: string; to: string; fromX?: number; toX?: number; kind?: 'call' | 'return'; text: string; y?: number }, index?: number) {
+export function addMessage(diagramId: string, message: { from: string; to: string; fromX?: number; toX?: number; kind?: Message['kind']; text: string; y?: number }, index?: number) {
   const messages = withHeights(model.diagrams[diagramId].messages ?? [])
   const kind = message.kind ?? 'call'
-  const { operationId, ops, back } = kind === 'call' ? operationFor(message.to, message.text) : { operationId: undefined, ops: [], back: [] }
+  const { operationId, ops, back } = kind !== 'return' ? operationFor(message.to, message.text) : { operationId: undefined, ops: [], back: [] }
   const added: Message = { id: uid(), from: message.from, to: message.to, ...(message.fromX === undefined ? {} : { fromX: onGrid(message.fromX) }), ...(message.toX === undefined ? {} : { toX: onGrid(message.toX) }), kind, text: message.text, ...(operationId ? { operationId } : {}), ...(message.y === undefined ? {} : { y: onGrid(message.y) }) }
   const at = index === undefined ? messages.length : Math.max(0, Math.min(index, messages.length))
   saveMessages(diagramId, [...messages.slice(0, at), added, ...messages.slice(at)], { ops, back })
@@ -659,7 +659,7 @@ export function updateMessage(diagramId: string, messageId: string, text: string
   const receiver = model.elements[message.to]
   let extra: { ops: Op[]; back: Op[] } = { ops: [], back: [] }
   let operationId = message.operationId
-  if (message.kind === 'call' && receiver?.type === 'class') {
+  if (message.kind !== 'return' && receiver?.type === 'class') {
     const operation = receiver.properties.operations.find((o) => o.id === operationId)
     if (operation) {
       const next = parseOperation(text, operation)
@@ -682,14 +682,40 @@ export function moveMessage(diagramId: string, messageId: string, height: number
   saveMessages(diagramId, messages.map((m) => (m.id === messageId ? { ...m, y } : m)))
 }
 
-// Makes a message a call or a return. A call to a class is a call to one of its operations, and a return is only text.
-export function setMessageKind(diagramId: string, messageId: string, kind: 'call' | 'return') {
+// Makes a message a call, an asynchronous message or a return. A call to a class, of either kind, is a call to one of its operations, and a
+// return is only text.
+export function setMessageKind(diagramId: string, messageId: string, kind: Message['kind']) {
   const messages = model.diagrams[diagramId].messages ?? []
   const message = messages.find((m) => m.id === messageId)
   if (!message || message.kind === kind) return
   const { operationId: _operation, ...rest } = message
-  const { operationId, ops, back } = kind === 'call' ? operationFor(message.to, message.text) : { operationId: undefined, ops: [], back: [] }
+  const { operationId, ops, back } = kind !== 'return' ? operationFor(message.to, message.text) : { operationId: undefined, ops: [], back: [] }
   saveMessages(diagramId, messages.map((m) => (m.id === messageId ? { ...rest, kind, ...(operationId ? { operationId } : {}) } : m)), { ops, back })
+}
+
+// Joins one end of a message to another lifeline. The message keeps its place, its kind and the words it was showing. A call to a class is
+// a call to one of its operations, so a call that reaches a new class is a call to the operation of that name there, which is made when
+// it is not there yet. A call that reaches something that is not a class has no operation. The sending end, and a return, have none to
+// change. An end that was joined to nothing is joined, and lets go of the place it had across. It is one undo step.
+export function reconnectMessage(diagramId: string, messageId: string, end: 'from' | 'to', lifelineId: string) {
+  const diagram = model.diagrams[diagramId]
+  const placed = withHeights(diagram.messages ?? [])
+  const message = placed.find((m) => m.id === messageId)
+  if (!message || message[end] === lifelineId || !diagram.nodes.some((n) => n.elementId === lifelineId)) return
+  const { fromX, toX, ...rest } = message
+  const moved: Message = { ...rest, ...(end === 'to' ? { fromX } : { toX }), [end]: lifelineId }
+  for (const key of ['fromX', 'toX'] as const) if (moved[key] === undefined) delete moved[key]
+  let extra: { ops: Op[]; back: Op[] } = { ops: [], back: [] }
+  if (end === 'to' && message.kind !== 'return') {
+    const old = model.elements[message.to]
+    const words = labelOf(message, old?.type === 'class' ? old.properties.operations : [])
+    const { operationId, ...found } = operationFor(lifelineId, words)
+    delete moved.operationId
+    moved.text = words
+    if (operationId) moved.operationId = operationId
+    extra = found
+  }
+  saveMessages(diagramId, placed.map((m) => (m.id === messageId ? moved : m)), extra)
 }
 
 export function deleteMessage(diagramId: string, messageId: string) {
