@@ -624,6 +624,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
                 onContextMenu={(e) => lifelineMenu(n.elementId, e)}
               />
               <g className={`seq-head${chosen === n.elementId ? ' chosen' : ''}`} onPointerDown={(e) => { chooseLifeline(n.elementId); startMove(n.elementId, e) }} onContextMenu={(e) => headMenu(n.elementId, e)} onDoubleClick={() => editName(n.elementId)}>
+                {el.description && <title>{el.description}</title>}
                 {el.type === 'actor' ? (
                   <>
                     <rect x={head.left} y={head.top} width={head.width} height={56} fill="transparent" />

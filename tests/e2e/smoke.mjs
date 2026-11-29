@@ -1609,6 +1609,12 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   await name.press('Escape')
   assert.equal(await name.inputValue(), 'Customer', 'Escape should put the name back')
   await panel.getByLabel('Description').fill('Who buys')
+  // The description shows when the box is hovered, as its tooltip, and a box with none has no tooltip.
+  const boxOf = classNodes.nth(0).locator('.class-node')
+  await eventually(async () => (await boxOf.getAttribute('title')) === 'Who buys', 'the description should be the tooltip of the box')
+  await panel.getByLabel('Description').fill('')
+  await eventually(async () => (await boxOf.getAttribute('title')) === null, 'a box with no description should have no tooltip')
+  await panel.getByLabel('Description').fill('Who buys')
   const stereotype = panel.getByLabel('Stereotype')
   await stereotype.fill('value object')
   await stereotype.press('Enter')

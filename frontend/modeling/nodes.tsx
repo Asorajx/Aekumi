@@ -334,7 +334,7 @@ export function ClassNode({ data, selected }: NodeProps) {
   )
 
   return (
-    <div ref={box} className={`class-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} onDoubleClick={editOnDoubleClick} {...editOnClick} {...hover}>
+    <div ref={box} title={el.description || undefined} className={`class-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} onDoubleClick={editOnDoubleClick} {...editOnClick} {...hover}>
       <Anchors />
       <Resizer visible={selected} onResize={onResize} content={box} />
       <div className="class-head">
@@ -394,7 +394,7 @@ export function ArchNode({ data, selected }: NodeProps) {
   }
 
   return (
-    <div ref={box} className={`arch-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
+    <div ref={box} title={el.description || undefined} className={`arch-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
       <Anchors />
       <Resizer visible={selected} onResize={onResize} content={box} />
       <div className="arch-type">{TYPE_LABELS[el.type]}</div>
@@ -479,7 +479,7 @@ export function UseCaseNode({ data, selected }: NodeProps) {
   }
 
   return (
-    <div ref={box} className={`usecase-node ${el.type}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
+    <div ref={box} title={el.description || undefined} className={`usecase-node ${el.type}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
       {el.type !== 'system_boundary' && <Anchors oval={el.type === 'use_case'} />}
       {el.type !== 'actor' && <Resizer visible={selected} onResize={onResize} content={box} />}
       {el.type === 'actor' && <ActorFigure />}
