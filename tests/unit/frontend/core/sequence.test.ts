@@ -1,7 +1,7 @@
-import { TOP, ROW } from '../../../../frontend/modeling/sequence'
+import { labelOf, TOP, ROW } from '../../../../frontend/modeling/sequence'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Operation, Snapshot } from '../../../../shared/schema'
-import { addBar, addDiagram, deleteElement, deleteSequenceItems, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage } from '../../../../frontend/core/model'
+import { addBar, addDiagram, deleteElement, deleteSequenceItems, updateMember, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage } from '../../../../frontend/core/model'
 
 
 /* =========================
@@ -302,5 +302,81 @@ describe('deleting a lifeline from the model', () => {
     deleteElement('page')
     expect(write).toHaveBeenCalledTimes(1)
     expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['elementDelete', 'diagram'])
+  })
+})
+
+
+/* =========================
+   The operation of a call whose receiver is deleted
+   ========================= */
+
+describe('a call whose receiving lifeline is deleted from the model', () => {
+  const call = (id: string) => getModel().diagrams[id].messages!.find((m) => m.to === 'ctrl' || (m.to === '' && m.kind === 'call' && m.text.startsWith('finish')))!
+  const setUp = () => {
+    const id = sequence()
+    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP })
+    return id
+  }
+
+  it('forgets the operation, which went with the class, and keeps the arrow and the words', () => {
+    const id = setUp()
+    const before = getModel().diagrams[id].messages![0]
+    expect(before.operationId).toBe('op1')
+    const label = labelOf(before, operationsOf('ctrl'))
+    deleteElement('ctrl')
+    const after = getModel().diagrams[id].messages![0]
+    expect(after.operationId).toBeUndefined() // Nothing is left pointing at an operation that is gone.
+    expect(after).toMatchObject({ from: 'page', to: '', kind: 'call', id: before.id }) // Still an arrow, free at the end.
+    expect(labelOf(after, [])).toBe(label)
+    expect(call(id).text).toBe(label)
+  })
+
+  it('keeps the words that were showing when the operation had been renamed since the message was written', () => {
+    const id = setUp()
+    updateMember('ctrl', 'operations', 'op1', { name: 'complete' })
+    const label = labelOf(getModel().diagrams[id].messages![0], operationsOf('ctrl'))
+    expect(label).toContain('complete')
+    deleteElement('ctrl')
+    expect(labelOf(getModel().diagrams[id].messages![0], [])).toBe(label)
+  })
+
+  it('is one undo step that brings back the operation and the original words', () => {
+    const id = setUp()
+    const before = structuredClone(getModel().diagrams[id].messages)
+    deleteElement('ctrl')
+    undo()
+    expect(getModel().diagrams[id].messages).toEqual(before)
+    expect(getModel().diagrams[id].messages![0].operationId).toBe('op1')
+  })
+
+  it('forgets it too when the lifeline was taken off the diagram first and the class is deleted afterwards', () => {
+    const id = setUp()
+    const label = labelOf(getModel().diagrams[id].messages![0], operationsOf('ctrl'))
+    removeFromDiagram(id, 'ctrl')
+    deleteElement('ctrl')
+    const after = getModel().diagrams[id].messages![0]
+    expect(after.operationId).toBeUndefined()
+    expect(after.text).toBe(label)
+    undo()
+    expect(getModel().diagrams[id].messages![0]).toMatchObject({ to: '', operationId: 'op1' }) // Back to a message whose lifeline was only taken off.
+  })
+
+  it('keeps the operation when the lifeline is only taken off the diagram, because the class is still there', () => {
+    const id = setUp()
+    removeFromDiagram(id, 'ctrl')
+    expect(getModel().diagrams[id].messages![0]).toMatchObject({ to: '', operationId: 'op1' })
+  })
+
+  it('keeps the operation of a call when the sender is deleted, because the receiver is still there', () => {
+    const id = setUp()
+    deleteElement('page')
+    expect(getModel().diagrams[id].messages![0]).toMatchObject({ from: '', to: 'ctrl', operationId: 'op1' })
+  })
+
+  it('leaves a return, which has no operation, as it was', () => {
+    const id = sequence()
+    addMessage(id, { from: 'ctrl', to: 'page', kind: 'return', text: 'done', y: TOP })
+    deleteElement('page')
+    expect(getModel().diagrams[id].messages![0]).toMatchObject({ kind: 'return', text: 'done', from: 'ctrl', to: '' })
   })
 })

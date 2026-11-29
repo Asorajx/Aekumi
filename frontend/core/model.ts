@@ -7,6 +7,7 @@ import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { LOOK_KEYS } from '../../shared/lineLooks'
 import { isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
 import { parseOperation } from '../modeling/attributeText'
+import { labelOf } from '../modeling/sequence'
 import { onGrid } from '../../shared/grid'
 import { ROW, TOP } from '../../shared/sequenceRows'
 import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, DiagramNode, Message, DiagramType, Element, LineLook, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
@@ -467,6 +468,24 @@ export function sizeNodes(diagramId: string, changes: { elementId: string; width
   run(made.map((m) => m.forward), made.map((m) => m.back))
 }
 
+// A call to a class is a call to one of its operations. When the class is deleted its operations go with it, so a call to it forgets
+// the operation and keeps the words it was showing, which are the operation as it was.
+function forgetOperations<T extends Omit<Diagram, 'nodes'>>(diagram: T, before: Message[] | undefined, receiverId: string): T {
+  const receiver = model.elements[receiverId]
+  const operations = receiver?.type === 'class' ? receiver.properties.operations : []
+  if (!diagram.messages) return diagram
+  return {
+    ...diagram,
+    messages: diagram.messages.map((m) => {
+      const original = before?.find((b) => b.id === m.id)
+      // A call whose lifeline was taken off the diagram earlier has no receiver any more, but still names the operation.
+      if (!original?.operationId || (original.to !== receiverId && !operations.some((o) => o.id === original.operationId))) return m
+      const { operationId: _gone, ...kept } = m
+      return { ...kept, text: labelOf(original, operations) }
+    }),
+  }
+}
+
 // The diagram with the messages and bars that were on a lifeline left where they were, joined to nothing. It is nothing when
 // the lifeline had none.
 const LIFELINE_WIDTH = 160
@@ -658,8 +677,12 @@ export function deleteElement(elementId: string) {
   const nodes = Object.values(model.diagrams).flatMap((d) => d.nodes.filter((n) => n.elementId === elementId).map((n) => nodeOp(d.id, n)))
   const tasks = Object.values(model.tasks).filter((t) => t.elementIds.includes(elementId))
   // The messages and bars of a sequence diagram that mention the element stay, joined to nothing, where the lifeline was.
-  const sequences = Object.values(model.diagrams).filter((d) => detach(d, elementId))
-  const without = (d: Diagram): Op => ({ t: 'diagram', diagram: detach(d, elementId)! })
+  const changed = (d: Diagram) => {
+    const next = forgetOperations(detach(d, elementId) ?? omitNodes(d), d.messages, elementId)
+    return JSON.stringify(next) === JSON.stringify(omitNodes(d)) ? null : next
+  }
+  const sequences = Object.values(model.diagrams).filter((d) => changed(d))
+  const without = (d: Diagram): Op => ({ t: 'diagram', diagram: changed(d)! })
   run(
     [{ t: 'elementDelete', id: elementId }, ...sequences.map(without)],
     [
