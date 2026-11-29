@@ -4,6 +4,8 @@ import {
 } from '@xyflow/react'
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
+import { align, distribute } from '../../shared/align'
+import type { Alignment, Box, Move } from '../../shared/align'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
 import { ARCH_TYPES, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
 import type { Relationship } from '../../shared/schema'
@@ -13,7 +15,7 @@ import {
   acceptSuggestions, addClass, addElement, addRelationship, deleteElement, deleteRelationship, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setStereotype, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
-import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
+import { ChevronDownIcon, PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import { describeUsage } from '../core/usage'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
@@ -101,6 +103,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
   const [snap] = useSnap()
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const [addMenu, setAddMenu] = useState<{ x: number; y: number } | null>(null)
+  const [arrangeMenu, setArrangeMenu] = useState<{ x: number; y: number; kind: 'align' | 'distribute' } | null>(null)
   const [paneMenu, setPaneMenu] = useState<{ x: number; y: number; at: { x: number; y: number } } | null>(null)
   const [renameId, setRenameId] = useState<string | null>(null)
 
@@ -437,6 +440,11 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
       const start = dragStarts.current.get(n.id)
       return { elementId: n.id, ...(start ? dragPlace(start, n.position) : n.position) }
     })
+    commitMoves(moves, key)
+  }
+
+  // Saves boxes at new places as one step. The lines on them keep clear of the boxes, as they do when a box is dragged.
+  const commitMoves = (moves: { elementId: string; x: number; y: number }[], key?: string) => {
     const before: Record<string, Rect> = {}
     const after: Record<string, Rect> = {}
     for (const node of getModel().diagrams[diagramId].nodes) {
@@ -475,6 +483,19 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
   // Only connections the rules allow can be drawn, and none snap to an anchor while Ctrl is held.
   const isValidConnection = (c: Connection | Edge) =>
     !ctrlRef.current && c.source !== c.target && allowedRelationshipTypes(elements[c.source].type, elements[c.target].type).length > 0
+
+  // Align and Distribute work on the boxes that are picked, by their size as drawn, and are one undo step each.
+  const pickedBoxes = nodes.filter((n) => n.selected && n.type !== 'suggested').length
+  const arrange = (moves: (boxes: Box[]) => Move[]) => {
+    const boxes = nodes.flatMap((n): Box[] => (n.selected && n.type !== 'suggested' && n.measured?.width && n.measured.height ? [{ id: n.id, x: n.position.x, y: n.position.y, width: n.measured.width, height: n.measured.height }] : []))
+    commitMoves(moves(boxes).map((m) => ({ elementId: m.id, x: m.x, y: m.y })))
+  }
+  const alignItem = (label: string, how: Alignment): ContextItem => ({ label, onSelect: () => arrange((boxes) => align(boxes, how)) })
+  const alignItems: ContextItem[] = [alignItem('Left', 'left'), alignItem('Centre', 'centre'), alignItem('Right', 'right'), 'separator', alignItem('Top', 'top'), alignItem('Middle', 'middle'), alignItem('Bottom', 'bottom')]
+  const distributeItems: ContextItem[] = [
+    { label: 'Horizontally', onSelect: () => arrange((boxes) => distribute(boxes, 'horizontal')) },
+    { label: 'Vertically', onSelect: () => arrange((boxes) => distribute(boxes, 'vertical')) },
+  ]
 
   // What can be added: new elements, then the ones that exist but are not on this diagram. With a point they
   // go there, snapped to the grid when snapping is on, and without one they step down from the others.
@@ -561,6 +582,15 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         )}
         <button className="icon-button" aria-label="Undo" disabled={!canUndo} onClick={undo}><UndoIcon /></button>
         <button className="icon-button" aria-label="Redo" disabled={!canRedo} onClick={redo}><RedoIcon /></button>
+        <span className="toolbar-divider" role="separator" aria-orientation="vertical" />
+        <button className="button button-menu" aria-haspopup="menu" disabled={pickedBoxes < 2} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'align' })}>
+          Align
+          <ChevronDownIcon />
+        </button>
+        <button className="button button-menu" aria-haspopup="menu" disabled={pickedBoxes < 3} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'distribute' })}>
+          Distribute
+          <ChevronDownIcon />
+        </button>
       </header>
       <ConnectingContext.Provider value={setConnecting}>
       <ReactFlow
@@ -649,6 +679,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         <Sheet page={page} grid={grid} />
       </ReactFlow>
       </ConnectingContext.Provider>
+      {arrangeMenu && <ContextMenu x={arrangeMenu.x} y={arrangeMenu.y} items={arrangeMenu.kind === 'align' ? alignItems : distributeItems} onClose={() => setArrangeMenu(null)} />}
       {addMenu && <ContextMenu x={addMenu.x} y={addMenu.y} items={addItems()} onClose={() => setAddMenu(null)} />}
       {paneMenu && <ContextMenu x={paneMenu.x} y={paneMenu.y} items={paneItems(paneMenu.at)} onClose={() => setPaneMenu(null)} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.id)} onClose={() => setMenu(null)} />}

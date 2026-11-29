@@ -20,6 +20,22 @@
   background: var(--surface);
 }
 
+/* A thin line between groups of buttons in the toolbar. */
+.toolbar-divider {
+  align-self: center;
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-1);
+  background: var(--border);
+}
+
+/* A button that opens a list, with an arrow after its name. */
+.button-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 /* The Add button comes first, then Undo and Redo. */
 .button-add {
   display: inline-flex;

@@ -1287,6 +1287,113 @@ await menuClick('undo')
 await eventually(async () => (await pickedPath.getAttribute('d')) === pathBeforeMove, 'Undo should put the end back')
 await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
 
+// Align and Distribute sit in the toolbar after Undo and Redo. Align needs two boxes picked and Distribute three. Each one is a single
+// undo step, lines follow the boxes, and boxes line up by their edges and centres whatever their size.
+{
+  const align = page.getByRole('button', { name: 'Align', exact: true })
+  const distribute = page.getByRole('button', { name: 'Distribute', exact: true })
+  const boxes = () => classNodes.evaluateAll((els) => els.map((el) => el.closest('.react-flow__node').getBoundingClientRect().toJSON()))
+  const scale = async () => Number((await page.locator('.react-flow__viewport').getAttribute('style')).match(/scale\(([\d.]+)\)/)[1])
+  const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) <= tolerance, `${message}: ${a} and ${b} differ by more than ${tolerance}`)
+  const arrangeBy = async (button, item) => {
+    await button.click()
+    await page.getByRole('menuitem', { name: item, exact: true }).click()
+    await page.waitForTimeout(250)
+  }
+  const linePath = () => page.locator('.react-flow__edge-path').first().getAttribute('d')
+
+  await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
+  assert.equal((await align.isDisabled()) && (await distribute.isDisabled()), true, 'both should be off with nothing picked')
+  // A point of a box that no other box lies over, so a click picks that box.
+  const freePoint = (i) => classNodes.nth(i).evaluate((node) => {
+    const box = node.getBoundingClientRect()
+    for (let y = 8; y < box.height; y += 8)
+      for (let x = 8; x < box.width; x += 8) {
+        const top = document.elementsFromPoint(box.x + x, box.y + y).find((el) => el.classList.contains('react-flow__node'))
+        if (top === node) return { x: box.x + x, y: box.y + y }
+      }
+    return null
+  })
+  const pick = async (i, modifiers = []) => {
+    const at = await freePoint(i)
+    await page.keyboard.down('Shift') // Held only when adding to what is picked.
+    await page.keyboard.up('Shift')
+    if (modifiers.length) await page.keyboard.down('Shift')
+    await page.mouse.click(at.x, at.y)
+    if (modifiers.length) await page.keyboard.up('Shift')
+  }
+  await pick(0)
+  assert.equal(await align.isDisabled(), true, 'Align needs two boxes picked')
+  await pick(1, ['Shift'])
+  await eventually(async () => !(await align.isDisabled()), 'Align should be on with two boxes picked')
+  assert.equal(await distribute.isDisabled(), true, 'Distribute needs three boxes picked')
+  await pick(2, ['Shift'])
+  await eventually(async () => !(await distribute.isDisabled()), 'Distribute should be on with three boxes picked')
+
+  // Each way of lining up, by the size of the boxes. Positions are on a grid of 10, so an edge can be half a step out.
+  const k = await scale()
+  const slack = 5 * k + 1.5
+  const pathBefore = await linePath()
+  const original = await boxes()
+  await arrangeBy(align, 'Left')
+  let now = await boxes()
+  for (const b of now) near(b.left, Math.min(...original.map((o) => o.left)), slack, 'Left should line the left edges up')
+  assert.notEqual(await linePath(), pathBefore, 'the line should follow the boxes')
+  await menuClick('undo')
+  await eventually(async () => (await boxes()).every((b, i) => Math.abs(b.left - original[i].left) < 1 && Math.abs(b.top - original[i].top) < 1), 'one Undo should put every box back')
+  await eventually(async () => (await linePath()) === pathBefore, 'one Undo should put the line back')
+
+  await arrangeBy(align, 'Right')
+  now = await boxes()
+  for (const b of now) near(b.right, Math.max(...original.map((o) => o.right)), slack, 'Right should line the right edges up')
+  await arrangeBy(align, 'Centre')
+  now = await boxes()
+  const centres = now.map((b) => (b.left + b.right) / 2)
+  near(Math.max(...centres), Math.min(...centres), slack, 'Centre should line the centres up')
+  await arrangeBy(align, 'Top')
+  now = await boxes()
+  for (const b of now) near(b.top, Math.min(...now.map((o) => o.top)), slack, 'Top should line the top edges up')
+  await arrangeBy(align, 'Bottom')
+  now = await boxes()
+  for (const b of now) near(b.bottom, Math.max(...now.map((o) => o.bottom)), slack, 'Bottom should line the bottom edges up')
+  await arrangeBy(align, 'Middle')
+  now = await boxes()
+  const middles = now.map((b) => (b.top + b.bottom) / 2)
+  near(Math.max(...middles), Math.min(...middles), slack, 'Middle should line the middles up')
+
+  // Distribute: the same gap between one box and the next. The first and last stay where they are.
+  // Undo until the boxes are back where they began. A step that moved nothing is not a step, so the count is not fixed.
+  for (let i = 0; i < 8; i++) {
+    if ((await boxes()).every((b, j) => Math.abs(b.left - original[j].left) < 1 && Math.abs(b.top - original[j].top) < 1)) break
+    await menuClick('undo')
+    await page.waitForTimeout(150)
+  }
+  await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
+  await pick(0)
+  await pick(1, ['Shift'])
+  await pick(2, ['Shift'])
+  const spread = await boxes()
+  const gapsOf = (list) => {
+    const sorted = [...list].sort((a, b) => a.left - b.left)
+    return sorted.slice(1).map((b, i) => b.left - sorted[i].right)
+  }
+  await arrangeBy(distribute, 'Horizontally')
+  const evened = await boxes()
+  const gaps = gapsOf(evened)
+  near(Math.max(...gaps), Math.min(...gaps), 10 * k + 1.5, 'Horizontally should leave the same gap between boxes')
+  const byLeft = (list) => [...list].sort((a, b) => a.left - b.left)
+  near(byLeft(evened)[0].left, byLeft(spread)[0].left, 1, 'the first box should stay')
+  near(byLeft(evened)[2].left, byLeft(spread)[2].left, 1, 'the last box should stay')
+  await menuClick('undo')
+  await eventually(async () => (await boxes()).every((b, i) => Math.abs(b.left - spread[i].left) < 1), 'one Undo should put every box back')
+  await arrangeBy(distribute, 'Vertically')
+  const downs = [...(await boxes())].sort((a, b) => a.top - b.top)
+  const vgaps = downs.slice(1).map((b, i) => b.top - downs[i].bottom)
+  near(Math.max(...vgaps), Math.min(...vgaps), 10 * k + 1.5, 'Vertically should leave the same gap between boxes')
+  await menuClick('undo')
+  await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
+}
+
 // The sidebar edge drags wider, resets on double-click, and nudges with the arrow keys.
 const sidebarWidth = async () => Math.round((await page.locator('.sidebar').boundingBox()).width)
 const edge = await page.locator('.resizer').boundingBox()
