@@ -367,6 +367,92 @@
   font-size: var(--text-sm);
 }
 
+/* The diagram with the properties panel beside it. */
+.canvas-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.canvas-row > .diagram {
+  min-width: 0;
+}
+
+.properties .panel-note {
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+}
+
+/* A switch in the panel is a box and its name on one line. */
+.properties label.panel-check {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The two boxes a line joins, from the start to the end. */
+.panel-ends {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.properties .panel-check input {
+  width: auto;
+}
+
+.panel-usages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.panel-usages summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.panel-usages summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel-usages summary svg {
+  transition: transform var(--transition);
+}
+
+.panel-usages[open] summary svg {
+  transform: rotate(90deg);
+}
+
+/* A place an element is used, which opens it. */
+.panel-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 3px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.panel-link:hover {
+  background: var(--surface-raised);
+}
+
+.panel-link[aria-current] {
+  font-weight: 600;
+}
+
+.panel-link-detail {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
 .attribute-row {
   display: flex;
   align-items: center;

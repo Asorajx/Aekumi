@@ -5,7 +5,8 @@ import TaskPanel from '../scrumban/TaskPanel'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { DIAGRAM_TYPES } from '../../shared/schema'
 import { addDiagram, useModel } from '../core/model'
-import { useSidebarWidth } from '../core/viewSettings'
+import { usePropertiesPanel, useSidebarWidth } from '../core/viewSettings'
+import PropertiesPanel from '../modeling/PropertiesPanel'
 import Resizer from './Resizer'
 import Sidebar from './Sidebar'
 
@@ -27,6 +28,7 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   const [selectedTask, setSelectedTask] = useState<string | null>(null)
   const [sidebarWidth, setSidebarWidth] = useSidebarWidth()
+  const [panel] = usePropertiesPanel()
 
   // Choosing an element in the sidebar opens a diagram that has it, selects it and brings it into view.
   const showElement = (id: string, diagramId?: string) => {
@@ -63,7 +65,12 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
           : activeId
             ? (() => {
                 const { View } = DIAGRAM_VIEWS[diagrams[activeId].type]
-                return <View key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} onOpenDiagram={onOpenId} onShowElement={showElement} />
+                return (
+                  <div className="canvas-row">
+                    <View key={activeId} diagramId={activeId} focus={focus} onSelect={setSelected} onOpenTask={openTask} onOpenDiagram={onOpenId} onShowElement={showElement} />
+                    {panel && <PropertiesPanel diagramId={activeId} onShowElement={showElement} onOpenTask={openTask} />}
+                  </div>
+                )
               })()
             : (
               <div className="empty">

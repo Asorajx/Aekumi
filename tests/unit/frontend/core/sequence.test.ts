@@ -1,7 +1,7 @@
 import { labelOf, TOP, ROW } from '../../../../frontend/modeling/sequence'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Operation, Snapshot } from '../../../../shared/schema'
-import { addBar, addDiagram, deleteElement, deleteSequenceItems, updateMember, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage } from '../../../../frontend/core/model'
+import { addBar, addDiagram, deleteElement, deleteSequenceItems, updateMember, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage, removeMember, setCompartment, addMember } from '../../../../frontend/core/model'
 
 
 /* =========================
@@ -378,5 +378,90 @@ describe('a call whose receiving lifeline is deleted from the model', () => {
     addMessage(id, { from: 'ctrl', to: 'page', kind: 'return', text: 'done', y: TOP })
     deleteElement('page')
     expect(getModel().diagrams[id].messages![0]).toMatchObject({ kind: 'return', text: 'done', from: 'ctrl', to: '' })
+  })
+})
+
+
+/* =========================
+   An operation that is deleted
+   ========================= */
+
+describe('a call to an operation that is deleted', () => {
+  const setUp = () => {
+    const id = sequence()
+    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP })
+    addMessage(id, { from: 'staff', to: 'page', kind: 'call', text: 'open()', y: TOP + ROW })
+    return id
+  }
+  const calls = (id: string) => getModel().diagrams[id].messages!
+
+  it('forgets the operation, which is gone, and keeps the arrow and the words', () => {
+    const id = setUp()
+    const before = calls(id)[0]
+    const label = labelOf(before, operationsOf('ctrl'))
+    removeMember('ctrl', 'operations', 'op1')
+    expect(operationsOf('ctrl')).toEqual([])
+    expect(calls(id)[0].operationId).toBeUndefined() // Nothing is left pointing at the operation.
+    expect(calls(id)[0]).toMatchObject({ id: before.id, from: 'page', to: 'ctrl', kind: 'call' }) // The arrow stays on its lifelines.
+    expect(labelOf(calls(id)[0], operationsOf('ctrl'))).toBe(label)
+  })
+
+  it('keeps the words that were showing when the operation had been renamed since the message was written', () => {
+    const id = setUp()
+    updateMember('ctrl', 'operations', 'op1', { name: 'complete' })
+    const label = labelOf(calls(id)[0], operationsOf('ctrl'))
+    expect(label).toContain('complete')
+    removeMember('ctrl', 'operations', 'op1')
+    expect(labelOf(calls(id)[0], operationsOf('ctrl'))).toBe(label)
+  })
+
+  it('is one undo step that brings back the operation and the original reference', () => {
+    const id = setUp()
+    const messages = structuredClone(calls(id))
+    removeMember('ctrl', 'operations', 'op1')
+    undo()
+    expect(calls(id)).toEqual(messages)
+    expect(calls(id)[0].operationId).toBe('op1')
+    expect(operationsOf('ctrl').map((o) => o.id)).toEqual(['op1'])
+  })
+
+  it('does the same when the operations are hidden, which clears them all', () => {
+    const id = setUp()
+    const label = labelOf(calls(id)[0], operationsOf('ctrl'))
+    setCompartment('ctrl', 'operations', false)
+    expect(calls(id)[0].operationId).toBeUndefined()
+    expect(labelOf(calls(id)[0], [])).toBe(label)
+    undo()
+    expect(calls(id)[0].operationId).toBe('op1')
+  })
+
+  it('leaves the calls to other operations, and the other messages, as they were', () => {
+    const id = setUp()
+    const other = addMember('ctrl', 'operations', { name: 'cancel', params: '', type: 'void' })
+    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'cancel()', y: TOP + 2 * ROW })
+    removeMember('ctrl', 'operations', 'op1')
+    expect(calls(id)[1]).toMatchObject({ from: 'staff', to: 'page', text: 'open()' })
+    expect(calls(id)[2].operationId).toBe(other)
+  })
+
+  it('is written with the class in one go, and an operation that no call uses writes only the class', () => {
+    const id = setUp()
+    const extra = addMember('ctrl', 'operations', { name: 'unused', params: '', type: '' })
+    write.mockClear()
+    removeMember('ctrl', 'operations', extra)
+    expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['element'])
+    write.mockClear()
+    removeMember('ctrl', 'operations', 'op1')
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['element', 'diagram'])
+    expect(calls(id)).toHaveLength(2)
+  })
+
+  it('does not touch the messages when an attribute is deleted', () => {
+    setUp()
+    const attribute = addMember('ctrl', 'attributes', { name: 'count', type: 'int' })
+    write.mockClear()
+    removeMember('ctrl', 'attributes', attribute)
+    expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['element'])
   })
 })

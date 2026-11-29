@@ -1,6 +1,6 @@
 import type { ActionId } from '../../shared/actions'
 import { redo, undo, useHistoryState, useModel } from '../core/model'
-import { useGrid, useSnap, useTheme } from '../core/viewSettings'
+import { useGrid, usePropertiesPanel, useSnap, useTheme } from '../core/viewSettings'
 import { runViewCommand } from '../modeling/viewCommands'
 import type { MenuSpec } from './MenuBar'
 
@@ -21,6 +21,7 @@ export function useMenus(): MenuSpec[] {
   const [grid, setGrid] = useGrid()
   const [snap, setSnap] = useSnap()
   const [theme, setTheme] = useTheme()
+  const [panel, setPanel] = usePropertiesPanel()
   const open = model.file !== null
 
   return [
@@ -51,6 +52,7 @@ export function useMenus(): MenuSpec[] {
         { label: 'Grid', onSelect: () => setGrid(!grid), checked: grid, disabled: !open },
         { label: 'Snap to grid', onSelect: () => setSnap(!snap), checked: snap, disabled: !open },
         { label: 'Dark theme', onSelect: () => setTheme(theme === 'dark' ? 'light' : 'dark'), checked: theme === 'dark' },
+        { label: 'Properties panel', onSelect: () => setPanel(!panel), checked: panel, disabled: !open },
         'separator',
         { label: 'Zoom in', shortcut: `${mod}=`, onSelect: () => runViewCommand('zoomIn'), disabled: !open },
         { label: 'Zoom out', shortcut: `${mod}-`, onSelect: () => runViewCommand('zoomOut'), disabled: !open },

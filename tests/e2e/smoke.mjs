@@ -306,6 +306,21 @@ assert.equal(await page.getByLabel('Title').inputValue(), 'Build checkout', 'cho
 await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
 await page.locator('.class-node').waitFor()
 
+// The properties panel lists the tasks of the element too, and choosing one opens it on the board. It is closed again afterwards, since
+// it stays as it was left.
+await page.getByRole('button', { name: 'Properties', exact: true }).click()
+{
+  const taskLink = page.locator('aside.properties[aria-label="Properties"]').getByRole('button', { name: /Build checkout/ })
+  await taskLink.waitFor()
+  assert.match(await taskLink.innerText(), /Task/, 'a linked task should be listed as a task')
+  await taskLink.click()
+  await page.getByRole('region', { name: 'In Progress' }).waitFor()
+  assert.equal(await page.getByLabel('Title').inputValue(), 'Build checkout')
+}
+await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
+await page.getByRole('button', { name: 'Properties', exact: true }).click()
+await page.locator('aside.properties[aria-label="Properties"]').waitFor({ state: 'detached' })
+
 // Deleting the element drops the link; undo brings it back.
 await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
 await page.locator('.class-node').click({ button: 'right' })
@@ -903,6 +918,23 @@ await page.keyboard.press('ArrowDown')
 await eventually(async () => (await messageLine()) !== lineBefore, 'an arrow key should move the picked messages')
 await menuClick('undo')
 await eventually(async () => (await messageLine()) === lineBefore, 'the move should undo in one step')
+// The properties panel says what kind of thing a picked message or bar is.
+await page.getByRole('button', { name: 'Properties', exact: true }).click()
+{
+  const panel = page.locator('aside.properties[aria-label="Properties"]')
+  await page.keyboard.press('Escape')
+  await page.locator('.seq-message').first().click({ force: true })
+  await panel.getByText('Message', { exact: true }).waitFor()
+  assert.equal(await panel.getByText('Nothing selected').count(), 0, 'a picked message should not say nothing is selected')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Add activation bar', exact: true }).click()
+  await panel.getByText('Activation bar', { exact: true }).waitFor()
+  await menuClick('undo')
+  await page.keyboard.press('Escape')
+}
+await page.getByRole('button', { name: 'Properties', exact: true }).click()
+await page.locator('aside.properties[aria-label="Properties"]').waitFor({ state: 'detached' })
 // Delete from model on the lifeline that receives the messages takes the lifeline, leaves the messages where they were, and one Undo
 // brings it all back. The checks of the project file below show that it was saved the same way.
 await page.keyboard.press('Escape')
@@ -917,6 +949,22 @@ await menuClick('undo')
 await eventually(async () => (await page.locator('.seq-head').count()) === lifelinesBefore, 'one Undo should bring the lifeline back')
 await eventually(async () => (await messageLine()) === lineBefore, 'the message should be on the lifeline again')
 assert.equal(await page.locator('.seq-message').count(), 2)
+// Taking the operations off the class that receives a call leaves the call as it was, drawn and worded the same, and one Undo brings
+// the operation back. The checks of the project file below show that the call names the operation again.
+const wordsOf = () => page.locator('.seq-label').allInnerTexts()
+const wordsBefore = await wordsOf()
+await addDiagramFromMenu('Class diagram')
+await page.getByRole('button', { name: 'Add', exact: true }).click()
+await page.getByRole('menuitem', { name: /^Add NewClass/ }).nth(1).click() // The second class is the one that receives the call.
+await page.locator('.class-node').click({ button: 'right' })
+await page.getByRole('menuitem', { name: 'Remove operations', exact: true }).click()
+await page.locator('.sidebar').getByRole('button', { name: /^Sequence \d+$/ }).click()
+await page.locator('.seq-message').first().waitFor({ state: 'attached' })
+assert.deepEqual(await wordsOf(), wordsBefore, 'the call should keep its words when the operation is taken off the class')
+assert.equal(await page.locator('.seq-message').count(), 2, 'the messages should stay')
+await menuClick('undo')
+await page.waitForTimeout(300)
+assert.deepEqual(await wordsOf(), wordsBefore)
 await app.close()
 
 const sequenceDb = new Database(sequenceFile, { readonly: true })
@@ -1523,6 +1571,94 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
 }
 
+// The properties panel is closed until it is opened. It shows the element or line that is picked, edits it as it is typed in, and the
+// text on a line is drawn on it. Reversing a line is one undo step, and the panel stays open the next time the app starts.
+{
+  const panel = page.locator('aside.properties[aria-label="Properties"]')
+  const toggle = page.getByRole('button', { name: 'Properties', exact: true })
+  const lineText = (end) => page.locator(`.line-end-text[data-end="${end}"]`).innerText()
+  const freePoint = (i) => classNodes.nth(i).evaluate((node) => {
+    const box = node.getBoundingClientRect()
+    for (let y = 8; y < box.height; y += 8)
+      for (let x = 8; x < box.width; x += 8) {
+        const top = document.elementsFromPoint(box.x + x, box.y + y).find((el) => el.classList.contains('react-flow__node'))
+        if (top === node) return { x: box.x + x, y: box.y + y }
+      }
+    return null
+  })
+  const clear = () => page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
+
+  assert.equal(await panel.count(), 0, 'the panel should be closed to begin with')
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
+  await toggle.click()
+  await panel.waitFor()
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
+  await clear()
+  await panel.getByText('Nothing selected').waitFor()
+
+  // An element: name, description and stereotype, and where it is used.
+  const at = await freePoint(0)
+  await page.mouse.click(at.x, at.y)
+  const name = panel.getByLabel('Name', { exact: true })
+  await name.waitFor()
+  await name.fill('Customer')
+  await eventually(async () => (await classNodes.nth(0).getByText('Customer', { exact: true }).count()) === 1, 'typing a name in the panel should rename the class')
+  await name.press('Enter') // Leaves the field, so Escape below goes back to this name.
+  await name.fill('')
+  assert.equal(await classNodes.nth(0).getByText('Customer', { exact: true }).count(), 1, 'a blank name should not be saved')
+  await name.press('Escape')
+  assert.equal(await name.inputValue(), 'Customer', 'Escape should put the name back')
+  await panel.getByLabel('Description').fill('Who buys')
+  const stereotype = panel.getByLabel('Stereotype')
+  await stereotype.fill('value object')
+  await stereotype.press('Enter')
+  await eventually(async () => (await classNodes.nth(0).locator('.class-stereotype').innerText().catch(() => '')) === '«value object»', 'a stereotype of any text should show on the class')
+  assert.deepEqual(await stereotype.evaluate((el) => [...document.querySelectorAll(`#${el.getAttribute('list')} option`)].map((o) => o.value)), ['boundary', 'control', 'entity'], 'the three presets should be offered')
+  assert.equal(await panel.getByRole('button', { name: 'Diagram 1' }).getAttribute('aria-current'), 'true', 'Usages should list the diagram it is on, and mark the open one')
+  await panel.locator('summary', { hasText: 'Usages' }).click()
+  await panel.getByRole('button', { name: 'Diagram 1' }).waitFor({ state: 'hidden' })
+  await panel.locator('summary', { hasText: 'Usages' }).click()
+
+  // A line: its text is drawn on it, and reversing it is one step.
+  await clear()
+  await page.locator('.react-flow__edge').first().focus()
+  await page.keyboard.press('Enter')
+  const kind = panel.getByLabel('Kind')
+  await kind.waitFor()
+  await panel.getByLabel('Label', { exact: true }).fill('places')
+  await panel.getByLabel('Start role').fill('buyer')
+  await panel.getByLabel('Start multiplicity').fill('1')
+  await panel.getByLabel('End role').fill('order')
+  await panel.getByLabel('End multiplicity').fill('0..*')
+  await eventually(async () => (await page.locator('.line-label:not(.line-end-text)').innerText()) === 'places', 'the label should be drawn on the line')
+  assert.equal(await lineText('start-multiplicity'), '1')
+  assert.equal(await lineText('end-multiplicity'), '0..*')
+  assert.equal(await lineText('start-role'), 'buyer')
+  assert.equal(await lineText('end-role'), 'order')
+  await panel.getByLabel('Dashed').check()
+  await eventually(async () => ((await page.locator('.react-flow__edge-path').first().evaluate((el) => el.style.strokeDasharray)) ?? '') !== '', 'Dashed should make the line dashed')
+  await panel.getByLabel('Dashed').uncheck()
+  const ends = () => panel.locator('.panel-ends').innerText()
+  const endsBefore = await ends()
+  const shapeOf = () => page.locator('.react-flow__edge-path').first().evaluate((el) => JSON.stringify(el.getBBox())) // Reversed, the path is drawn from the other end, so its size and place are compared.
+  const shapeBefore = await shapeOf()
+  await panel.getByRole('button', { name: 'Reverse direction' }).click()
+  await eventually(async () => (await ends()) !== endsBefore, 'Reverse direction should swap the two ends')
+  assert.equal(await panel.getByLabel('Start multiplicity').inputValue(), '0..*', 'the multiplicities should go with their ends')
+  assert.equal(await panel.getByLabel('End role').inputValue(), 'buyer', 'the roles should go with their ends')
+  assert.equal(await shapeOf(), shapeBefore, 'the line should not move when it is reversed')
+  await menuClick('undo')
+  await eventually(async () => (await ends()) === endsBefore, 'one Undo should put the direction back')
+  assert.equal(await panel.getByLabel('Start multiplicity').inputValue(), '1')
+
+  // Several things picked, and nothing.
+  await clear()
+  await panel.getByText('Nothing selected').waitFor()
+  await page.keyboard.press('Control+a')
+  await panel.getByText(/items selected$/).waitFor()
+  await clear()
+}
+
 // The sidebar edge drags wider, resets on double-click, and nudges with the arrow keys.
 const sidebarWidth = async () => Math.round((await page.locator('.sidebar').boundingBox()).width)
 const edge = await page.locator('.resizer').boundingBox()
@@ -1541,13 +1677,23 @@ await app.close()
 await launchCanvas()
 await page.locator('.sidebar').waitFor()
 await eventually(async () => (await sidebarWidth()) === 232, 'the width should be remembered')
+// The properties panel was left open, so it is open again. The View menu closes it.
+await page.locator('aside.properties[aria-label="Properties"]').waitFor()
+await openMenu('View')
+const panelItem = page.getByRole('menuitemcheckbox', { name: 'Properties panel' })
+assert.equal(await panelItem.getAttribute('aria-checked'), 'true')
+await panelItem.click()
+await page.locator('aside.properties[aria-label="Properties"]').waitFor({ state: 'detached' })
 await app.close()
 
 // The line placed with Ctrl was saved with its own anchor on the bottom edge, and a line that chose its own ends has none.
 const canvasDb = new Database(canvasFile, { readonly: true })
 const lines = canvasDb.prepare('SELECT properties FROM diagram_relationship').all()
 assert.equal(canvasDb.prepare('SELECT COUNT(*) AS n FROM relationship').get().n, 1)
-assert.equal(canvasDb.prepare('SELECT properties FROM relationship').get().properties, '{}', 'the relationship itself keeps only what it means')
+assert.deepEqual(JSON.parse(canvasDb.prepare('SELECT properties FROM relationship').get().properties), { label: 'places', fromRole: 'buyer', toRole: 'order', fromMultiplicity: '1', toMultiplicity: '0..*' }, 'the relationship keeps the text on it, and nothing about how it is drawn')
+const customer = canvasDb.prepare("SELECT description, properties FROM element WHERE name = 'Customer'").get()
+assert.equal(customer.description, 'Who buys')
+assert.equal(JSON.parse(customer.properties).stereotype, 'value object')
 assert.equal(lines.length, 1)
 const saved = JSON.parse(lines[0].properties)
 assert.equal(saved.toAnchor.side, 'bottom')

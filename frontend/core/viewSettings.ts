@@ -16,6 +16,7 @@ const GRID_KEY = 'aekumi.grid'
 const SNAP_KEY = 'aekumi.snap'
 const SIDEBAR_KEY = 'aekumi.sidebarWidth'
 const THEME_KEY = 'aekumi.theme'
+const PANEL_KEY = 'aekumi.propertiesPanel'
 
 // A switch that is on unless it was switched off.
 function useSwitch(key: string) {
@@ -25,6 +26,16 @@ function useSwitch(key: string) {
     listeners.forEach((l) => l())
   }
   return [on, setOn] as const
+}
+
+// Whether the properties panel is open. It is closed until it is opened, and stays as it was left.
+export function usePropertiesPanel() {
+  const open = useSyncExternalStore(subscribe, () => localStorage.getItem(PANEL_KEY) === 'on')
+  const setOpen = (next: boolean) => {
+    localStorage.setItem(PANEL_KEY, next ? 'on' : 'off')
+    listeners.forEach((l) => l())
+  }
+  return [open, setOpen] as const
 }
 
 export const useGrid = () => useSwitch(GRID_KEY)

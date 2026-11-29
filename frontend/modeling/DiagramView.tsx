@@ -37,6 +37,7 @@ import { lineKey } from '../core/reducer'
 import { AXIS_LOCK_PX, drags, held, PAN_KEYS, useSpaceHeld } from './canvasKeys'
 import { connection } from './connecting'
 import { createFromItems } from './derivedActions'
+import PanelToggle from './PanelToggle'
 import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
 import { useViewCommands } from './viewCommands'
@@ -617,6 +618,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
           Size
           <ChevronDownIcon />
         </button>
+        <PanelToggle />
       </header>
       <ConnectingContext.Provider value={setConnecting}>
       <ReactFlow

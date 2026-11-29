@@ -5,7 +5,7 @@ import { allowedRelationshipTypes } from '../../shared/relationshipRules'
 import type { Anchor, LineEnd } from '../../shared/schema'
 import { useModel } from '../core/model'
 import { endpoints, pointOn } from './anchors'
-import type { Rect } from './anchors'
+import type { Point, Rect } from './anchors'
 import { elbowAxis, elbowSegments, OUTER, outerBend, outerSide, pathCorners } from './elbow'
 import ElbowHandle from './ElbowHandle'
 import EndHandle from './EndHandle'
@@ -24,6 +24,10 @@ import type { DrawnLine } from './lineStyle'
 
 const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left }
 const OPPOSITE = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' } as const
+
+// How far from the end of a line its role and multiplicity are, along the line and to the side of it.
+const END_TEXT_ALONG = 22
+const END_TEXT_ASIDE = 12
 
 // The measured box of a node, in diagram coordinates. Null until the node has been measured.
 export function rectOf(node: InternalNode): Rect | null {
@@ -113,6 +117,19 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
         ]
       : []
 
+  // The role and the multiplicity at each end are a little way along the line from it, on either side of it: the multiplicity on one
+  // side, and the role on the other.
+  const endTexts: { key: string; text: string; x: number; y: number }[] = []
+  const addEndTexts = (at: Point, towards: Point, name: 'start' | 'end', multiplicity?: string, role?: string) => {
+    const length = Math.hypot(towards.x - at.x, towards.y - at.y) || 1
+    const d = { x: (towards.x - at.x) / length, y: (towards.y - at.y) / length }
+    const base = { x: at.x + d.x * END_TEXT_ALONG, y: at.y + d.y * END_TEXT_ALONG }
+    if (multiplicity) endTexts.push({ key: `${name}-multiplicity`, text: multiplicity, x: base.x - d.y * END_TEXT_ASIDE, y: base.y + d.x * END_TEXT_ASIDE })
+    if (role) endTexts.push({ key: `${name}-role`, text: role, x: base.x + d.y * END_TEXT_ASIDE, y: base.y - d.x * END_TEXT_ASIDE })
+  }
+  addEndTexts(start, corners[0] ?? end, 'start', relationship.fromMultiplicity, relationship.fromRole)
+  addEndTexts(end, corners[corners.length - 1] ?? start, 'end', relationship.toMultiplicity, relationship.toRole)
+
   // The toolbar sits above the highest point of the line, so it never covers a part that can be dragged.
   const top = Math.min(start.y, end.y, ...corners.map((c) => c.y))
 
@@ -139,11 +156,18 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
         style={{ strokeWidth: look.width, strokeDasharray: refused ? '4 3' : look.dashed ? '8 5' : undefined, color: refused ? 'var(--danger)' : undefined }}
         interactionWidth={14}
       />
-      {LINE_LABELS[relationship.type] && (
+      {(relationship.label || LINE_LABELS[relationship.type] || endTexts.length > 0) && (
         <EdgeLabelRenderer>
-          <div className="line-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${middleX}px, ${middleY}px)` }}>
-            {LINE_LABELS[relationship.type]}
-          </div>
+          {(relationship.label || LINE_LABELS[relationship.type]) && (
+            <div className="line-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${middleX}px, ${middleY}px)` }}>
+              {relationship.label || LINE_LABELS[relationship.type]}
+            </div>
+          )}
+          {endTexts.map((t) => (
+            <div key={t.key} className="line-label line-end-text nodrag nopan" data-end={t.key} style={{ transform: `translate(-50%, -50%) translate(${t.x}px, ${t.y}px)` }}>
+              {t.text}
+            </div>
+          ))}
         </EdgeLabelRenderer>
       )}
       {moving?.refused && (

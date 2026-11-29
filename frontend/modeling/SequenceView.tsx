@@ -20,6 +20,7 @@ import Sheet from './Sheet'
 import { onGrid, STEP } from '../../shared/grid'
 import { useSnapping } from './snapping'
 import { describeUsage } from '../core/usage'
+import PanelToggle from './PanelToggle'
 import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
 import { useViewCommands } from './viewCommands'
@@ -789,6 +790,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         </button>
         <button className="icon-button" aria-label="Undo" disabled={!canUndo} onClick={undo}><UndoIcon /></button>
         <button className="icon-button" aria-label="Redo" disabled={!canRedo} onClick={redo}><RedoIcon /></button>
+        <PanelToggle />
       </header>
       <Picture.Provider value={canvas}>
         <ReactFlow

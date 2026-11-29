@@ -31,6 +31,16 @@
   cursor: default;
 }
 
+/* The button at the right end of a toolbar. */
+.toolbar-end {
+  margin-left: auto;
+}
+
+.toolbar-end[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
 /* A switch that is on, such as the Grid button. */
 .button[aria-pressed="true"] {
   border-color: var(--accent);

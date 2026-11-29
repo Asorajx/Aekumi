@@ -1,0 +1,213 @@
+import { useEffect, useRef, useState } from 'react'
+import { allowedRelationshipTypes } from '../../shared/relationshipRules'
+import { ChevronRightIcon } from '../components/icons'
+import { STEREOTYPES } from '../../shared/schema'
+import { canReverse, reverseRelationship, setRelationshipType, setStereotype, setTechnology, updateElement, updateLine, updateRelationship, useModel } from '../core/model'
+import type { RelationshipText } from '../core/model'
+import { lineKey } from '../core/reducer'
+import { usePicked } from '../core/selection'
+import { diagramsWith, tasksWith } from '../core/usage'
+import { KIND_LABELS } from './lineEnds'
+import { lineOf } from './lineStyle'
+import type { DrawnLine } from './lineStyle'
+import { TYPE_LABELS, USE_CASE_LABELS } from './nodes'
+
+
+/* =========================
+   Fields
+   ========================= */
+
+type FieldProps = {
+  label: string
+  value: string
+  onChange?: (value: string) => void // Called as it is typed in.
+  onCommit?: (value: string) => void // Called when it is left, or Enter is pressed.
+  multiline?: boolean
+  list?: string
+}
+
+// A text field that keeps what is being typed until it is left, so a field can be empty for a moment while it is typed in. Escape
+// puts back what was there when it was entered, and Enter leaves it. A description has lines, so it is left with Ctrl+Enter.
+function Field({ label, value, onChange, onCommit, multiline = false, list }: FieldProps) {
+  const [draft, setDraft] = useState(value)
+  const focused = useRef(false)
+  const entered = useRef(value)
+
+  // A change from elsewhere, such as Undo, shows at once, unless the field is being typed in.
+  useEffect(() => {
+    if (!focused.current) setDraft(value)
+  }, [value])
+
+  const type = (next: string) => {
+    setDraft(next)
+    onChange?.(next)
+  }
+  const leave = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      setDraft(entered.current)
+      onChange?.(entered.current)
+      e.currentTarget.blur()
+    } else if (e.key === 'Enter' && (!multiline || e.ctrlKey)) {
+      e.preventDefault()
+      e.currentTarget.blur()
+    }
+  }
+  const shared = {
+    value: draft,
+    onFocus: () => {
+      focused.current = true
+      entered.current = value
+    },
+    onBlur: () => {
+      focused.current = false
+      onCommit?.(draft)
+      setDraft(value)
+    },
+    onKeyDown: leave,
+  }
+
+  return (
+    <label>
+      {label}
+      {multiline ? <textarea {...shared} rows={3} onChange={(e) => type(e.target.value)} /> : <input {...shared} list={list} onChange={(e) => type(e.target.value)} />}
+    </label>
+  )
+}
+
+
+/* =========================
+   An element
+   ========================= */
+
+const KIND_NAME = (type: string) => (type === 'class' ? 'Class' : type in TYPE_LABELS ? TYPE_LABELS[type as keyof typeof TYPE_LABELS] : USE_CASE_LABELS[type as keyof typeof USE_CASE_LABELS])
+
+type UseProps = { diagramId: string; onShowElement: (elementId: string, diagramId: string) => void; onOpenTask: (taskId: string) => void }
+
+// Where an element is used: the diagrams it is on, and the tasks it is linked to. It opens and closes.
+function Usages({ elementId, diagramId, onShowElement, onOpenTask }: UseProps & { elementId: string }) {
+  const model = useModel()
+  const diagrams = diagramsWith(model, elementId)
+  const tasks = tasksWith(model, elementId)
+  return (
+    <details className="panel-usages" open>
+      <summary className="section-label">
+        Usages
+        <ChevronRightIcon size={12} />
+      </summary>
+      {diagrams.length + tasks.length === 0 && <p className="panel-note">Not used</p>}
+      {diagrams.map((d) => (
+        <button key={d.id} className="panel-link" aria-current={d.id === diagramId || undefined} onClick={() => onShowElement(elementId, d.id)}>
+          {d.name}
+        </button>
+      ))}
+      {tasks.map((t) => (
+        <button key={t.id} className="panel-link" onClick={() => onOpenTask(t.id)}>
+          {t.title}
+          <span className="panel-link-detail">Task</span>
+        </button>
+      ))}
+    </details>
+  )
+}
+
+function ElementSection({ id, ...use }: UseProps & { id: string }) {
+  const { elements } = useModel()
+  const el = elements[id]
+  if (!el) return null
+  return (
+    <>
+      <div className="section-label">{KIND_NAME(el.type)}</div>
+      <Field label="Name" value={el.name} onChange={(name) => name.trim() && updateElement(id, { name }, true)} />
+      <Field label="Description" value={el.description} multiline onChange={(description) => updateElement(id, { description }, true)} />
+      {el.type === 'class' && (
+        <>
+          <Field label="Stereotype" value={el.properties.stereotype ?? ''} list="stereotype-presets" onCommit={(text) => setStereotype(id, text)} />
+          <datalist id="stereotype-presets">{STEREOTYPES.map((s) => <option key={s} value={s} />)}</datalist>
+        </>
+      )}
+      {'technology' in el.properties && <Field label="Technology" value={el.properties.technology} onChange={(text) => setTechnology(id, text)} />}
+      <Usages elementId={id} {...use} />
+    </>
+  )
+}
+
+
+/* =========================
+   A relationship
+   ========================= */
+
+function RelationshipSection({ id, diagramId }: { id: string; diagramId: string }) {
+  const { relationships, elements, lines } = useModel()
+  const relationship = relationships[id]
+  if (!relationship) return null
+  const from = elements[relationship.from]
+  const to = elements[relationship.to]
+  const drawn: DrawnLine = { ...relationship, ...lines[lineKey(diagramId, id)] }
+  const look = lineOf(drawn)
+  const kinds = allowedRelationshipTypes(from.type, to.type)
+  const text = (key: keyof RelationshipText, label: string) => <Field label={label} value={relationship[key] ?? ''} onChange={(value) => updateRelationship(id, { [key]: value })} />
+
+  return (
+    <>
+      <div className="section-label">{KIND_LABELS[relationship.type]}</div>
+      <label>
+        Kind
+        <select value={relationship.type} disabled={kinds.length < 2} onChange={(e) => setRelationshipType(id, e.target.value as typeof relationship.type)}>
+          {kinds.map((kind) => <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>)}
+        </select>
+      </label>
+      <p className="panel-ends">
+        {from.name} → {to.name}
+      </p>
+      <button className="button" disabled={!canReverse(id)} onClick={() => reverseRelationship(id)}>Reverse direction</button>
+      {text('label', 'Label')}
+      {text('fromRole', 'Start role')}
+      {text('fromMultiplicity', 'Start multiplicity')}
+      {text('toRole', 'End role')}
+      {text('toMultiplicity', 'End multiplicity')}
+      <div className="section-label">Line</div>
+      <label className="panel-check">
+        <input type="checkbox" checked={look.dashed} onChange={(e) => updateLine(diagramId, id, { dashed: e.target.checked })} />
+        Dashed
+      </label>
+      <label className="panel-check">
+        <input type="checkbox" checked={look.elbow} onChange={(e) => updateLine(diagramId, id, { elbow: e.target.checked })} />
+        Right angles
+      </label>
+      <Field
+        label="Width"
+        value={String(look.width)}
+        onCommit={(value) => Number(value) >= 0.5 && updateLine(diagramId, id, { width: Number(value) })}
+      />
+    </>
+  )
+}
+
+
+/* =========================
+   Properties panel
+   ========================= */
+
+// The panel beside a diagram. It shows what is picked on the diagram: one element or one line, or what kind of thing a message or a
+// bar is. With nothing picked, or several things, it says so.
+export default function PropertiesPanel({ diagramId, onShowElement, onOpenTask }: UseProps) {
+  const picked = usePicked(diagramId)
+  const { elements, relationships } = useModel()
+  const one = picked.length === 1 ? picked[0] : null
+  const known = one && (one.kind === 'element' ? elements[one.id] : one.kind === 'relationship' ? relationships[one.id] : true)
+
+  return (
+    <aside className="properties" aria-label="Properties">
+      {!one || !known ? (
+        <p className="panel-note">{picked.length > 1 ? `${picked.length} items selected` : 'Nothing selected'}</p>
+      ) : one.kind === 'element' ? (
+        <ElementSection key={one.id} id={one.id} diagramId={diagramId} onShowElement={onShowElement} onOpenTask={onOpenTask} />
+      ) : one.kind === 'relationship' ? (
+        <RelationshipSection key={one.id} id={one.id} diagramId={diagramId} />
+      ) : (
+        <div className="section-label">{one.kind === 'message' ? 'Message' : 'Activation bar'}</div>
+      )}
+    </aside>
+  )
+}

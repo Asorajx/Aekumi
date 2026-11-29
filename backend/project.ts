@@ -185,8 +185,9 @@ export function apply(db: Database.Database, op: Op) {
       break
     case 'relationship': {
       const r = Relationship.parse(op.relationship)
-      // What a relationship means is its kind and its two ends. The properties are for what is added to that later.
-      db.prepare('INSERT OR REPLACE INTO relationship (id, type, from_id, to_id, properties) VALUES (?, ?, ?, ?, ?)').run(r.id, r.type, r.from, r.to, '{}')
+      // What a relationship means is its kind and its two ends. The text on it is kept in the properties.
+      const { id, type, from, to, ...text } = r
+      db.prepare('INSERT OR REPLACE INTO relationship (id, type, from_id, to_id, properties) VALUES (?, ?, ?, ?, ?)').run(id, type, from, to, JSON.stringify(text))
       break
     }
     case 'relationshipDelete':

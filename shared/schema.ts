@@ -17,7 +17,8 @@ export const Operation = z.object({ id: z.string(), name: z.string(), params: z.
 export const ClassProps = z.object({
   attributes: z.array(Attribute),
   operations: z.array(Operation).default([]),
-  stereotype: z.enum(STEREOTYPES).optional(),
+  // Any text. Boundary, control and entity are offered as presets.
+  stereotype: z.string().optional(),
   // A class does not have to show both lists.
   hideAttributes: z.boolean().optional(),
   hideOperations: z.boolean().optional(),
@@ -60,6 +61,12 @@ export const Relationship = z.object({
   type: z.enum(RELATIONSHIP_TYPES),
   from: z.string(),
   to: z.string(),
+  // Text on the line: in the middle, and near each end. Kept in the properties of the relationship.
+  label: z.string().optional(),
+  fromRole: z.string().optional(),
+  toRole: z.string().optional(),
+  fromMultiplicity: z.string().optional(),
+  toMultiplicity: z.string().optional(),
 })
 
 // How a line looks on one diagram, so the same relationship can be drawn differently in each. A line with nothing set is

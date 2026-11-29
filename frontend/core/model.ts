@@ -164,22 +164,52 @@ export function addMember(elementId: string, list: ListName, member: Omit<Attrib
 export const updateMember = (elementId: string, list: ListName, memberId: string, patch: Partial<Attribute> | Partial<Operation>) =>
   setMembers(elementId, list, membersOf(elementId, list).map((m) => (m.id === memberId ? { ...m, ...patch } : m)), true)
 
+// The messages that call an operation that is about to be deleted forget it and keep the words they were showing, so nothing is left
+// pointing at it. Returns the changes to the diagrams, and what undoes them. An operation no message calls changes nothing.
+function forgetCalls(gone: Operation[]): { ops: Op[]; back: Op[] } {
+  const ids = new Set(gone.map((o) => o.id))
+  const calls = (m: Message) => !!m.operationId && ids.has(m.operationId)
+  const changed = Object.values(model.diagrams).filter((d) => d.messages?.some(calls))
+  const forget = (m: Message): Message => {
+    if (!calls(m)) return m
+    const { operationId: _gone, ...kept } = m
+    return { ...kept, text: labelOf(m, gone) }
+  }
+  return {
+    ops: changed.map((d): Op => ({ t: 'diagram', diagram: { ...omitNodes(d), messages: d.messages!.map(forget) } })),
+    back: changed.map((d): Op => ({ t: 'diagram', diagram: omitNodes(d) })),
+  }
+}
+
+// Changes a class, and the calls to the operations it no longer has, as one undo step.
+function updateClass(elementId: string, properties: ClassProps, gone: Operation[]) {
+  const before = model.elements[elementId]
+  const extra = forgetCalls(gone)
+  run([{ t: 'element', element: { ...before, properties } as Element }, ...extra.ops], [{ t: 'element', element: before }, ...extra.back])
+}
+
 export const removeMember = (elementId: string, list: ListName, memberId: string) =>
-  setMembers(elementId, list, membersOf(elementId, list).filter((m) => m.id !== memberId))
+  updateClass(
+    elementId,
+    { ...classProps(elementId), [list]: membersOf(elementId, list).filter((m) => m.id !== memberId) } as ClassProps,
+    list === 'operations' ? classProps(elementId).operations.filter((o) => o.id === memberId) : [],
+  )
 
 // Hiding a list also clears it, so a hidden list never holds lines nobody can see. Undo brings both back.
 export const setCompartment = (elementId: string, list: ListName, shown: boolean) =>
-  updateElement(elementId, {
-    properties: {
+  updateClass(
+    elementId,
+    {
       ...classProps(elementId),
       ...(shown ? {} : { [list]: [] }),
       [list === 'attributes' ? 'hideAttributes' : 'hideOperations']: shown ? undefined : true,
-    },
-  })
+    } as ClassProps,
+    !shown && list === 'operations' ? classProps(elementId).operations : [],
+  )
 
-// A class with no stereotype is a plain class.
-export const setStereotype = (elementId: string, stereotype?: Stereotype) =>
-  updateElement(elementId, { properties: { ...classProps(elementId), stereotype } })
+// A class with no stereotype is a plain class. The text can be anything, and a blank one is left off.
+export const setStereotype = (elementId: string, stereotype?: string, coalesce = false) =>
+  updateElement(elementId, { properties: { ...classProps(elementId), stereotype: stereotype?.trim() || undefined } }, coalesce)
 
 export const setTechnology = (elementId: string, technology: string) =>
   updateElement(elementId, { properties: { technology } }, true)
@@ -740,6 +770,47 @@ export function setRelationshipType(id: string, type: RelationshipType) {
   if (!allowedRelationshipTypes(model.elements[before.from].type, model.elements[before.to].type).includes(type)) return
   const changes = linesOf(id).map((l) => lineChange(l.diagramId, id, { dashed: undefined, startEnd: undefined, endEnd: undefined }))
   run([{ t: 'relationship', relationship: { ...before, type } }, ...changes.map((c) => c.op)], [{ t: 'relationship', relationship: before }, ...changes.map((c) => c.back)])
+}
+
+// The text on a relationship: a label in the middle, and a role and a multiplicity at each end. A field that is made empty is left off.
+// Typing in a field is one undo step.
+export type RelationshipText = Partial<Pick<Relationship, 'label' | 'fromRole' | 'toRole' | 'fromMultiplicity' | 'toMultiplicity'>>
+export function updateRelationship(id: string, patch: RelationshipText) {
+  const before = model.relationships[id]
+  if (!before) return
+  const next = { ...before, ...patch }
+  for (const key of Object.keys(patch) as (keyof RelationshipText)[]) if (!next[key]) delete next[key]
+  if (JSON.stringify(next) === JSON.stringify(before)) return
+  run([{ t: 'relationship', relationship: next }], [{ t: 'relationship', relationship: before }], `relationship:${id}`)
+}
+
+// Whether the two ends of a relationship can be swapped: the rules have to allow a line the other way round.
+export const canReverse = (id: string) => {
+  const r = model.relationships[id]
+  return !!r && allowedRelationshipTypes(model.elements[r.to].type, model.elements[r.from].type).length > 0
+}
+
+// Swaps the two ends, with the roles and multiplicities at them. Each diagram keeps the line where it was drawn, so the line
+// does not move, only the direction it has. The kind is kept when it is allowed the other way, and is one the rules give otherwise.
+export function reverseRelationship(id: string) {
+  const before = model.relationships[id]
+  if (!before || !canReverse(id)) return
+  const kinds = allowedRelationshipTypes(model.elements[before.to].type, model.elements[before.from].type)
+  const { fromRole, toRole, fromMultiplicity, toMultiplicity, ...rest } = before
+  const next: Relationship = {
+    ...rest,
+    type: kinds.includes(before.type) ? before.type : kinds[0],
+    from: before.to,
+    to: before.from,
+    ...(toRole && { fromRole: toRole }),
+    ...(fromRole && { toRole: fromRole }),
+    ...(toMultiplicity && { fromMultiplicity: toMultiplicity }),
+    ...(fromMultiplicity && { toMultiplicity: fromMultiplicity }),
+  }
+  const changes = linesOf(id).map((l) =>
+    lineChange(l.diagramId, id, { fromAnchor: l.toAnchor, toAnchor: l.fromAnchor, drawnFrom: l.drawnTo, drawnTo: l.drawnFrom, ...(l.elbowAt !== undefined && { elbowAt: 1 - l.elbowAt }) }),
+  )
+  run([{ t: 'relationship', relationship: next }, ...changes.map((c) => c.op)], [{ t: 'relationship', relationship: before }, ...changes.map((c) => c.back)])
 }
 
 // Whether an end of a line can be moved to an element: not onto the element at its other end, and only where the rules
