@@ -448,6 +448,25 @@ export function resizeNode(diagramId: string, elementId: string, box: { x: numbe
   run([nodeOp(diagramId, { ...before, ...box })], [nodeOp(diagramId, before)])
 }
 
+// Sets or clears the width and height of several boxes. A number sets it, null clears it so the box fits its content again, and
+// leaving it out keeps it. Boxes that are not here or would not change are skipped, and the rest is one undo step.
+export function sizeNodes(diagramId: string, changes: { elementId: string; width?: number | null; height?: number | null }[]) {
+  const nodes = model.diagrams[diagramId].nodes
+  const sized = (before: DiagramNode, change: { width?: number | null; height?: number | null }): DiagramNode => {
+    const { width, height, ...rest } = before
+    const next = { ...rest, ...(change.width === undefined ? { width } : change.width === null ? {} : { width: change.width }), ...(change.height === undefined ? { height } : change.height === null ? {} : { height: change.height }) }
+    return Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)) as DiagramNode
+  }
+  const made = changes.flatMap((c) => {
+    const before = nodes.find((n) => n.elementId === c.elementId)
+    if (!before) return []
+    const after = nodeOp(diagramId, sized(before, c))
+    return JSON.stringify(after) === JSON.stringify(nodeOp(diagramId, before)) ? [] : [{ forward: after, back: nodeOp(diagramId, before) }]
+  })
+  if (made.length === 0) return
+  run(made.map((m) => m.forward), made.map((m) => m.back))
+}
+
 // The diagram with the messages and bars that were on a lifeline left where they were, joined to nothing. It is nothing when
 // the lifeline had none.
 const LIFELINE_WIDTH = 160

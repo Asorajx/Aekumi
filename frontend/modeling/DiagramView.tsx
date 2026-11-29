@@ -5,6 +5,7 @@ import {
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { align, distribute } from '../../shared/align'
+import { matchSize } from '../../shared/sizing'
 import type { Alignment, Box, Move } from '../../shared/align'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
 import { ARCH_TYPES, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
@@ -12,7 +13,7 @@ import type { Relationship } from '../../shared/schema'
 import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
-  acceptSuggestions, addClass, addElement, addRelationship, deleteElement, deleteRelationship, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setStereotype, suggestionsFor, undo,
+  acceptSuggestions, addClass, addElement, addRelationship, deleteElement, deleteRelationship, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setStereotype, sizeNodes, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
 import { ChevronDownIcon, PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
@@ -103,7 +104,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
   const [snap] = useSnap()
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const [addMenu, setAddMenu] = useState<{ x: number; y: number } | null>(null)
-  const [arrangeMenu, setArrangeMenu] = useState<{ x: number; y: number; kind: 'align' | 'distribute' } | null>(null)
+  const [arrangeMenu, setArrangeMenu] = useState<{ x: number; y: number; kind: 'align' | 'distribute' | 'size' } | null>(null)
   const [paneMenu, setPaneMenu] = useState<{ x: number; y: number; at: { x: number; y: number } } | null>(null)
   const [renameId, setRenameId] = useState<string | null>(null)
 
@@ -497,6 +498,21 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
     { label: 'Vertically', onSelect: () => arrange((boxes) => distribute(boxes, 'vertical')) },
   ]
 
+  // Match size gives the picked boxes the widest width or tallest height among them, and Reset size lets them fit their content again.
+  // An actor is a fixed figure, so it has no size to match or reset.
+  const sizable = nodes.filter((n) => n.selected && n.type !== 'suggested' && elements[n.id]?.type !== 'actor')
+  const matchBy = (how: 'width' | 'height' | 'both') => {
+    const boxes = sizable.flatMap((n): Box[] => (n.measured?.width && n.measured.height ? [{ id: n.id, x: n.position.x, y: n.position.y, width: n.measured.width, height: n.measured.height }] : []))
+    sizeNodes(diagramId, matchSize(boxes, how).map(({ id, ...size }) => ({ elementId: id, ...size })))
+  }
+  const sizeItems: ContextItem[] = [
+    { label: 'Match width', disabled: sizable.length < 2, onSelect: () => matchBy('width') },
+    { label: 'Match height', disabled: sizable.length < 2, onSelect: () => matchBy('height') },
+    { label: 'Match width and height', disabled: sizable.length < 2, onSelect: () => matchBy('both') },
+    'separator',
+    { label: 'Reset size', onSelect: () => sizeNodes(diagramId, sizable.map((n) => ({ elementId: n.id, width: null, height: null }))) },
+  ]
+
   // What can be added: new elements, then the ones that exist but are not on this diagram. With a point they
   // go there, snapped to the grid when snapping is on, and without one they step down from the others.
   const snapped = (at?: { x: number; y: number }) =>
@@ -591,6 +607,10 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
           Distribute
           <ChevronDownIcon />
         </button>
+        <button className="button button-menu" aria-haspopup="menu" disabled={sizable.length < 1} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'size' })}>
+          Size
+          <ChevronDownIcon />
+        </button>
       </header>
       <ConnectingContext.Provider value={setConnecting}>
       <ReactFlow
@@ -679,7 +699,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         <Sheet page={page} grid={grid} />
       </ReactFlow>
       </ConnectingContext.Provider>
-      {arrangeMenu && <ContextMenu x={arrangeMenu.x} y={arrangeMenu.y} items={arrangeMenu.kind === 'align' ? alignItems : distributeItems} onClose={() => setArrangeMenu(null)} />}
+      {arrangeMenu && <ContextMenu x={arrangeMenu.x} y={arrangeMenu.y} items={arrangeMenu.kind === 'align' ? alignItems : arrangeMenu.kind === 'distribute' ? distributeItems : sizeItems} onClose={() => setArrangeMenu(null)} />}
       {addMenu && <ContextMenu x={addMenu.x} y={addMenu.y} items={addItems()} onClose={() => setAddMenu(null)} />}
       {paneMenu && <ContextMenu x={paneMenu.x} y={paneMenu.y} items={paneItems(paneMenu.at)} onClose={() => setPaneMenu(null)} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.id)} onClose={() => setMenu(null)} />}
