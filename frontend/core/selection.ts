@@ -5,9 +5,9 @@ import { useSyncExternalStore } from 'react'
    What is picked
    ========================= */
 
-// What is picked on the open diagram, whatever kind of diagram it is: boxes and lifelines, lines, messages and bars. Each
+// What is picked on the open diagram, whatever kind of diagram it is: boxes and lifelines, lines, messages, bars and fragments. Each
 // diagram keeps this up to date, and anything that shows or edits what is picked, such as the properties panel, reads it here.
-export type Picked = { kind: 'element' | 'relationship' | 'message' | 'bar'; id: string }
+export type Picked = { kind: 'element' | 'relationship' | 'message' | 'bar' | 'fragment'; id: string }
 
 const NOTHING: Picked[] = []
 let state = { diagramId: '', items: NOTHING }

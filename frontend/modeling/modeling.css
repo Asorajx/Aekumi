@@ -913,3 +913,63 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
   font-size: var(--text-base);
   font-weight: 600;
 }
+
+
+/* =========================
+   Fragments
+   ========================= */
+
+/* The box of a fragment is only drawn. Pressing it is done by its border, its tab and the dividing line of an alt, so the messages and bars
+   inside stay easy to reach. */
+.seq-fragment-box {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.25;
+  pointer-events: none;
+}
+
+.seq-fragment-edge {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+  cursor: move;
+}
+
+.seq-fragment-tab {
+  fill: var(--surface);
+  stroke: var(--text-muted);
+  stroke-width: 1.25;
+  cursor: move;
+}
+
+.seq-fragment-keyword {
+  fill: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.seq-fragment-condition {
+  fill: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.seq-fragment-else {
+  stroke: var(--text-muted);
+  stroke-width: 1.25;
+  stroke-dasharray: 8 5;
+  pointer-events: none;
+}
+
+.seq-fragment-else-hit {
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+  cursor: ns-resize;
+}
+
+.seq-fragment.selected .seq-fragment-box,
+.seq-fragment.selected .seq-fragment-tab,
+.seq-fragment.selected .seq-fragment-else {
+  stroke: var(--accent);
+}

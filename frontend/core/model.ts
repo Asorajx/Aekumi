@@ -9,8 +9,10 @@ import { isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
 import { parseOperation } from '../modeling/attributeText'
 import { labelOf } from '../modeling/sequence'
 import { onGrid } from '../../shared/grid'
+import { moveFragment, newFragment, tidyFragment } from '../../shared/fragments'
+import type { Box } from '../../shared/fragments'
 import { ROW, TOP } from '../../shared/sequenceRows'
-import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, DiagramNode, Message, DiagramType, Element, LineLook, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
+import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, DiagramNode, Fragment, FragmentKind, Message, DiagramType, Element, LineLook, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, lineKey, reduce } from './reducer'
 import type { Model } from './reducer'
@@ -582,26 +584,55 @@ function operationFor(receiverId: string, text: string): { operationId?: string;
 const withHeights = (messages: Message[]) => messages.map((m, i) => (m.y === undefined ? { ...m, y: TOP + i * ROW } : m))
 
 // Saves a sequence diagram's messages and bars, with any other changes that go with them, as one step.
-function saveSequence(diagramId: string, patch: { messages?: Message[]; bars?: Bar[] }, extra: { ops: Op[]; back: Op[] } = { ops: [], back: [] }, key?: string) {
+function saveSequence(diagramId: string, patch: { messages?: Message[]; bars?: Bar[]; fragments?: Fragment[] }, extra: { ops: Op[]; back: Op[] } = { ops: [], back: [] }, key?: string) {
   const { nodes: _nodes, ...diagram } = model.diagrams[diagramId]
   run([...extra.ops, { t: 'diagram', diagram: { ...diagram, ...patch } }], [...extra.back, { t: 'diagram', diagram }], key)
 }
 
 // Takes away the bars and messages that are picked, as one undo step.
-export function deleteSequenceItems(diagramId: string, picked: { bars: string[]; messages: string[] }) {
+export function deleteSequenceItems(diagramId: string, picked: { bars: string[]; messages: string[]; fragments?: string[] }) {
   const diagram = model.diagrams[diagramId]
-  saveSequence(diagramId, { bars: (diagram.bars ?? []).filter((b) => !picked.bars.includes(b.id)), messages: (diagram.messages ?? []).filter((m) => !picked.messages.includes(m.id)) })
+  saveSequence(diagramId, {
+    bars: (diagram.bars ?? []).filter((b) => !picked.bars.includes(b.id)),
+    messages: (diagram.messages ?? []).filter((m) => !picked.messages.includes(m.id)),
+    // A fragment is only a shape, so what is inside it stays.
+    ...(picked.fragments?.length ? { fragments: (diagram.fragments ?? []).filter((f) => !picked.fragments!.includes(f.id)) } : {}),
+  })
 }
 
 // Moves the bars and messages that are picked across and down. A message only goes down, and a bar that is on a lifeline stays on
 // it, so only a bar that is joined to none goes across. Moves made one after the other are one undo step, unless they are not to be joined,
 // as with a drag.
-export function nudgeSequence(diagramId: string, picked: { bars: string[]; messages: string[] }, dx: number, dy: number, join = true) {
+export function nudgeSequence(diagramId: string, picked: { bars: string[]; messages: string[]; fragments?: string[] }, dx: number, dy: number, join = true) {
   const diagram = model.diagrams[diagramId]
   const bars = (diagram.bars ?? []).map((b) => (picked.bars.includes(b.id) ? { ...b, top: onGrid(b.top + dy), bottom: onGrid(b.bottom + dy), ...(b.lifeline === '' && b.x !== undefined ? { x: onGrid(b.x + dx) } : {}) } : b))
   const messages = withHeights(diagram.messages ?? []).map((m) => (picked.messages.includes(m.id) ? { ...m, y: onGrid((m.y ?? 0) + dy) } : m))
-  if (JSON.stringify(bars) === JSON.stringify(diagram.bars ?? []) && JSON.stringify(messages) === JSON.stringify(diagram.messages ?? [])) return
-  saveSequence(diagramId, { bars, messages }, undefined, join ? `nudge:${diagramId}` : undefined)
+  // A fragment goes across and down with its dividing line, and what is inside it is only moved if it is picked as well.
+  const fragments = (diagram.fragments ?? []).map((f) => (picked.fragments?.includes(f.id) ? moveFragment(f, dx, dy) : f))
+  if (JSON.stringify(bars) === JSON.stringify(diagram.bars ?? []) && JSON.stringify(messages) === JSON.stringify(diagram.messages ?? []) && JSON.stringify(fragments) === JSON.stringify(diagram.fragments ?? [])) return
+  saveSequence(diagramId, { bars, messages, ...(diagram.fragments ? { fragments } : {}) }, undefined, join ? `nudge:${diagramId}` : undefined)
+}
+
+// Adds a fragment to a sequence diagram: of the usual size around a place, or around a box. Returns its id, or nothing on a diagram of
+// another kind. It is one undo step.
+export function addFragment(diagramId: string, kind: FragmentKind, where: { x: number; y: number } | Box) {
+  const diagram = model.diagrams[diagramId]
+  if (diagram?.type !== 'sequence') return ''
+  const id = uid()
+  const fragment = 'left' in where ? tidyFragment({ ...newFragment(kind, { x: 0, y: 0 }, id), ...where, elseAt: undefined }) : newFragment(kind, where, id)
+  saveSequence(diagramId, { fragments: [...(diagram.fragments ?? []), fragment] })
+  return id
+}
+
+// Changes a fragment: where it is and how big, or its text. It is put right afterwards, so it is never too small and the dividing line of an
+// alt is never outside it. Typing in a field is one undo step. The messages and bars under it are not touched.
+export function updateFragment(diagramId: string, fragmentId: string, patch: Partial<Pick<Fragment, 'left' | 'right' | 'top' | 'bottom' | 'condition' | 'elseAt' | 'elseCondition'>>, coalesce = false) {
+  const fragments = model.diagrams[diagramId]?.fragments ?? []
+  const before = fragments.find((f) => f.id === fragmentId)
+  if (!before) return
+  const next = tidyFragment({ ...before, ...patch })
+  if (JSON.stringify(next) === JSON.stringify(before)) return
+  saveSequence(diagramId, { fragments: fragments.map((f) => (f.id === fragmentId ? next : f)) }, undefined, coalesce ? `fragment:${fragmentId}` : undefined)
 }
 
 const saveMessages = (diagramId: string, messages: Message[], extra?: { ops: Op[]; back: Op[] }) => saveSequence(diagramId, { messages }, extra)

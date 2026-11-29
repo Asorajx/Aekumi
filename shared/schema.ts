@@ -113,6 +113,21 @@ export const Message = z.object({
 // resized and removed.
 export const Bar = z.object({ id: z.string(), lifeline: z.string(), x: z.number().optional(), width: z.number().optional(), top: z.number(), bottom: z.number() })
 
+// A fragment on a sequence diagram: a box drawn over the lifelines and messages, with a keyword in its corner and a condition. It is only a
+// shape on the picture, like a bar, and is not tied to the messages inside it. An alt has a second part under the line at elseAt.
+export const FRAGMENT_KINDS = ['alt', 'loop', 'opt'] as const
+export const Fragment = z.object({
+  id: z.string(),
+  kind: z.enum(FRAGMENT_KINDS),
+  left: z.number(),
+  right: z.number(),
+  top: z.number(),
+  bottom: z.number(),
+  condition: z.string(),
+  elseAt: z.number().optional(),
+  elseCondition: z.string().optional(),
+})
+
 // A diagram can follow another one, and suggest what to put on it. The suggestions that were dismissed are remembered.
 export const Diagram = z.object({
   id: z.string(),
@@ -122,6 +137,7 @@ export const Diagram = z.object({
   dismissed: z.array(z.string()).optional(),
   messages: z.array(Message).optional(),
   bars: z.array(Bar).optional(),
+  fragments: z.array(Fragment).optional(),
   nodes: z.array(DiagramNode),
 })
 
@@ -158,6 +174,8 @@ export type DiagramLine = z.infer<typeof DiagramLine>
 export type DiagramNode = z.infer<typeof DiagramNode>
 export type Message = z.infer<typeof Message>
 export type Bar = z.infer<typeof Bar>
+export type Fragment = z.infer<typeof Fragment>
+export type FragmentKind = (typeof FRAGMENT_KINDS)[number]
 export type Diagram = z.infer<typeof Diagram>
 
 export type Snapshot = {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { allowedRelationshipTypes } from '../../shared/relationshipRules'
 import { ChevronRightIcon } from '../components/icons'
 import { STEREOTYPES } from '../../shared/schema'
-import { canReverse, reverseRelationship, setRelationshipType, setStereotype, setTechnology, updateElement, updateLine, updateRelationship, useModel } from '../core/model'
+import { canReverse, reverseRelationship, setRelationshipType, setStereotype, setTechnology, updateElement, updateFragment, updateLine, updateRelationship, useModel } from '../core/model'
 import type { RelationshipText } from '../core/model'
 import { lineKey } from '../core/reducer'
 import { usePicked } from '../core/selection'
@@ -186,6 +186,25 @@ function RelationshipSection({ id, diagramId }: { id: string; diagramId: string 
 
 
 /* =========================
+   A fragment
+   ========================= */
+
+// The condition of a fragment, and for an alt the condition of its second part.
+function FragmentSection({ id, diagramId }: { id: string; diagramId: string }) {
+  const { diagrams } = useModel()
+  const fragment = diagrams[diagramId]?.fragments?.find((f) => f.id === id)
+  if (!fragment) return null
+  return (
+    <>
+      <div className="section-label">{fragment.kind[0].toUpperCase() + fragment.kind.slice(1)} fragment</div>
+      <Field label="Condition" value={fragment.condition} onChange={(condition) => updateFragment(diagramId, id, { condition }, true)} />
+      {fragment.kind === 'alt' && <Field label="Else condition" value={fragment.elseCondition ?? ''} onChange={(elseCondition) => updateFragment(diagramId, id, { elseCondition }, true)} />}
+    </>
+  )
+}
+
+
+/* =========================
    Properties panel
    ========================= */
 
@@ -193,9 +212,9 @@ function RelationshipSection({ id, diagramId }: { id: string; diagramId: string 
 // bar is. With nothing picked, or several things, it says so.
 export default function PropertiesPanel({ diagramId, onShowElement, onOpenTask }: UseProps) {
   const picked = usePicked(diagramId)
-  const { elements, relationships } = useModel()
+  const { elements, relationships, diagrams } = useModel()
   const one = picked.length === 1 ? picked[0] : null
-  const known = one && (one.kind === 'element' ? elements[one.id] : one.kind === 'relationship' ? relationships[one.id] : true)
+  const known = one && (one.kind === 'element' ? elements[one.id] : one.kind === 'relationship' ? relationships[one.id] : one.kind === 'fragment' ? diagrams[diagramId]?.fragments?.some((f) => f.id === one.id) : true)
 
   return (
     <aside className="properties" aria-label="Properties">
@@ -205,6 +224,8 @@ export default function PropertiesPanel({ diagramId, onShowElement, onOpenTask }
         <ElementSection key={one.id} id={one.id} diagramId={diagramId} onShowElement={onShowElement} onOpenTask={onOpenTask} />
       ) : one.kind === 'relationship' ? (
         <RelationshipSection key={one.id} id={one.id} diagramId={diagramId} />
+      ) : one.kind === 'fragment' ? (
+        <FragmentSection key={one.id} id={one.id} diagramId={diagramId} />
       ) : (
         <div className="section-label">{one.kind === 'message' ? 'Message' : 'Activation bar'}</div>
       )}

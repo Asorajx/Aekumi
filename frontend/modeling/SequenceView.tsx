@@ -6,8 +6,9 @@ import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
-  addBar, addClass, addElement, addMessage, deleteElement, deleteMessage, deleteSequenceItems, getModel, nudgeSequence, reconnectMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
+  addBar, addClass, addElement, addMessage, deleteElement, deleteMessage, addFragment, deleteSequenceItems, getModel, nudgeSequence, reconnectMessage, updateFragment, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
+import { enclosedBy, MIN_HEIGHT, MIN_PART, MIN_WIDTH, tidyFragment, wrapBox } from '../../shared/fragments'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
 import { useGrid } from '../core/viewSettings'
@@ -20,6 +21,8 @@ import Sheet from './Sheet'
 import { onGrid, STEP } from '../../shared/grid'
 import { useSnapping } from './snapping'
 import { describeUsage } from '../core/usage'
+import FragmentShape, { conditionX, elseX } from './FragmentShape'
+import type { FragmentHandle } from './FragmentShape'
 import PanelToggle from './PanelToggle'
 import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
@@ -59,7 +62,7 @@ const ARROW = 'M12 3l9 10h-6v8H9v-8H3z'
 // Things are placed on the grid, as on the other diagrams, unless snapping is switched off.
 
 // The text that is being changed, and where it is. A name is centred on its place, and a message beside a call to itself is not.
-type Edit = { kind: 'message' | 'name'; id: string; x: number; y: number; centred: boolean }
+type Edit = { kind: 'message' | 'name' | 'condition' | 'else'; id: string; x: number; y: number; centred: boolean }
 
 const isLifeline = (e?: Element) => e?.type === 'class' || e?.type === 'actor'
 
@@ -80,12 +83,19 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const diagram = diagrams[diagramId]
   // What is picked is kept where every diagram keeps it: a lifeline, or messages and bars.
   const picked = usePicked(diagramId)
-  const selected = picked.filter((p) => p.kind === 'message' || p.kind === 'bar').map((p) => p.id)
+  const selected = picked.filter((p) => p.kind === 'message' || p.kind === 'bar' || p.kind === 'fragment').map((p) => p.id)
+  // What is picked, by kind. What is neither a bar nor a fragment is a message.
+  const split = (ids: string[]) => {
+    const bars = ids.filter((id) => diagram.bars?.some((b) => b.id === id))
+    const fragments = ids.filter((id) => diagram.fragments?.some((f) => f.id === id))
+    return { bars, fragments, messages: ids.filter((id) => !bars.includes(id) && !fragments.includes(id)) }
+  }
   const chosen = picked.find((p) => p.kind === 'element')?.id ?? null
   const pickNone = () => setPicked(diagramId, [])
-  const selectAll = () => setPicked(diagramId, [...(diagram.bars ?? []).map((b): Picked => ({ kind: 'bar', id: b.id })), ...messages.map((m): Picked => ({ kind: 'message', id: m.id }))])
+  const selectAll = () => setPicked(diagramId, [...(diagram.fragments ?? []).map((f): Picked => ({ kind: 'fragment', id: f.id })), ...(diagram.bars ?? []).map((b): Picked => ({ kind: 'bar', id: b.id })), ...messages.map((m): Picked => ({ kind: 'message', id: m.id }))])
   const pickMessage = (id: string) => setPicked(diagramId, [{ kind: 'message', id }])
   const pickBar = (id: string) => setPicked(diagramId, [{ kind: 'bar', id }])
+  const pickFragment = (id: string) => setPicked(diagramId, [{ kind: 'fragment', id }])
   const chooseLifeline = (id: string) => setPicked(diagramId, [{ kind: 'element', id }])
   useEffect(() => () => clearPicked(diagramId), [diagramId])
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null) // The box dragged to pick several.
@@ -94,6 +104,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const [draft, setDraft] = useState<{ from: string; fx: number; x: number; y: number } | null>(null)
   const [moving, setMoving] = useState<{ id: string; dx: number; dy: number } | null>(null)
   const [shifting, setShifting] = useState<{ ids: string[]; dy: number } | null>(null) // The messages and bars that are being dragged up or down, and how far.
+  const [fragDrag, setFragDrag] = useState<{ id: string; left: number; right: number; top: number; bottom: number; elseAt?: number } | null>(null) // A fragment that is being moved or resized.
   const [reconnecting, setReconnecting] = useState<{ id: string; end: 'from' | 'to'; x: number } | null>(null) // The end of a message that is being dragged to another lifeline.
   const [barDrag, setBarDrag] = useState<{ id: string; lifeline: string; x?: number; width?: number; top: number; bottom: number } | null>(null)
   const [sizing, setSizing] = useState<{ id: string; x: number; width: number; end: number } | null>(null) // A lifeline that is being resized.
@@ -136,13 +147,17 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const bars = (diagram.bars ?? [])
     .map((b) => (barDrag?.id === b.id ? { ...b, ...barDrag } : shifting?.ids.includes(b.id) ? { ...b, top: b.top + shifting.dy, bottom: b.bottom + shifting.dy } : b))
     .filter((b) => centreOf(b) !== undefined)
+  // The fragments as they are drawn: one that is being moved or resized, or that is dragged with the rest, is where the drag has put it.
+  const fragments = (diagram.fragments ?? []).map((f) =>
+    fragDrag?.id === f.id ? { ...f, ...fragDrag } : shifting?.ids.includes(f.id) ? { ...f, top: f.top + shifting.dy, bottom: f.bottom + shifting.dy, ...(f.elseAt === undefined ? {} : { elseAt: f.elseAt + shifting.dy }) } : f,
+  )
   // Where a lifeline ends. Until it is given a length it is a set length, or goes below the lowest message or bar.
   const lowest = Math.max(0, ...layout.messages.map((m) => m.y), ...(diagram.bars ?? []).map((b) => b.bottom))
   const endOf = (n: (typeof heads)[number]) =>
     sizing?.id === n.elementId ? sizing.end : n.height !== undefined ? headOf(n).top + n.height : Math.max(headOf(n).top + 600, lowest + 60)
   // The size does not depend on what is being dragged, so the page under the picture stays still while it is.
-  const width = Math.max(800, ...heads.map((n) => n.x + (n.width ?? HEAD_WIDTH) + SELF_WIDTH + OFFSET + 120), ...(diagram.bars ?? []).map((b) => (b.x ?? 0) + 120))
-  const height = Math.max(layout.height + 80, ...(diagram.bars ?? []).map((b) => b.bottom + 80), ...heads.map((n) => (n.height !== undefined ? n.y + n.height + 60 : n.y + 660)))
+  const width = Math.max(800, ...heads.map((n) => n.x + (n.width ?? HEAD_WIDTH) + SELF_WIDTH + OFFSET + 120), ...(diagram.bars ?? []).map((b) => (b.x ?? 0) + 120), ...(diagram.fragments ?? []).map((f) => f.right + 40))
+  const height = Math.max(layout.height + 80, ...(diagram.bars ?? []).map((b) => b.bottom + 80), ...(diagram.fragments ?? []).map((f) => f.bottom + 80), ...heads.map((n) => (n.height !== undefined ? n.y + n.height + 60 : n.y + 660)))
 
   const nameOf = (id: string) => elements[id]?.name ?? ''
   const operationsOf = (id: string) => {
@@ -180,6 +195,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     setDraft(null)
     setMoving(null)
     setShifting(null)
+    setFragDrag(null)
     setReconnecting(null)
     setBarDrag(null)
     setSizing(null)
@@ -302,7 +318,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     event.stopPropagation()
     if (event.shiftKey) {
       const chosen = selected.includes(id) ? picked.filter((p) => p.id !== id) : [...picked, { kind: 'message' as const, id }]
-      setPicked(diagramId, chosen.filter((p) => p.kind === 'message' || p.kind === 'bar'))
+      setPicked(diagramId, chosen.filter((p) => p.kind === 'message' || p.kind === 'bar' || p.kind === 'fragment'))
       return
     }
     const together = selected.includes(id) && selected.length > 1
@@ -310,14 +326,14 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     dragTogether(together ? selected : [id], event)
   }
 
-  // Drags the messages and bars that are given, by the same distance, from where the pointer was pressed.
+  // Drags the messages, bars and fragments that are given, by the same distance, from where the pointer was pressed.
   const dragTogether = (ids: string[], event: React.PointerEvent) => {
-    const pickedBars = ids.filter((x) => diagram.bars?.some((b) => b.id === x))
-    const pickedMessages = ids.filter((x) => !pickedBars.includes(x))
+    const { bars: pickedBars, fragments: pickedFragments, messages: pickedMessages } = split(ids)
     const start = at(event)
     const tops = [
       ...pickedMessages.map((x) => placed.get(x)?.y ?? start.y),
       ...pickedBars.map((x) => diagram.bars!.find((b) => b.id === x)!.top),
+      ...pickedFragments.map((x) => diagram.fragments!.find((f) => f.id === x)!.top),
     ]
     const highest = Math.min(...tops)
     const distance = (p: { y: number }) => Math.max(nudge(highest, p.y - start.y), 80) - highest
@@ -325,7 +341,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
       (p) => Math.abs(p.y - start.y) > 3 && setShifting({ ids, dy: distance(p) }),
       (p) => {
         setShifting(null)
-        if (Math.abs(p.y - start.y) > 3) nudgeSequence(diagramId, { bars: pickedBars, messages: pickedMessages }, 0, distance(p), false)
+        if (Math.abs(p.y - start.y) > 3) nudgeSequence(diagramId, { bars: pickedBars, messages: pickedMessages, fragments: pickedFragments }, 0, distance(p), false)
       },
     )
   }
@@ -345,6 +361,125 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     )
   }
 
+  // A fragment is pressed by its border or its tab. Dragged alone, it is moved across and down, and what is inside it stays where it is. One of
+  // several that are picked takes the others with it, as a message or a bar does.
+  const startFragment = (id: string, event: React.PointerEvent) => {
+    if (isPanning(event)) return
+    event.stopPropagation()
+    if (event.shiftKey) {
+      const chosen = selected.includes(id) ? picked.filter((p) => p.id !== id) : [...picked, { kind: 'fragment' as const, id }]
+      setPicked(diagramId, chosen.filter((p) => p.kind === 'message' || p.kind === 'bar' || p.kind === 'fragment'))
+      return
+    }
+    if (selected.includes(id) && selected.length > 1) return dragTogether(selected, event)
+    pickFragment(id)
+    const f = diagram.fragments!.find((x) => x.id === id)!
+    const start = at(event)
+    const box = (p: { x: number; y: number }) => {
+      const left = Math.max(nudge(f.left, p.x - start.x), 0)
+      const top = Math.max(nudge(f.top, p.y - start.y), 0)
+      return { id, left, right: left + (f.right - f.left), top, bottom: top + (f.bottom - f.top), ...(f.elseAt === undefined ? {} : { elseAt: top + (f.elseAt - f.top) }) }
+    }
+    drag(
+      (p) => Math.hypot(p.x - start.x, p.y - start.y) > 3 && setFragDrag(box(p)),
+      (p) => {
+        setFragDrag(null)
+        if (Math.hypot(p.x - start.x, p.y - start.y) > 3) {
+          const { id: _id, ...place } = box(p)
+          updateFragment(diagramId, id, place)
+        }
+      },
+    )
+  }
+
+  // A picked fragment has points on its corners and sides to make it bigger or smaller. It is never smaller than the least, and the side that is
+  // not moved stays where it is.
+  const startFragmentSize = (id: string, handle: FragmentHandle, event: React.PointerEvent) => {
+    if (isPanning(event)) return
+    event.stopPropagation()
+    const f = diagram.fragments!.find((x) => x.id === id)!
+    const start = at(event)
+    const box = (p: { x: number; y: number }) => {
+      const dx = p.x - start.x
+      const dy = p.y - start.y
+      const left = handle.includes('w') ? Math.max(Math.min(nudge(f.left, dx), f.right - MIN_WIDTH), 0) : f.left
+      const right = handle.includes('e') ? Math.max(nudge(f.right, dx), f.left + MIN_WIDTH) : f.right
+      const top = handle.includes('n') ? Math.max(Math.min(nudge(f.top, dy), f.bottom - MIN_HEIGHT), 0) : f.top
+      const bottom = handle.includes('s') ? Math.max(nudge(f.bottom, dy), f.top + MIN_HEIGHT) : f.bottom
+      return tidyFragment({ ...f, left, right, top, bottom })
+    }
+    drag(
+      (p) => setFragDrag(box(p)),
+      (p) => {
+        setFragDrag(null)
+        const { left, right, top, bottom } = box(p)
+        updateFragment(diagramId, id, { left, right, top, bottom })
+      },
+    )
+  }
+
+  // The dividing line of an alt can be dragged up and down, and stays a least part from the top and the bottom.
+  const startElse = (id: string, event: React.PointerEvent) => {
+    if (isPanning(event)) return
+    event.stopPropagation()
+    pickFragment(id)
+    const f = diagram.fragments!.find((x) => x.id === id)!
+    const start = at(event)
+    const line = (p: { y: number }) => Math.min(Math.max(nudge(f.elseAt!, p.y - start.y), f.top + MIN_PART), f.bottom - MIN_PART)
+    drag(
+      (p) => Math.abs(p.y - start.y) > 2 && setFragDrag({ ...f, elseAt: line(p) }),
+      (p) => {
+        setFragDrag(null)
+        if (Math.abs(p.y - start.y) > 2) updateFragment(diagramId, id, { elseAt: line(p) })
+      },
+    )
+  }
+
+  // The condition of a fragment, or the condition of the second part of an alt, is typed in beside where it is drawn.
+  const editFragment = (id: string, part: 'condition' | 'else') => {
+    // A fragment that was only just added is not in this render yet, so the model is asked.
+    const f = getModel().diagrams[diagramId]?.fragments?.find((x) => x.id === id)
+    if (!f) return
+    pickFragment(id)
+    setEditing(part === 'condition' ? { kind: 'condition', id, x: conditionX(f), y: f.top + 2, centred: false } : { kind: 'else', id, x: elseX(f), y: (f.elseAt ?? f.top) + 2, centred: false })
+  }
+
+  const fragmentMenu = (id: string, event: React.MouseEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    pickFragment(id)
+    const f = diagram.fragments!.find((x) => x.id === id)!
+    setMenu({
+      x: event.clientX,
+      y: event.clientY,
+      items: grouped(
+        [{ label: 'Edit condition', onSelect: () => editFragment(id, 'condition') }, ...(f.kind === 'alt' ? [{ label: 'Edit else condition', onSelect: () => editFragment(id, 'else') }] : [])],
+        [{ label: 'Delete', shortcut: 'Delete', danger: true, onSelect: () => { deleteSequenceItems(diagramId, { bars: [], messages: [], fragments: [id] }); pickNone() } }],
+      ),
+    })
+  }
+
+  // A new fragment wraps the messages and bars that are picked, a little way outside them. With none picked it goes in the middle of what is on
+  // screen. Its condition is typed in at once.
+  const addFragmentOf = (kind: 'alt' | 'loop' | 'opt') => {
+    const { bars: pickedBars, messages: pickedMessages } = split(selected)
+    const boxes = [
+      ...layout.messages.filter((m) => pickedMessages.includes(m.id)).map((m) => ({ left: Math.min(m.fromX, m.toX), right: Math.max(m.fromX, m.toX) + (m.self ? SELF_WIDTH : 0), top: m.y - 20, bottom: m.y + (m.self ? SELF_DROP : 0) + 10 })),
+      ...bars.filter((b) => pickedBars.includes(b.id)).map((b) => ({ left: centreOf(b)! - (b.width ?? BAR_WIDTH) / 2, right: centreOf(b)! + (b.width ?? BAR_WIDTH) / 2, top: b.top, bottom: b.bottom })),
+    ]
+    const screen = frame.current?.getBoundingClientRect()
+    const middle = screen ? screenToFlowPosition({ x: (screen.left + screen.right) / 2, y: (screen.top + screen.bottom) / 2 }) : { x: 300, y: 300 }
+    // With nothing picked it goes across the lifelines, at the middle of what is on screen. Fragments added one after the other step down, so
+    // they do not lie exactly over each other.
+    const step = ((diagram.fragments?.length ?? 0) % 5) * 40
+    const top = Math.max(snap(middle.y - 70), 160) + step
+    const across = lifelines.length ? { left: Math.min(...lifelines.map((l) => l.x)) - 60, right: Math.max(...lifelines.map((l) => l.x)) + 60, top, bottom: top + 140 } : { x: Math.max(middle.x, 200), y: top + 70 }
+    const id = addFragment(diagramId, kind, boxes.length ? wrapBox(boxes) : across)
+    if (!id) return
+    pickFragment(id)
+    editFragment(id, 'condition')
+  }
+
   // Dragging over empty space draws a box, and the messages and bars it touches are picked. Ctrl and drag moves the view.
   const startMarquee = (event: React.PointerEvent) => {
     if (isPanning(event) || event.button !== 0) return
@@ -362,7 +497,9 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
           return x !== undefined && x + (b.width ?? BAR_WIDTH) / 2 >= left && x - (b.width ?? BAR_WIDTH) / 2 <= right && b.bottom >= top && b.top <= bottom
         })
         const hit = layout.messages.filter((m) => m.y >= top && m.y <= bottom && Math.max(m.fromX, m.toX) >= left && Math.min(m.fromX, m.toX) <= right)
-        setPicked(diagramId, [...bars.map((b): Picked => ({ kind: 'bar', id: b.id })), ...hit.map((m): Picked => ({ kind: 'message', id: m.id }))])
+        // A fragment is picked only when the whole of it is inside the box.
+        const enclosed = (diagram.fragments ?? []).filter((f) => enclosedBy(f, { left, right, top, bottom }))
+        setPicked(diagramId, [...enclosed.map((f): Picked => ({ kind: 'fragment', id: f.id })), ...bars.map((b): Picked => ({ kind: 'bar', id: b.id })), ...hit.map((m): Picked => ({ kind: 'message', id: m.id }))])
       },
     )
   }
@@ -471,10 +608,9 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         }
       }
       if (e.key === 'Escape' && !typing && drags.active === 0 && !document.querySelector('[role="menu"]')) pickNone()
-      const pickedBars = selected.filter((id) => diagram.bars?.some((b) => b.id === id))
-      const pickedMessages = selected.filter((id) => !pickedBars.includes(id))
+      const { bars: pickedBars, fragments: pickedFragments, messages: pickedMessages } = split(selected)
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length && !editing && !(e.target as HTMLElement).closest('input, [contenteditable]')) {
-        deleteSequenceItems(diagramId, { bars: pickedBars, messages: pickedMessages })
+        deleteSequenceItems(diagramId, { bars: pickedBars, messages: pickedMessages, fragments: pickedFragments })
         pickNone()
       }
       if (typing) return
@@ -505,7 +641,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         const [x, y] = [arrows[e.key][0] * step, arrows[e.key][1] * step]
         const lifeline = chosen ? diagram.nodes.find((n) => n.elementId === chosen) : undefined
         if (lifeline) moveNodes(diagramId, [{ ...lifeline, x: Math.max(0, lifeline.x + x), y: Math.max(0, lifeline.y + y) }], {}, 'nudge')
-        else if (selected.length) nudgeSequence(diagramId, { bars: pickedBars, messages: pickedMessages }, x, y)
+        else if (selected.length) nudgeSequence(diagramId, { bars: pickedBars, messages: pickedMessages, fragments: pickedFragments }, x, y)
         else return
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -513,12 +649,16 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [selected, chosen, editing, diagramId, diagram.bars, diagram.nodes, messages, lifelines])
+  }, [selected, chosen, editing, diagramId, diagram.bars, diagram.fragments, diagram.nodes, messages, lifelines])
 
   // Saves what was typed in place.
   const save = (text: string) => {
     if (!editing) return
     const value = text.trim()
+    if (editing.kind === 'condition' || editing.kind === 'else') {
+      updateFragment(diagramId, editing.id, editing.kind === 'condition' ? { condition: value } : { elseCondition: value })
+      return
+    }
     if (editing.kind === 'name') {
       if (value && value !== nameOf(editing.id)) updateElement(editing.id, { name: value })
       return
@@ -604,7 +744,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const paneMenu = (event: React.MouseEvent) => {
     if (event.defaultPrevented || (event.target as HTMLElement).closest('.seq-bar, .seq-handle, .seq-size')) return // A bar has no menu.
     event.preventDefault()
-    setMenu({ x: event.clientX, y: event.clientY, items: grouped(addItems(), messages.length || diagram.bars?.length ? [{ label: 'Select all', shortcut: 'Ctrl+A', onSelect: selectAll }] : []) })
+    setMenu({ x: event.clientX, y: event.clientY, items: grouped(addItems(), messages.length || diagram.bars?.length || diagram.fragments?.length ? [{ label: 'Select all', shortcut: 'Ctrl+A', onSelect: selectAll }] : []) })
   }
 
   // What can be added: a new class or actor, and the ones that exist but are not on this diagram.
@@ -615,6 +755,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
       { label: 'Add class', onSelect: () => addClass(diagramId, spot) },
       { label: 'Add actor', onSelect: () => addElement(diagramId, 'actor', spot) },
       ...(heads.length ? [{ label: 'Add activation bar', onSelect: addFreeBar }] : []),
+      { label: 'Fragment', items: (['alt', 'loop', 'opt'] as const).map((kind) => ({ label: kind[0].toUpperCase() + kind.slice(1), onSelect: () => addFragmentOf(kind) })) },
       ...(hidden.length ? (['separator'] as const) : []),
       ...hidden.map((e): ContextItem => ({ label: `Add ${e.name}`, detail: 'Existing', onSelect: () => placeElement(diagramId, e.id, spot) })),
     ]
@@ -659,7 +800,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
                 y2={end}
                 onPointerDown={(e) => select(n.elementId, e)}
                 onPointerMove={(e) => {
-                  if (draft || moving || barDrag || reconnecting || shifting) return
+                  if (draft || moving || barDrag || reconnecting || shifting || fragDrag) return
                   keep()
                   // The arrows are beside the lifeline, or beside its outline when it is picked.
                   const picked = chosen === n.elementId
@@ -707,6 +848,21 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
             </g>
           )
         })}
+
+        {/* The fragments are over the lifelines, so what is written in them can be reached, and under the bars and messages. */}
+        {fragments.map((f) => (
+          <FragmentShape
+            key={f.id}
+            fragment={f}
+            picked={selected.includes(f.id)}
+            onPress={(e) => startFragment(f.id, e)}
+            onElse={(e) => startElse(f.id, e)}
+            onSize={(handle, e) => startFragmentSize(f.id, handle, e)}
+            onEdit={(part) => editFragment(f.id, part)}
+            onMenu={(e) => fragmentMenu(f.id, e)}
+            editing={editing?.id === f.id && (editing.kind === 'condition' || editing.kind === 'else') ? editing.kind : null}
+          />
+        ))}
 
         {bars.map((b) => {
           const x = centreOf(b)! - (b.width ?? BAR_WIDTH) / 2
@@ -773,7 +929,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         })}
 
         {/* The arrows that show where a message can start. Dragging one starts the message. */}
-        {ghost && !draft && !moving && !barDrag && !sizing && !reconnecting && !shifting && (
+        {ghost && !draft && !moving && !barDrag && !sizing && !reconnecting && !shifting && !fragDrag && (
           <g className="seq-ghost">
             <path
               transform={`translate(${ghost.right} ${ghost.y - 11}) rotate(90 11 11) scale(0.9167)`}
@@ -823,9 +979,9 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         <div className={`seq-inline${editing.kind === 'name' ? ' name' : ''}`} style={{ left: editing.x, top: editing.y, transform: editing.centred ? 'translateX(-50%)' : undefined }}>
           {editing.kind === 'name' && elements[editing.id]?.type === 'class' && ':'}
           <InlineInput
-            label={editing.kind === 'name' ? 'Name' : 'Message'}
-            value={editing.kind === 'name' ? nameOf(editing.id) : editedMessage ? labelFor(editedMessage) : ''}
-            placeholder={editing.kind === 'name' ? 'Name' : 'name(): type'}
+            label={editing.kind === 'name' ? 'Name' : editing.kind === 'condition' ? 'Condition' : editing.kind === 'else' ? 'Else condition' : 'Message'}
+            value={editing.kind === 'name' ? nameOf(editing.id) : editing.kind === 'condition' ? (diagram.fragments?.find((f) => f.id === editing.id)?.condition ?? '') : editing.kind === 'else' ? (diagram.fragments?.find((f) => f.id === editing.id)?.elseCondition ?? '') : editedMessage ? labelFor(editedMessage) : ''}
+            placeholder={editing.kind === 'name' ? 'Name' : editing.kind === 'condition' || editing.kind === 'else' ? 'condition' : 'name(): type'}
             onSave={save}
             onDone={() => setEditing(null)}
           />
