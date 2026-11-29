@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Element, LineLook, Op, Snapshot } from '../../../../shared/schema'
+import type { DiagramNode, Element, LineLook, Op, Snapshot } from '../../../../shared/schema'
 import { lineKey } from '../../../../frontend/core/reducer'
 import {
-  addClass, addMember, addRelationship, addTask, canReconnect, closeModel, deleteElement, deleteRelationship, getModel, loadModel, markSaved, moveNodes, moveTask, pasteElements, projectName, reconnectRelationship, redo, removeMember, resizeNode, setRelationshipType, setStereotype, undo, updateElement, updateLine, updateMember,
+  addClass, addMember, addRelationship, addTask, canReconnect, closeModel, deleteElement, deleteRelationship, getModel, loadModel, markSaved, moveNodes, moveTask, pasteAsReference, pasteElements, removeElementsFromDiagram, projectName, reconnectRelationship, redo, removeMember, resizeNode, setRelationshipType, setStereotype, undo, updateElement, updateLine, updateMember,
 } from '../../../../frontend/core/model'
 
 
@@ -415,6 +415,153 @@ describe('how a diagram draws a relationship', () => {
     const id = Object.values(getModel().relationships).find((r) => r.from === 'b')!.id
     expect(look(id, 'd1').drawnFrom).toEqual({ side: 'right', offset: 0.25 })
     expect(look(id, 'd2')).toEqual({})
+  })
+})
+
+
+/* =========================
+   Several elements at once
+   ========================= */
+
+describe('several elements at once', () => {
+  // Two diagrams, the first with both classes and their line, the second with neither.
+  const two = () => {
+    const base = structuredClone(snapshot)
+    loadModel({
+      ...base,
+      diagrams: [
+        { id: 'd1', type: 'class', name: 'Diagram 1', nodes: [{ elementId: 'a', x: 10, y: 20 }, { elementId: 'b', x: 310, y: 20, width: 200 }] },
+        { id: 'd2', type: 'class', name: 'Diagram 2', nodes: [] },
+      ],
+    })
+  }
+
+  it('taking several off a diagram is one undo step', () => {
+    two()
+    removeElementsFromDiagram('d1', ['a', 'b'])
+    expect(getModel().diagrams.d1.nodes).toEqual([])
+    expect(Object.keys(getModel().elements)).toHaveLength(2) // The model keeps them.
+    undo()
+    expect(getModel().diagrams.d1.nodes.map((n) => n.elementId)).toEqual(['a', 'b'])
+  })
+
+  it('placing them in another diagram as references keeps their identity, their sizes and where they were to each other', () => {
+    two()
+    updateLine('d1', 'r1', { dashed: true })
+    const placed = pasteAsReference('d1', ['a', 'b'], 'd2', 0, { x: 100, y: 100 })
+    expect(placed).toEqual(['a', 'b'])
+    expect(Object.keys(getModel().elements)).toHaveLength(2)
+    const [first, second] = getModel().diagrams.d2.nodes
+    expect([first.x, first.y, second.x, second.y]).toEqual([100, 100, 400, 100])
+    expect(second.width).toBe(200)
+    expect(look('r1', 'd2').dashed).toBe(true) // The line is drawn there the way it was.
+    undo()
+    expect(getModel().diagrams.d2.nodes).toEqual([])
+  })
+
+  it('leaves out an element that is already on the diagram', () => {
+    two()
+    expect(pasteAsReference('d1', ['a', 'b'], 'd1', 20)).toEqual([])
+  })
+
+  it('moves coalesce while the same key is used, so holding an arrow key is one undo step', () => {
+    moveNodes('d1', [{ elementId: 'a', x: 20, y: 20 }], {}, 'nudge')
+    moveNodes('d1', [{ elementId: 'a', x: 30, y: 20 }], {}, 'nudge')
+    expect(getModel().diagrams.d1.nodes[0]).toMatchObject({ x: 30, y: 20 })
+    undo()
+    expect(getModel().diagrams.d1.nodes[0]).toMatchObject({ x: 10, y: 20 })
+  })
+})
+
+
+/* =========================
+   Cut and paste keep the model whole
+   ========================= */
+
+describe('cut and paste keep the model whole', () => {
+  // Cutting takes the elements off the diagram, and pasting places the same ones. This is what the keys do.
+  // The places the elements had are kept when they are cut, as the clipboard does.
+  let spots: DiagramNode[] = []
+  const cut = (diagramId: string, ids: string[]) => {
+    spots = structuredClone(getModel().diagrams[diagramId].nodes.filter((n) => ids.includes(n.elementId)))
+    removeElementsFromDiagram(diagramId, ids)
+  }
+
+  const setup = () => {
+    const base = structuredClone(snapshot)
+    loadModel({
+      ...base,
+      elements: [a, b, database],
+      diagrams: [
+        { id: 'd1', type: 'class', name: 'Diagram 1', nodes: [{ elementId: 'a', x: 10, y: 20 }, { elementId: 'b', x: 310, y: 20 }] },
+        { id: 'd2', type: 'class', name: 'Diagram 2', nodes: [] },
+        { id: 'd3', type: 'architecture', name: 'Architecture 3', nodes: [] },
+      ],
+    })
+    updateLine('d1', 'r1', { dashed: true, elbowAt: 0.3 })
+  }
+
+  it('cutting leaves every element, relationship, task link and line look in the model, and only takes them off the diagram', () => {
+    setup()
+    const before = structuredClone(getModel())
+    cut('d1', ['a', 'b'])
+    const m = getModel()
+    expect(m.diagrams.d1.nodes).toEqual([])
+    expect(m.elements).toEqual(before.elements)
+    expect(m.relationships).toEqual(before.relationships)
+    expect(m.tasks).toEqual(before.tasks)
+    expect(m.lines).toEqual(before.lines)
+  })
+
+  it('pasting back puts the same elements where they were, and the line between them is drawn again the way it was', () => {
+    setup()
+    cut('d1', ['a', 'b'])
+    expect(pasteAsReference('d1', ['a', 'b'], 'd1', 0, { x: 10, y: 20 }, spots)).toEqual(['a', 'b'])
+    expect(getModel().diagrams.d1.nodes.map((n) => [n.elementId, n.x, n.y])).toEqual([['a', 10, 20], ['b', 310, 20]])
+    expect(look('r1')).toMatchObject({ dashed: true, elbowAt: 0.3 })
+  })
+
+  it('undo and redo go through cut and paste one step at a time, and leave nothing behind', () => {
+    setup()
+    const original = structuredClone(getModel().diagrams.d1.nodes)
+    cut('d1', ['a', 'b'])
+    pasteAsReference('d1', ['a', 'b'], 'd2', 20, undefined, spots)
+    undo() // The paste.
+    expect(getModel().diagrams.d2.nodes).toEqual([])
+    expect(getModel().diagrams.d1.nodes).toEqual([])
+    undo() // The cut.
+    expect(getModel().diagrams.d1.nodes).toEqual(original)
+    redo()
+    expect(getModel().diagrams.d1.nodes).toEqual([])
+    redo()
+    expect(getModel().diagrams.d2.nodes.map((n) => n.elementId)).toEqual(['a', 'b'])
+    expect(Object.keys(getModel().elements)).toHaveLength(3) // No element was ever made or lost.
+  })
+
+  it('pasting on a diagram that cannot hold the elements places nothing, and the elements stay in the model', () => {
+    setup()
+    cut('d1', ['a', 'b'])
+    expect(pasteAsReference('d1', ['a', 'b'], 'd3', 20, undefined, spots)).toEqual([])
+    expect(getModel().diagrams.d3.nodes).toEqual([])
+    expect(getModel().elements.a).toBeDefined()
+    expect(getModel().tasks.t1.elementIds).toEqual(['a']) // Its task is still linked, though it is on no diagram.
+  })
+
+  it('cutting only one end of a line leaves the line in the model, and pasting it back shows the line again', () => {
+    setup()
+    cut('d1', ['a'])
+    expect(getModel().relationships.r1).toBeDefined()
+    pasteAsReference('d1', ['a'], 'd1', 0, { x: 10, y: 20 }, spots)
+    expect(getModel().diagrams.d1.nodes.map((n) => n.elementId).sort()).toEqual(['a', 'b'])
+    expect(look('r1').dashed).toBe(true)
+  })
+
+  it('pasting into another diagram draws the line the way the diagram it came from drew it, and does not change that diagram', () => {
+    setup()
+    pasteAsReference('d1', ['a', 'b'], 'd2', 20)
+    updateLine('d2', 'r1', { dashed: false })
+    expect(look('r1', 'd1').dashed).toBe(true)
+    expect(look('r1', 'd2').dashed).toBe(false)
   })
 })
 

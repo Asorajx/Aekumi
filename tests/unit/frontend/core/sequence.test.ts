@@ -1,7 +1,7 @@
 import { TOP, ROW } from '../../../../frontend/modeling/sequence'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Operation, Snapshot } from '../../../../shared/schema'
-import { addBar, addDiagram, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage } from '../../../../frontend/core/model'
+import { addBar, addDiagram, deleteSequenceItems, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage } from '../../../../frontend/core/model'
 
 
 /* =========================
@@ -213,5 +213,36 @@ describe('sequence diagrams', () => {
     deleteMessage(id, two)
     // It was the third row, two rows from the top.
     expect(getModel().diagrams[id].messages!.find((m) => m.id === three)!.y).toBe(TOP + 2 * ROW)
+  })
+
+  it('bars and messages that are picked move together by a step, and keys pressed one after the other are one undo step', () => {
+    const id = sequence()
+    const bar = addBar(id, 'page', 200, 260)
+    const free = addBar(id, 'page', 300, 340)
+    updateBar(id, free, { lifeline: '', x: 600 })
+    const message = addMessage(id, { from: 'staff', to: 'page', text: 'open', y: 150 })
+    nudgeSequence(id, { bars: [bar, free], messages: [message] }, 10, 20)
+    nudgeSequence(id, { bars: [bar, free], messages: [message] }, 0, 10)
+    const diagram = getModel().diagrams[id]
+    expect(diagram.messages![0].y).toBe(180)
+    expect(diagram.bars!.find((b) => b.id === bar)).toMatchObject({ top: 230, bottom: 290, lifeline: 'page' })
+    expect(diagram.bars!.find((b) => b.id === bar)!.x).toBeUndefined() // A bar on a lifeline stays on it.
+    expect(diagram.bars!.find((b) => b.id === free)).toMatchObject({ top: 330, bottom: 370, x: 610 }) // A free bar goes across too.
+    undo()
+    expect(getModel().diagrams[id].messages![0].y).toBe(150)
+    expect(getModel().diagrams[id].bars!.find((b) => b.id === bar)!.top).toBe(200)
+  })
+
+  it('several bars and messages can be taken away as one undo step', () => {
+    const id = sequence()
+    const one = addBar(id, 'page', 200, 260)
+    const two = addBar(id, 'ctrl', 200, 260)
+    const message = addMessage(id, { from: 'staff', to: 'page', text: 'open', y: 150 })
+    deleteSequenceItems(id, { bars: [one, two], messages: [message] })
+    expect(getModel().diagrams[id].bars ?? []).toEqual([])
+    expect(getModel().diagrams[id].messages ?? []).toEqual([])
+    undo()
+    expect(getModel().diagrams[id].bars).toHaveLength(2)
+    expect(getModel().diagrams[id].messages).toHaveLength(1)
   })
 })

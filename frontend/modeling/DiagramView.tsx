@@ -10,7 +10,7 @@ import type { Relationship } from '../../shared/schema'
 import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
-  acceptSuggestions, addClass, addElement, addRelationship, deleteElement, deleteRelationship, dismissSuggestions, getModel, moveNodes, pasteElements, placeElement, redo, removeFromDiagram, resizeNode, setCompartment, setStereotype, suggestionsFor, undo,
+  acceptSuggestions, addClass, addElement, addRelationship, deleteElement, deleteRelationship, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setStereotype, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
@@ -221,16 +221,59 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
 
   // Copies the selected elements, and pastes new copies of them.
   const selectedIds = () => nodes.filter((n) => n.selected).map((n) => n.id)
+  // Keeps the elements, and the places they have now, because a cut takes them off the diagram.
+  const keep = (ids: string[], cut: boolean) =>
+    Object.assign(clipboard, { diagramId, ids, spots: getModel().diagrams[diagramId].nodes.filter((n) => ids.includes(n.elementId)), pastes: 0, cut })
+  // The element that was right-clicked, or everything that is picked when it is one of them.
+  const aboutId = (id: string) => (selectedIds().includes(id) ? selectedIds() : [id])
   const copySelected = () => {
     const ids = selectedIds()
     if (ids.length === 0) return false
-    Object.assign(clipboard, { diagramId, ids, pastes: 0 })
+    keep(ids, false)
     return true
+  }
+  // Cutting takes the elements off the diagram, and pasting puts the same ones back where it is asked, here or on another diagram.
+  const cutSelected = () => {
+    if (!copySelected()) return false
+    clipboard.cut = true
+    removeElementsFromDiagram(diagramId, clipboard.ids)
+    return true
+  }
+  // Copies the selected elements next to where they are, and leaves the clipboard as it was.
+  const duplicateSelected = () => {
+    const ids = selectedIds()
+    if (ids.length === 0) return false
+    pastedSelect.current = new Set(pasteElements(diagramId, ids, diagramId, GRID))
+    return true
+  }
+  // Everything on the diagram is picked.
+  const selectAll = () => {
+    setNodes((prev) => prev.map((n) => (n.type === 'suggested' ? n : { ...n, selected: true })))
+    setEdges((prev) => prev.map((e) => ({ ...e, selected: true })))
+  }
+  // The picked boxes move a step, or a grid square with Shift, as one undo step however many keys are pressed.
+  const nudgeSelected = (dx: number, dy: number) => {
+    const moved = nodes.filter((n) => n.selected && n.type !== 'suggested').map((n) => ({ ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }))
+    if (moved.length > 0) saveMoves(moved, 'nudge')
+    return moved.length > 0
   }
   const pasteCopied = (at?: { x: number; y: number }) => {
     if (clipboard.ids.length === 0) return
     clipboard.pastes += 1
-    const added = pasteElements(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at)
+    const added = clipboard.cut
+      ? pasteAsReference(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at, clipboard.spots)
+      : pasteElements(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at, clipboard.spots)
+    // What was cut stays on the clipboard until it has been put somewhere, so pasting where it cannot go loses nothing.
+    if (added.length > 0) clipboard.cut = false
+    pastedSelect.current = new Set(added)
+    if (added.length === 1) onSelect(added[0])
+  }
+  // The same elements are put on this diagram, not copies of them, and the ones that are already here are left out.
+  const pasteReferenced = (at?: { x: number; y: number }) => {
+    if (clipboard.ids.length === 0) return
+    clipboard.pastes += 1
+    const added = pasteAsReference(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at, clipboard.spots)
+    if (added.length > 0) clipboard.cut = false
     pastedSelect.current = new Set(added)
     if (added.length === 1) onSelect(added[0])
   }
@@ -274,10 +317,40 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         return
       }
       if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'c' || e.key === 'v')) {
-        if (e.key === 'c' ? copySelected() : clipboard.ids.length > 0) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v' && clipboard.ids.length > 0) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        pasteReferenced()
+        return
+      }
+      const command = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey ? e.key.toLowerCase() : ''
+      if (command === 'c' || command === 'v') {
+        if (command === 'c' ? copySelected() : clipboard.ids.length > 0) {
           e.preventDefault()
-          if (e.key === 'v') pasteCopied()
+          e.stopImmediatePropagation()
+          if (command === 'v') pasteCopied()
+        }
+        return
+      }
+      // Cut, duplicate and select all work on what is on this diagram, whenever the canvas is in use.
+      if (command === 'x' || command === 'd' || command === 'a') {
+        if (!inCanvas && document.activeElement !== document.body) return
+        e.preventDefault()
+        // React Flow keeps track of the keys that are down, and must not be left thinking one of these still is.
+        e.stopImmediatePropagation()
+        if (command === 'x') cutSelected()
+        else if (command === 'd') duplicateSelected()
+        else selectAll()
+        return
+      }
+      // The arrow keys move what is picked, before React Flow can do it a different way.
+      const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+      if (arrows[e.key] && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const [x, y] = arrows[e.key]
+        const step = e.shiftKey ? GRID : STEP
+        if (nudgeSelected(x * step, y * step)) {
+          e.preventDefault()
+          e.stopPropagation()
         }
         return
       }
@@ -287,8 +360,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
       e.preventDefault()
       setRenameId(chosen[0].id)
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [nodes])
 
   // A new element is selected and ready for its name to be typed.
@@ -300,7 +373,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
 
   // A group that was dragged together is saved as one step. Lines keep the sides they had, except those that
   // would now go through another box or lie on top of another line.
-  const saveMoves = (dragged: Node[]) => {
+  const saveMoves = (dragged: Node[], key?: string) => {
     // With snapping off, a box lands a whole number of steps from where it started.
     const moves = dragged.map((n) => {
       const start = snap ? undefined : dragStarts.current.get(n.id)
@@ -317,7 +390,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
     }
     const drawn = Object.values(getModel().relationships).filter((r) => before[r.from] && before[r.to]).map(drawnAs)
     const frames = new Set(Object.keys(before).filter((id) => getModel().elements[id]?.type === 'system_boundary'))
-    moveNodes(diagramId, moves, keepEnds(before, after, new Set(moves.map((m) => m.elementId)), drawn, frames))
+    moveNodes(diagramId, moves, keepEnds(before, after, new Set(moves.map((m) => m.elementId)), drawn, frames), key)
   }
 
   // A new line starts out on the arrow or cross it was drawn from and the cross it was dropped on. When a box is moved,
@@ -374,7 +447,10 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
   // The canvas menu also pastes at the click point when something was copied.
   const paneItems = (at: { x: number; y: number }): ContextItem[] => [
     ...addItems(at),
-    ...(clipboard.ids.length ? (['separator', { label: 'Paste', shortcut: 'Ctrl+V', onSelect: () => pasteCopied(snapped(at)) }] as ContextItem[]) : []),
+    ...(clipboard.ids.length
+      ? (['separator', { label: 'Paste', shortcut: 'Ctrl+V', onSelect: () => pasteCopied(snapped(at)) }, { label: 'Paste as reference', shortcut: 'Ctrl+Shift+V', onSelect: () => pasteReferenced(snapped(at)) }] as ContextItem[])
+      : []),
+    ...(nodes.length ? (['separator', { label: 'Select all', shortcut: 'Ctrl+A', onSelect: selectAll }] as ContextItem[]) : []),
   ]
 
   const menuItems = (id: string): ContextItem[] => {
@@ -397,7 +473,9 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         : []
     return [
       { label: 'Rename', onSelect: () => setRenameId(id) },
-      { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => Object.assign(clipboard, { diagramId, ids: selectedIds().includes(id) ? selectedIds() : [id], pastes: 0 }) },
+      { label: 'Cut', shortcut: 'Ctrl+X', onSelect: () => { keep(aboutId(id), true); removeElementsFromDiagram(diagramId, clipboard.ids) } },
+      { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => keep(aboutId(id), false) },
+      { label: 'Duplicate', shortcut: 'Ctrl+D', onSelect: () => { pastedSelect.current = new Set(pasteElements(diagramId, aboutId(id), diagramId, GRID)) } },
       ...classItems,
       ...createFromItems(el, onOpenDiagram),
       { label: 'Remove from diagram', shortcut: 'Delete', onSelect: () => removeFromDiagram(diagramId, id) },
@@ -470,7 +548,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
           setMenu({ x: e.clientX, y: e.clientY, id: n.id })
         }}
         deleteKeyCode={['Backspace', 'Delete']}
-        onNodesDelete={(ns) => ns.forEach((n) => removeFromDiagram(diagramId, n.id))}
+        onNodesDelete={(ns) => removeElementsFromDiagram(diagramId, ns.map((n) => n.id))}
         onEdgesDelete={(es) => es.forEach((e) => deleteRelationship(e.id))}
         onConnect={onConnect}
         onConnectStart={() => setConnecting(true)}

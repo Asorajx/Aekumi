@@ -363,9 +363,11 @@ export function addElement(diagramId: string, type: ArchType | UseCaseType, at?:
 // Copies elements, and the connections between them, as new elements in one diagram. They are shifted so
 // they do not sit exactly on the originals, or with their top left corner at a point. Elements this kind of
 // diagram cannot hold are skipped. Returns the new ids.
-export function pasteElements(fromDiagramId: string, ids: string[], diagramId: string, shift: number, at?: Point) {
+// The places the elements had when they were copied can be given, because the diagram they were on may have changed since, or
+// may no longer have them when they were cut.
+export function pasteElements(fromDiagramId: string, ids: string[], diagramId: string, shift: number, at?: Point, spots?: DiagramNode[]) {
   const diagram = model.diagrams[diagramId]
-  const source = model.diagrams[fromDiagramId]
+  const source = { nodes: spots ?? model.diagrams[fromDiagramId]?.nodes ?? [] }
   const copied = ids.filter((id) => model.elements[id] && canPlaceInDiagram(diagram.type, model.elements[id].type))
   if (copied.length === 0) return []
 
@@ -392,6 +394,26 @@ export function pasteElements(fromDiagramId: string, ids: string[], diagramId: s
   return [...newId.values()]
 }
 
+// Puts elements that are already in the model into a diagram, where they were in the diagram they came from, or at a place with
+// the same distances between them. It is the same element, not a copy. Ones that are already on the diagram are left out. The
+// lines between them are drawn there the way they were drawn in the diagram they came from.
+export function pasteAsReference(fromDiagramId: string, ids: string[], diagramId: string, shift: number, at?: Point, spots?: DiagramNode[]) {
+  const diagram = model.diagrams[diagramId]
+  const source = { nodes: spots ?? model.diagrams[fromDiagramId]?.nodes ?? [] }
+  const placed = ids.filter((id) => model.elements[id] && canPlaceInDiagram(diagram.type, model.elements[id].type) && !diagram.nodes.some((n) => n.elementId === id))
+  if (placed.length === 0) return []
+  const spot = (id: string): DiagramNode => source?.nodes.find((n) => n.elementId === id) ?? { elementId: id, x: 60, y: 60 }
+  const dx = at ? at.x - Math.min(...placed.map((id) => spot(id).x)) : shift
+  const dy = at ? at.y - Math.min(...placed.map((id) => spot(id).y)) : shift
+  const ops: Op[] = placed.map((id) => nodeOp(diagramId, { ...spot(id), x: spot(id).x + dx, y: spot(id).y + dy }))
+  for (const r of Object.values(model.relationships)) {
+    const look = model.lines[lineKey(fromDiagramId, r.id)]
+    if (look && placed.includes(r.from) && placed.includes(r.to) && !model.lines[lineKey(diagramId, r.id)]) ops.push({ t: 'line', line: { ...look, diagramId } })
+  }
+  run(ops, [...placed.map((elementId): Op => ({ t: 'nodeDelete', diagramId, elementId })), ...ops.filter((o) => o.t === 'line').map((o): Op => ({ t: 'lineDelete', diagramId, relationshipId: (o as { line: DiagramLine }).line.relationshipId }))])
+  return placed
+}
+
 // Shows an existing element in another diagram.
 export function placeElement(diagramId: string, elementId: string, at?: Point) {
   const diagram = model.diagrams[diagramId]
@@ -401,7 +423,8 @@ export function placeElement(diagramId: string, elementId: string, at?: Point) {
 }
 
 // Layout only: never touches the element. Nodes moved together are one undo step.
-export function moveNodes(diagramId: string, moves: DiagramNode[], ends: Record<string, Pick<LineLook, 'drawnFrom' | 'drawnTo'>> = {}) {
+// Moves made one after the other with the same key, such as holding an arrow key, are one undo step.
+export function moveNodes(diagramId: string, moves: DiagramNode[], ends: Record<string, Pick<LineLook, 'drawnFrom' | 'drawnTo'>> = {}, key?: string) {
   const nodes = model.diagrams[diagramId].nodes
   // Nodes that are not here or did not actually move are skipped, so a drag reported twice is one step.
   const moved = moves.filter((m) => nodes.some((n) => n.elementId === m.elementId && (n.x !== m.x || n.y !== m.y)))
@@ -413,6 +436,7 @@ export function moveNodes(diagramId: string, moves: DiagramNode[], ends: Record<
   run(
     [...moved.map((m) => nodeOp(diagramId, { ...before(m), x: m.x, y: m.y })), ...changed.map((c) => c.op)],
     [...moved.map((m) => nodeOp(diagramId, before(m))), ...changed.map((c) => c.back)],
+    key && `${key}:${diagramId}`,
   )
 }
 
@@ -442,18 +466,29 @@ function detach(diagram: Diagram, elementId: string): Omit<Diagram, 'nodes'> | n
   }
 }
 
-// Removes the element from one diagram only; the model keeps it.
-export function removeFromDiagram(diagramId: string, elementId: string) {
+// Removes elements from one diagram only; the model keeps them. Several at once are one undo step.
+export function removeElementsFromDiagram(diagramId: string, elementIds: string[]) {
   const { nodes, ...diagram } = model.diagrams[diagramId]
-  const before = nodes.find((n) => n.elementId === elementId)!
+  const gone = nodes.filter((n) => elementIds.includes(n.elementId))
+  if (gone.length === 0) return
   // The messages and bars of a lifeline that is taken off a sequence diagram stay where they were, joined to nothing.
-  const detached = detach(model.diagrams[diagramId], elementId)
-  const changed = detached !== null
+  let working: Diagram = model.diagrams[diagramId]
+  let changed = false
+  for (const n of gone) {
+    const next = detach(working, n.elementId)
+    if (next) {
+      working = { ...next, nodes: working.nodes }
+      changed = true
+    }
+  }
+  const { nodes: _nodes, ...detached } = working
   run(
-    [{ t: 'nodeDelete', diagramId, elementId }, ...(changed ? [{ t: 'diagram' as const, diagram: detached }] : [])],
-    [nodeOp(diagramId, before), ...(changed ? [{ t: 'diagram' as const, diagram }] : [])],
+    [...gone.map((n): Op => ({ t: 'nodeDelete', diagramId, elementId: n.elementId })), ...(changed ? [{ t: 'diagram' as const, diagram: detached }] : [])],
+    [...gone.map((n) => nodeOp(diagramId, n)), ...(changed ? [{ t: 'diagram' as const, diagram }] : [])],
   )
 }
+
+export const removeFromDiagram = (diagramId: string, elementId: string) => removeElementsFromDiagram(diagramId, [elementId])
 
 /* =========================
    Sequence diagram messages
@@ -479,9 +514,25 @@ function operationFor(receiverId: string, text: string): { operationId?: string;
 const withHeights = (messages: Message[]) => messages.map((m, i) => (m.y === undefined ? { ...m, y: TOP + i * ROW } : m))
 
 // Saves a sequence diagram's messages and bars, with any other changes that go with them, as one step.
-function saveSequence(diagramId: string, patch: { messages?: Message[]; bars?: Bar[] }, extra: { ops: Op[]; back: Op[] } = { ops: [], back: [] }) {
+function saveSequence(diagramId: string, patch: { messages?: Message[]; bars?: Bar[] }, extra: { ops: Op[]; back: Op[] } = { ops: [], back: [] }, key?: string) {
   const { nodes: _nodes, ...diagram } = model.diagrams[diagramId]
-  run([...extra.ops, { t: 'diagram', diagram: { ...diagram, ...patch } }], [...extra.back, { t: 'diagram', diagram }])
+  run([...extra.ops, { t: 'diagram', diagram: { ...diagram, ...patch } }], [...extra.back, { t: 'diagram', diagram }], key)
+}
+
+// Takes away the bars and messages that are picked, as one undo step.
+export function deleteSequenceItems(diagramId: string, picked: { bars: string[]; messages: string[] }) {
+  const diagram = model.diagrams[diagramId]
+  saveSequence(diagramId, { bars: (diagram.bars ?? []).filter((b) => !picked.bars.includes(b.id)), messages: (diagram.messages ?? []).filter((m) => !picked.messages.includes(m.id)) })
+}
+
+// Moves the bars and messages that are picked across and down. A message only goes down, and a bar that is on a lifeline stays on
+// it, so only a bar that is joined to none goes across. Moves made one after the other are one undo step.
+export function nudgeSequence(diagramId: string, picked: { bars: string[]; messages: string[] }, dx: number, dy: number) {
+  const diagram = model.diagrams[diagramId]
+  const bars = (diagram.bars ?? []).map((b) => (picked.bars.includes(b.id) ? { ...b, top: onGrid(b.top + dy), bottom: onGrid(b.bottom + dy), ...(b.lifeline === '' && b.x !== undefined ? { x: onGrid(b.x + dx) } : {}) } : b))
+  const messages = withHeights(diagram.messages ?? []).map((m) => (picked.messages.includes(m.id) ? { ...m, y: onGrid((m.y ?? 0) + dy) } : m))
+  if (JSON.stringify(bars) === JSON.stringify(diagram.bars ?? []) && JSON.stringify(messages) === JSON.stringify(diagram.messages ?? [])) return
+  saveSequence(diagramId, { bars, messages }, undefined, `nudge:${diagramId}`)
 }
 
 const saveMessages = (diagramId: string, messages: Message[], extra?: { ops: Op[]; back: Op[] }) => saveSequence(diagramId, { messages }, extra)

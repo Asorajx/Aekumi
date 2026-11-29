@@ -6,14 +6,14 @@ import ContextMenu, { below } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
-  addBar, addClass, addElement, addMessage, deleteBar, deleteMessage, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
+  addBar, addClass, addElement, addMessage, deleteMessage, deleteSequenceItems, nudgeSequence, moveMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
 import { useGrid } from '../core/viewSettings'
 import type { ViewProps } from './diagramViews'
 import { InlineInput } from './nodes'
-import { pageBounds } from './page'
+import { GRID, pageBounds } from './page'
 import { labelOf, layoutSequence, ROW, SELF_DROP, SELF_WIDTH } from './sequence'
 import Sheet from './Sheet'
 import { onGrid, STEP } from '../../shared/grid'
@@ -355,17 +355,49 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
           pickBar(addBar(diagramId, line.id, Math.max(top, 100), Math.max(top, 100) + length, width))
         }
       }
+      const pickedBars = selected.filter((id) => diagram.bars?.some((b) => b.id === id))
+      const pickedMessages = selected.filter((id) => !pickedBars.includes(id))
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length && !editing && !(e.target as HTMLElement).closest('input, [contenteditable]')) {
-        for (const id of selected) {
-          if (diagram.bars?.some((b) => b.id === id)) deleteBar(diagramId, id)
-          else deleteMessage(diagramId, id)
-        }
+        deleteSequenceItems(diagramId, { bars: pickedBars, messages: pickedMessages })
         pickNone()
       }
+      if (typing) return
+      const command = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey ? e.key.toLowerCase() : ''
+      // Select all picks every message and bar. Cut takes the picked bar off and keeps it to paste. Duplicate copies the picked
+      // bars a little lower down.
+      if (command === 'a') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        setPicked(diagramId, [...(diagram.bars ?? []).map((b): Picked => ({ kind: 'bar', id: b.id })), ...messages.map((m): Picked => ({ kind: 'message', id: m.id }))])
+      } else if (command === 'x' && pickedBars.length) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        const bar = diagram.bars!.find((b) => b.id === pickedBars[0])!
+        copied.current = { lifeline: bar.lifeline, length: bar.bottom - bar.top, width: bar.width }
+        deleteSequenceItems(diagramId, { bars: pickedBars, messages: [] })
+        pickNone()
+      } else if (command === 'd' && pickedBars.length) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        const made = pickedBars.map((id) => diagram.bars!.find((b) => b.id === id)!).map((b) => addBar(diagramId, b.lifeline, b.top + 40, b.bottom + 40, b.width))
+        setPicked(diagramId, made.map((id): Picked => ({ kind: 'bar', id })))
+      }
+      // The arrow keys move what is picked: a step, or a grid square with Shift.
+      const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+      if (arrows[e.key] && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const step = e.shiftKey ? GRID : STEP
+        const [x, y] = [arrows[e.key][0] * step, arrows[e.key][1] * step]
+        const lifeline = chosen ? diagram.nodes.find((n) => n.elementId === chosen) : undefined
+        if (lifeline) moveNodes(diagramId, [{ ...lifeline, x: Math.max(0, lifeline.x + x), y: Math.max(0, lifeline.y + y) }], {}, 'nudge')
+        else if (selected.length) nudgeSequence(diagramId, { bars: pickedBars, messages: pickedMessages }, x, y)
+        else return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selected, editing, diagramId, diagram.bars, lifelines])
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [selected, chosen, editing, diagramId, diagram.bars, diagram.nodes, messages, lifelines])
 
   // Saves what was typed in place.
   const save = (text: string) => {

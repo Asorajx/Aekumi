@@ -235,6 +235,34 @@ await page.keyboard.press('Enter')
 await nodeOf('New container').getByText('React').waitFor()
 await assertSteppedDrag(nodeOf('New container'), 'an architecture box')
 
+// The arrow keys move what is picked a step (a grid square with Shift) and are saved, select all picks everything, duplicate
+// makes copies that are picked, and cut and paste put the same box back.
+const containerPlace = () => nodeOf('New container').evaluate((e) => (e.style.transform.match(/-?[\d.]+/g) ?? []).map(Number).slice(0, 2))
+const [arrowX, arrowY] = await containerPlace()
+await page.keyboard.press('ArrowRight')
+await eventually(async () => (await containerPlace())[0] === arrowX + 10, 'an arrow key should move the box one step')
+await page.keyboard.press('Shift+ArrowDown')
+await eventually(async () => (await containerPlace())[1] === arrowY + 40, 'Shift and an arrow key should move the box a grid square')
+await menuClick('undo') // Keys pressed one after the other are one undo step.
+await eventually(async () => (await containerPlace()).join() === [arrowX, arrowY].join(), 'the arrow key moves should undo')
+await page.keyboard.press('Control+a')
+await eventually(async () => (await page.locator('.react-flow__node.selected').count()) === 2, 'select all should pick every box')
+await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }) // Clears the selection.
+await nodeOf('New container').click()
+await page.keyboard.press('Control+d')
+await eventually(async () => (await page.locator('.react-flow__node').count()) === 3, 'duplicate should make a copy')
+await eventually(async () => (await page.locator('.react-flow__node.selected').count()) === 1, 'the copy should be the one that is picked')
+await page.keyboard.press('Delete')
+await eventually(async () => (await page.locator('.react-flow__node').count()) === 2, 'the copy should be removed')
+await nodeOf('New container').click()
+const beforeCut = await containerPlace()
+await page.keyboard.press('Control+x')
+await eventually(async () => (await page.locator('.react-flow__node').count()) === 1, 'cut should take the box off the diagram')
+await page.keyboard.press('Control+v')
+await eventually(async () => (await page.locator('.react-flow__node').count()) === 2, 'paste should put the same box back')
+await eventually(async () => (await containerPlace()).join() === [beforeCut[0] + 40, beforeCut[1] + 40].join(), 'the box should come back where it was, a grid square over')
+await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }) // Clears the selection.
+
 const sourceHandle = (name) => nodeOf(name).locator('.anchor[data-handleid="right-0.5"]')
 const targetHandle = (name) => nodeOf(name).locator('.anchor[data-handleid="left-0.5"]')
 await dragTo(sourceHandle('New datastore'), targetHandle('New container')) // Not allowed: datastores use nothing.
@@ -295,7 +323,8 @@ const archDb = new Database(archFile, { readonly: true })
 assert.deepEqual(archDb.prepare('SELECT type FROM relationship').all(), [{ type: 'uses' }, { type: 'uses' }])
 const archKept = archDb.prepare('SELECT properties FROM diagram_relationship').all().map((row) => JSON.parse(row.properties))
 assert.ok(archKept.some((l) => l.fromAnchor && l.toAnchor), 'sliding a line along should keep the crosses its ends moved to')
-assert.deepEqual(archDb.prepare('SELECT type FROM element ORDER BY type').all().map((r) => r.type), ['container', 'datastore'])
+// The copy that duplicate made was taken off the diagram, and the model keeps it. Cut and paste made no new element.
+assert.deepEqual(archDb.prepare('SELECT type FROM element ORDER BY type').all().map((r) => r.type), ['container', 'container', 'datastore'])
 assert.equal(archDb.prepare("SELECT type FROM diagram WHERE name LIKE 'Architecture%'").get().type, 'architecture')
 archDb.close()
 fs.rmSync(archFile)
@@ -437,6 +466,15 @@ await page.locator('.seq-message').click({ button: 'right' })
 await page.getByRole('menuitem', { name: 'Add return' }).click() // A call can be answered with a return.
 await eventually(async () => (await page.locator('.seq-message').count()) === 2, 'a return should be added under the call')
 await page.keyboard.press('Escape')
+// Select all picks every message, and an arrow key moves what is picked a step, as one undo step.
+await page.keyboard.press('Control+a')
+await page.locator('section.diagram[data-picked="2"]').waitFor()
+const messageLine = () => page.locator('.seq-arrow').first().getAttribute('d')
+const lineBefore = await messageLine()
+await page.keyboard.press('ArrowDown')
+await eventually(async () => (await messageLine()) !== lineBefore, 'an arrow key should move the picked messages')
+await menuClick('undo')
+await eventually(async () => (await messageLine()) === lineBefore, 'the move should undo in one step')
 await app.close()
 
 const sequenceDb = new Database(sequenceFile, { readonly: true })
