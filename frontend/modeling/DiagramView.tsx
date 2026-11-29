@@ -31,9 +31,11 @@ import { followed, place, STEP } from '../../shared/grid'
 import { useSeveralPicked } from './picking'
 import Sheet from './Sheet'
 import { lineKey } from '../core/reducer'
-import { AXIS_LOCK, drags, held, PAN_KEYS, useSpaceHeld } from './canvasKeys'
+import { AXIS_LOCK_PX, drags, held, PAN_KEYS, useSpaceHeld } from './canvasKeys'
 import { connection } from './connecting'
 import { createFromItems } from './derivedActions'
+import { recalledView, rememberView } from '../core/viewport'
+import { useViewCommands } from './viewCommands'
 import type { ViewProps } from './diagramViews'
 import type { DrawnLine } from './lineStyle'
 import { isInView } from './view'
@@ -66,7 +68,9 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
   // The view fits the content when a diagram opens, but an empty diagram stays put when its first element is added.
   const [startedWithNodes] = useState(diagram.nodes.length > 0)
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
-  const { fitView, getInternalNode, getNodes, getZoom, screenToFlowPosition, setCenter } = useReactFlow()
+  const { fitView, getInternalNode, getNodes, getViewport, getZoom, screenToFlowPosition, setCenter, zoomIn, zoomOut, zoomTo } = useReactFlow()
+  // Where this diagram was last looked at. Coming back to it shows that, and only one that was never opened is fitted to its boxes.
+  const [savedView] = useState(() => recalledView(diagramId))
   const frame = useRef<HTMLDivElement>(null)
   // With several things picked, none of them shows its arrows, anchors or toolbar.
   const several = useSeveralPicked()
@@ -309,6 +313,21 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
     editBox(target)
   }
 
+  // The View menu and the keyboard zoom the view. It is done at once, and where it ends up is remembered.
+  useViewCommands((command) => {
+    const instant = { duration: 0 }
+    if (command === 'zoomIn') zoomIn(instant)
+    else if (command === 'zoomOut') zoomOut(instant)
+    else if (command === 'actualSize') zoomTo(1, instant)
+    else if (command === 'fit') fitView({ maxZoom: 1, padding: 0.4, ...instant })
+    else {
+      const picked = getNodes().filter((n) => n.selected && n.type !== 'suggested')
+      // With nothing picked there is nothing to zoom in on, so it fits the whole diagram, as Fit to window does.
+      fitView({ ...(picked.length ? { nodes: picked, maxZoom: 2 } : { maxZoom: 1 }), padding: 0.4, ...instant })
+    }
+    setTimeout(() => rememberView(diagramId, getViewport()))
+  })
+
   // F2 renames the selected element, and Ctrl+C and Ctrl+V copy and paste.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -405,7 +424,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
       axis.current = null
       return place
     }
-    if (axis.current === null && (Math.abs(place.x - start.x) >= AXIS_LOCK || Math.abs(place.y - start.y) >= AXIS_LOCK)) axis.current = Math.abs(place.x - start.x) >= Math.abs(place.y - start.y) ? 'x' : 'y'
+    const far = AXIS_LOCK_PX / getZoom() // The same distance on the screen at every zoom.
+    if (axis.current === null && (Math.abs(place.x - start.x) >= far || Math.abs(place.y - start.y) >= far)) axis.current = Math.abs(place.x - start.x) >= Math.abs(place.y - start.y) ? 'x' : 'y'
     if (axis.current === 'x') place = { x: place.x, y: start.y }
     else if (axis.current === 'y') place = { x: start.x, y: place.y }
     else place = start
@@ -619,7 +639,9 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         snapToGrid={snap}
         snapGrid={[STEP, STEP]}
         minZoom={0.2}
-        fitView={startedWithNodes}
+        fitView={startedWithNodes && !savedView}
+        defaultViewport={savedView}
+        onMoveEnd={(_, view) => rememberView(diagramId, view)}
         fitViewOptions={{ maxZoom: 1, padding: 0.4 }}
       >
         <Sheet page={page} grid={grid} />

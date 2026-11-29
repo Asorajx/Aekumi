@@ -31,6 +31,18 @@ const launch = async () => {
 
 // Run 1: new file, add a class, edit it, show it in a second diagram.
 let { app, page } = await launch()
+// The window's menu has no keys of its own for zooming, so Electron cannot take them before the diagrams see them. The tests send
+// keys straight to the page, which skips the window's menu, so this is checked here.
+const accelerators = await app.evaluate(({ Menu }) => {
+  const found = []
+  const walk = (items) => items.forEach((item) => {
+    if (item.accelerator) found.push(String(item.accelerator))
+    if (item.submenu) walk(item.submenu.items)
+  })
+  walk(Menu.getApplicationMenu().items)
+  return found
+})
+assert.deepEqual(accelerators.filter((a) => /^(CmdOrCtrl|CommandOrControl|Ctrl|Control|Cmd|Command)\+(0|1|2|=|-|Plus|numadd|numsub)$/i.test(a)), [], 'no menu key should take the zoom keys')
 const sidebar = page.locator('.sidebar')
 // Diagrams are added from the + in the sidebar, and everything else from the Add button's menu.
 const addDiagramFromMenu = async (label) => {
@@ -58,10 +70,111 @@ const openMenu = async (name) => {
   await page.getByRole('menuitem', { name }).click()
 }
 const menuClick = (id) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id).click(), id)
+
+// The view commands: zoom in, zoom out, actual size, fit to window and zoom to selection. Each one is tried on its own, from a view
+// where it has something to do, by its keys and by its View menu item, so a command that does nothing is noticed.
+const viewStyle = () => page.locator('.react-flow__viewport').getAttribute('style')
+const viewScale = async () => Number((await viewStyle()).match(/scale\(([\d.]+)\)/)[1])
+const VIEW_COMMANDS = { zoomIn: ['Control+=', 'Zoom in'], zoomOut: ['Control+-', 'Zoom out'], actualSize: ['Control+0', 'Actual size'], fit: ['Control+1', 'Fit to window'], selection: ['Control+2', 'Zoom to selection'] }
+const runView = async (command, via) => {
+  if (via === 'keys') await page.keyboard.press(VIEW_COMMANDS[command][0])
+  else {
+    await openMenu('View')
+    await page.getByRole('menuitem', { name: new RegExp(`^${VIEW_COMMANDS[command][1]}`) }).click()
+  }
+  await page.waitForTimeout(150)
+}
+const assertViewCommands = async (name, { content, pick, picked, projectFile }) => {
+  const before = fs.readFileSync(projectFile)
+  const errors = []
+  const onError = (e) => errors.push(e.message)
+  page.on('pageerror', onError)
+  for (const via of ['keys', 'menu']) {
+    const label = `${name} by ${via}`
+    await runView('actualSize', via)
+    assert.equal(await viewScale(), 1, `${label}: actual size should show the diagram at 100%`)
+    await runView('zoomIn', via)
+    const zoomedIn = await viewScale()
+    assert.ok(zoomedIn > 1, `${label}: zoom in should zoom in, but the zoom is ${zoomedIn}`)
+    await runView('zoomOut', via)
+    assert.ok((await viewScale()) < zoomedIn, `${label}: zoom out should zoom out`)
+    await runView('actualSize', via)
+    await runView('zoomOut', via)
+    assert.ok((await viewScale()) < 1, `${label}: zoom out from 100% should go below 100%`)
+    // Fit, from a view that is zoomed in too far to see everything. What is drawn is all inside the pane afterwards.
+    for (let i = 0; i < 5; i++) await runView('zoomIn', via)
+    const zoomedFar = await viewScale()
+    await runView('fit', via)
+    const fitScale = await viewScale()
+    assert.ok(fitScale < zoomedFar, `${label}: fit should zoom out from ${zoomedFar}, but the zoom is ${fitScale}`)
+    const pane = await page.locator('.react-flow__pane').boundingBox()
+    for (let i = 0; i < (await content.count()); i++) {
+      const box = await content.nth(i).boundingBox()
+      assert.ok(box.x >= pane.x - 2 && box.y >= pane.y - 2 && box.x + box.width <= pane.x + pane.width + 2 && box.y + box.height <= pane.y + pane.height + 2, `${label}: fit should bring all of the diagram into view`)
+    }
+    // With nothing picked, zoom to selection is the same as fit.
+    await page.keyboard.press('Escape')
+    const fitStyle = await viewStyle()
+    await runView('selection', via)
+    assert.equal(await viewStyle(), fitStyle, `${label}: zoom to selection with nothing picked should fit the diagram`)
+    // With something picked, it zooms in on it and puts it in the middle.
+    await pick()
+    await runView('selection', via)
+    assert.ok((await viewScale()) > fitScale, `${label}: zoom to selection should zoom in on what is picked`)
+    const box = await picked().boundingBox()
+    const middle = await page.locator('.react-flow__pane').boundingBox()
+    assert.ok(Math.abs(box.x + box.width / 2 - (middle.x + middle.width / 2)) < 60 && Math.abs(box.y + box.height / 2 - (middle.y + middle.height / 2)) < 120, `${label}: what is picked should be in the middle of the view`)
+    await page.keyboard.press('Escape')
+  }
+  // The zoom has limits: down to 20% and up to 200%.
+  await runView('actualSize', 'keys')
+  for (let i = 0; i < 30; i++) await page.keyboard.press('Control+-')
+  assert.ok(Math.abs((await viewScale()) - 0.2) < 0.001, `${name}: the zoom should stop at 20%, but it is ${await viewScale()}`)
+  for (let i = 0; i < 40; i++) await page.keyboard.press('Control+=')
+  assert.ok(Math.abs((await viewScale()) - 2) < 0.001, `${name}: the zoom should stop at 200%, but it is ${await viewScale()}`)
+  // The wheel zooms around the pointer: what is under it stays under it.
+  await runView('fit', 'keys')
+  const target = await content.first().boundingBox()
+  const aim = { x: target.x + target.width / 2, y: target.y + target.height / 2 }
+  const scaleBefore = await viewScale()
+  await page.mouse.move(aim.x, aim.y)
+  await page.mouse.wheel(0, -240)
+  await page.waitForTimeout(300)
+  assert.ok((await viewScale()) > scaleBefore, `${name}: the wheel should zoom in`)
+  const after = await content.first().boundingBox()
+  assert.ok(Math.abs(after.x + after.width / 2 - aim.x) < 4 && Math.abs(after.y + after.height / 2 - aim.y) < 4, `${name}: the wheel should zoom around the pointer`)
+  await runView('fit', 'keys')
+  // Looking at the diagram is not editing it: the project file is the same, and no error came up.
+  await page.waitForTimeout(300)
+  assert.equal(Buffer.compare(fs.readFileSync(projectFile), before), 0, `${name}: zooming should not change the project`)
+  page.off('pageerror', onError)
+  assert.deepEqual(errors, [], `${name}: zooming should not cause an error`)
+}
+
+// A diagram with nothing in it can be zoomed and fitted without an error, and the view stays a real place and zoom.
+const assertEmptyView = async (name) => {
+  const errors = []
+  const onError = (e) => errors.push(e.message)
+  page.on('pageerror', onError)
+  for (const key of ['Control+1', 'Control+2', 'Control+=', 'Control+-', 'Control+0', 'Control+1']) {
+    await page.keyboard.press(key)
+    await page.waitForTimeout(100)
+    assert.match(await viewStyle(), /^transform: translate\(-?[\d.]+px, -?[\d.]+px\) scale\([\d.]+\);$/, `${name}: ${key} should leave a real view`)
+  }
+  page.off('pageerror', onError)
+  assert.deepEqual(errors, [], `${name}: zooming should not cause an error`)
+}
+
 await menuClick('undo')
 await page.locator('.class-node').getByText('NewClass').waitFor()
 await menuClick('redo')
 await page.locator('.class-node').getByText('Order').waitFor()
+await assertViewCommands('a class diagram', {
+  content: page.locator('.react-flow__node'),
+  pick: async () => { await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }); await page.locator('.class-node').click() },
+  picked: () => page.locator('.react-flow__node.selected'),
+  projectFile: file,
+})
 
 // With snapping off, a dragged box still moves a whole step at a time from where it started.
 await openMenu('View')
@@ -184,6 +297,7 @@ const archFile = path.join(os.tmpdir(), `aekumi-arch-${Date.now()}.aekumi`)
 app = await _electron.launch({ executablePath: String(electronPath), args: ['.', archFile, settingsFlag] })
 page = await app.firstWindow()
 await addDiagramFromMenu('Architecture diagram')
+await assertEmptyView('an empty architecture diagram')
 await addFromMenu('Add container')
 await addFromMenu('Add datastore')
 const nodeOf = (name) => page.locator('.react-flow__node').filter({ hasText: name })
@@ -286,6 +400,39 @@ await page.mouse.up()
 await page.keyboard.up('Space')
 await eventually(async () => (await page.locator('.react-flow__viewport').getAttribute('style')) !== spaceViewBefore, 'Space and drag should move the view')
 await page.waitForTimeout(300) // The view settles before the next steps.
+// Zooming from the keyboard: in, out, actual size, fit and zoom to what is picked. A diagram that is left and come back to shows
+// the view it was left at.
+{
+  await assertViewCommands('an architecture diagram', {
+    content: page.locator('.react-flow__node'),
+    pick: async () => { await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }); await nodeOf('New container').click() },
+    picked: () => page.locator('.react-flow__node.selected'),
+    projectFile: archFile,
+  })
+  // A diagram much bigger than the window fits down to the lowest zoom, which is 20%, and no further.
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+  await nodeOf('New container').click()
+  for (let i = 0; i < 150; i++) await page.keyboard.press('Shift+ArrowRight')
+  await runView('fit', 'keys')
+  assert.ok(Math.abs((await viewScale()) - 0.2) < 0.001, `a very large diagram should fit down to 20%, but the zoom is ${await viewScale()}`)
+  for (let i = 0; i < 150; i++) await page.keyboard.press('Shift+ArrowLeft')
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+  await runView('fit', 'keys')
+  await runView('actualSize', 'keys')
+  await runView('zoomIn', 'keys')
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+  await page.waitForTimeout(300)
+  const leftAt = await page.locator('.react-flow__viewport').getAttribute('style')
+  await page.locator('.sidebar').getByRole('button', { name: 'Diagram 1', exact: true }).click()
+  await page.locator('.react-flow__node').first().waitFor({ state: 'detached' }).catch(() => {})
+  await page.waitForTimeout(500)
+  await page.locator('.sidebar').getByRole('button', { name: /^Architecture \d+$/ }).click()
+  await nodeOf('New container').waitFor()
+  await page.waitForTimeout(500)
+  assert.equal(await page.locator('.react-flow__viewport').getAttribute('style'), leftAt, 'a diagram should show the view it was left at')
+  await page.keyboard.press('Control+1') // Back to the whole diagram for the steps that follow.
+  await page.waitForTimeout(300)
+}
 // A small slip sideways before a clear move up does not decide the direction Shift keeps to.
 {
   const [slipX, slipY] = await containerPlace()
@@ -461,6 +608,12 @@ await page.waitForFunction(() => document.activeElement?.classList.contains('nod
 await page.keyboard.press('Escape')
 await page.locator('.usecase-node.system_boundary').waitFor()
 await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }) // A selected boundary has resize strips along its edges, which can lie over a use case.
+await assertViewCommands('a use case diagram', {
+  content: page.locator('.react-flow__node'),
+  pick: async () => { await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }); const at = await centre(nodeOf('New actor')); await page.mouse.click(at.x, at.y) },
+  picked: () => page.locator('.react-flow__node.selected'),
+  projectFile: useCaseFile,
+})
 // A boundary is picked up by its frame as well as its name, and the space inside it still belongs to the diagram.
 const frame = await page.locator('.usecase-node.system_boundary').boundingBox()
 await page.mouse.click(frame.x + 1, frame.y + frame.height / 2)
@@ -522,9 +675,17 @@ const sequenceFile = path.join(os.tmpdir(), `aekumi-sequence-${Date.now()}.aekum
 app = await _electron.launch({ executablePath: String(electronPath), args: ['.', sequenceFile, settingsFlag] })
 page = await app.firstWindow()
 await addDiagramFromMenu('Sequence diagram')
+await assertEmptyView('an empty sequence diagram')
 await addFromMenu('Add class')
 await addFromMenu('Add class')
 await page.locator('.seq-head').nth(1).waitFor()
+await assertViewCommands('a sequence diagram', {
+  content: page.locator('.sequence-page'),
+  pick: async () => { const at = await centre(page.locator('.seq-lifeline > line.seq-hit').first()); await page.mouse.click(at.x, at.y) },
+  picked: () => page.locator('.seq-frame rect').first(),
+  projectFile: sequenceFile,
+})
+await page.waitForTimeout(300) // The view settles before it is dragged.
 const lifelineLines = page.locator('.seq-lifeline > line.seq-hit')
 // Ctrl and drag moves the view, also when it starts on a lifeline.
 const sequenceViewBefore = await page.locator('.react-flow__viewport').getAttribute('style')
@@ -557,6 +718,12 @@ await page.keyboard.press('Escape')
 await page.mouse.up()
 const [headX2, headY2] = await headBox()
 assert.deepEqual([headX2, headY2], [headX1, headY1], 'Escape should leave the box where it was')
+// The zoom keys work here too.
+const sequenceScale = async () => Number((await page.locator('.react-flow__viewport').getAttribute('style')).match(/scale\(([\d.]+)\)/)[1])
+await page.keyboard.press('Control+=')
+await eventually(async () => (await sequenceScale()) > 1, 'Ctrl+= should zoom a sequence diagram in')
+await page.keyboard.press('Control+0')
+await eventually(async () => (await sequenceScale()) === 1, 'Ctrl+0 should show a sequence diagram at its actual size')
 const lineAt = await centre(lifelineLines.nth(0))
 await page.mouse.click(lineAt.x, lineAt.y)
 await page.locator('.seq-head.chosen').waitFor()

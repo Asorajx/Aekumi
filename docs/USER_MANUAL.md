@@ -118,6 +118,7 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
 - Click a line to select it, then press **Delete** or **Backspace** to remove it. Deleting a connection removes it from every diagram, and **Undo** brings it back.
 - **Dark theme** is in the View menu, and switches the whole app between light and dark. Aekumi remembers the choice.
 - **Grid** and **Snap to grid** are in the View menu. Snap makes elements line up with a fine grid of 10 units as you move them. With Snap off, elements still move in steps of 10 from where they started, so dragging is never smooth or floating. Every place and size that is saved, including new, pasted and arranged boxes and the bends of lines, is a multiple of 10, whatever the zoom and whether or not the grid is shown.
+- The View menu also has **Zoom in** (Ctrl+=), **Zoom out** (Ctrl+-), **Actual size** (Ctrl+0), **Fit to window** (Ctrl+1) and **Zoom to selection** (Ctrl+2), in every kind of diagram. Zoom to selection with nothing picked fits the whole diagram, as Fit to window does. The zoom goes from 20% to 200%, so a diagram too large for the window stops fitting at 20%. The wheel zooms around the pointer. Each diagram remembers where you were looking, so coming back to it from another diagram shows the same view, until the app is closed.
 
 The canvas is an A4 page. It grows by whole pages when an element is moved past its edge.
 

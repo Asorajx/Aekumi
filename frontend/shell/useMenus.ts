@@ -1,6 +1,7 @@
 import type { ActionId } from '../../shared/actions'
 import { redo, undo, useHistoryState, useModel } from '../core/model'
 import { useGrid, useSnap, useTheme } from '../core/viewSettings'
+import { runViewCommand } from '../modeling/viewCommands'
 import type { MenuSpec } from './MenuBar'
 
 
@@ -50,6 +51,12 @@ export function useMenus(): MenuSpec[] {
         { label: 'Grid', onSelect: () => setGrid(!grid), checked: grid, disabled: !open },
         { label: 'Snap to grid', onSelect: () => setSnap(!snap), checked: snap, disabled: !open },
         { label: 'Dark theme', onSelect: () => setTheme(theme === 'dark' ? 'light' : 'dark'), checked: theme === 'dark' },
+        'separator',
+        { label: 'Zoom in', shortcut: `${mod}=`, onSelect: () => runViewCommand('zoomIn'), disabled: !open },
+        { label: 'Zoom out', shortcut: `${mod}-`, onSelect: () => runViewCommand('zoomOut'), disabled: !open },
+        { label: 'Actual size', shortcut: `${mod}0`, onSelect: () => runViewCommand('actualSize'), disabled: !open },
+        { label: 'Fit to window', shortcut: `${mod}1`, onSelect: () => runViewCommand('fit'), disabled: !open },
+        { label: 'Zoom to selection', shortcut: `${mod}2`, onSelect: () => runViewCommand('zoomToSelection'), disabled: !open },
         'separator',
         { label: 'Full screen', shortcut: 'F11', onSelect: act('fullscreen') },
       ],

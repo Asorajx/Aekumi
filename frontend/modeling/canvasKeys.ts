@@ -44,8 +44,9 @@ export function whileDragging(cancel: () => void) {
   }
 }
 
-// How far, in units, something has to be dragged before Shift keeps it to a direction, so a small slip does not decide it.
-export const AXIS_LOCK = 10
+// How far, in pixels on the screen, something has to be dragged before Shift keeps it to a direction, so a small slip does not
+// decide it. It is pixels and not diagram units, so it feels the same at every zoom.
+export const AXIS_LOCK_PX = 10
 
 const typing = (target: EventTarget | null) => !!(target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')
 

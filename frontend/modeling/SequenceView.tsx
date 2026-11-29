@@ -13,12 +13,14 @@ import type { Picked } from '../core/selection'
 import { useGrid } from '../core/viewSettings'
 import type { ViewProps } from './diagramViews'
 import { InlineInput } from './nodes'
-import { AXIS_LOCK, drags, isPanning, PAN_KEYS, useSpaceHeld, whileDragging } from './canvasKeys'
+import { AXIS_LOCK_PX, drags, isPanning, PAN_KEYS, useSpaceHeld, whileDragging } from './canvasKeys'
 import { GRID, pageBounds } from './page'
 import { labelOf, layoutSequence, ROW, SELF_DROP, SELF_WIDTH } from './sequence'
 import Sheet from './Sheet'
 import { onGrid, STEP } from '../../shared/grid'
 import { useSnapping } from './snapping'
+import { recalledView, rememberView } from '../core/viewport'
+import { useViewCommands } from './viewCommands'
 import { isInView } from './view'
 
 
@@ -65,7 +67,7 @@ const isLifeline = (e?: Element) => e?.type === 'class' || e?.type === 'actor'
 // its operations, so the class is filled in as the diagram is drawn.
 function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) {
   const { diagrams, elements } = useModel()
-  const { getZoom, screenToFlowPosition, setCenter } = useReactFlow()
+  const { fitBounds, fitView, getViewport, getZoom, screenToFlowPosition, setCenter, zoomIn, zoomOut, zoomTo } = useReactFlow()
   const frame = useRef<HTMLDivElement>(null)
   const [grid] = useGrid()
   const space = useSpaceHeld() // While Space is down, dragging moves the view.
@@ -158,6 +160,9 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
   }
 
   // Follows the pointer from a press until it is let go, and says where it ended.
+  // How far Shift has to be dragged before it keeps to a direction: pixels on the screen, in the units of the picture.
+  const far = () => AXIS_LOCK_PX * (width / area.current!.getBoundingClientRect().width)
+
   // Escape stops it, and puts everything back as it was.
   const cancelAll = () => {
     setDraft(null)
@@ -227,7 +232,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
     let level = false
     let along: 'x' | 'y' | null = null // The direction that was chosen, once it was moved far enough to be clear.
     const to = (p: { x: number; y: number }) => {
-      if (level && along === null && Math.max(Math.abs(p.x - start.x), Math.abs(p.y - start.y)) >= AXIS_LOCK) along = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? 'x' : 'y'
+      if (level && along === null && Math.max(Math.abs(p.x - start.x), Math.abs(p.y - start.y)) >= far()) along = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? 'x' : 'y'
       const x = level && along !== 'x' ? node.x : nudge(node.x, p.x - start.x)
       const y = level && along !== 'y' ? node.y : nudge(node.y, p.y - start.y)
       return { x: Math.max(0, x), y: Math.max(0, y) }
@@ -326,7 +331,7 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
     let level = false // With Shift held, a bar that is moved keeps to the direction it is moved furthest in.
     let along: 'x' | 'y' | null = null
     const next = (p: { x: number; y: number }) => {
-      if (level && along === null && Math.max(Math.abs(p.x - start.x), Math.abs(p.y - start.y)) >= AXIS_LOCK) along = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? 'x' : 'y'
+      if (level && along === null && Math.max(Math.abs(p.x - start.x), Math.abs(p.y - start.y)) >= far()) along = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? 'x' : 'y'
       const dy = level && along === 'x' ? 0 : level && along === null ? 0 : p.y - start.y
       const kept = { id, lifeline: bar.lifeline, x: bar.x, width: bar.width }
       if (part === 'top') return { ...kept, top: Math.min(nudge(bar.top, dy), bar.bottom - BAR_LEAST), bottom: bar.bottom }
@@ -355,6 +360,30 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
       },
     )
   }
+
+  // The View menu and the keyboard zoom the view, at once, and where it ends up is remembered. Zooming to what is picked fits the
+  // lifeline, bars and messages that are picked.
+  useViewCommands((command) => {
+    const instant = { duration: 0 }
+    if (command === 'zoomIn') zoomIn(instant)
+    else if (command === 'zoomOut') zoomOut(instant)
+    else if (command === 'actualSize') zoomTo(1, instant)
+    else if (command === 'fit') fitView({ maxZoom: 1, padding: 0.1, ...instant })
+    else {
+      const boxes = [
+        ...bars.filter((b) => selected.includes(b.id)).map((b) => ({ x: centreOf(b)! - (b.width ?? BAR_WIDTH) / 2, y: b.top, width: b.width ?? BAR_WIDTH, height: b.bottom - b.top })),
+        ...layout.messages.filter((m) => selected.includes(m.id)).map((m) => ({ x: Math.min(m.fromX, m.toX), y: m.y - 20, width: Math.abs(m.toX - m.fromX) || SELF_WIDTH, height: 40 })),
+        ...heads.filter((n) => chosen === n.elementId).map((n) => ({ x: headOf(n).left, y: headOf(n).top, width: headOf(n).width, height: endOf(n) - headOf(n).top })),
+      ]
+      if (boxes.length === 0) fitView({ maxZoom: 1, padding: 0.1, ...instant })
+      else {
+        const left = Math.min(...boxes.map((b) => b.x))
+        const top = Math.min(...boxes.map((b) => b.y))
+        fitBounds({ x: left, y: top, width: Math.max(...boxes.map((b) => b.x + b.width)) - left, height: Math.max(...boxes.map((b) => b.y + b.height)) - top }, { padding: 0.3, ...instant })
+      }
+    }
+    setTimeout(() => rememberView(diagramId, getViewport()))
+  })
 
   // The sidebar asked for a lifeline: it is shown picked. The view only moves when the lifeline's box is not wholly on
   // screen, and then it keeps the zoom.
@@ -752,7 +781,8 @@ function Sequence({ diagramId, focus }: Pick<ViewProps, 'diagramId' | 'focus'>) 
           elementsSelectable={false}
           onPaneClick={pickNone}
           minZoom={0.2}
-          defaultViewport={{ x: 24, y: 24, zoom: 1 }}
+          defaultViewport={recalledView(diagramId) ?? { x: 24, y: 24, zoom: 1 }}
+          onMoveEnd={(_, view) => rememberView(diagramId, view)}
         >
           <Sheet page={pageBounds([{ x: 0, y: 0, width, height }])} grid={grid} />
         </ReactFlow>

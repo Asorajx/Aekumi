@@ -350,7 +350,11 @@ const menu = Menu.buildFromTemplate([
       { role: 'selectAll' },
     ],
   },
-  { role: 'viewMenu' },
+  {
+    // The page is not zoomed as a whole. Zooming is done by each diagram, from the View menu in the app.
+    label: 'View',
+    submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }],
+  },
 ])
 
 app.whenReady().then(() => {
