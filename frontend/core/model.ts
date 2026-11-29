@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
+import { allowedRelationshipTypes, canPlaceInDiagram, refusal } from '../../shared/relationshipRules'
 import { pendingClasses, suggestClasses } from '../../shared/derive'
 import { planSequence } from '../../shared/deriveSequence'
 import type { SuggestedClass } from '../../shared/derive'
@@ -702,12 +702,16 @@ export function setRelationshipType(id: string, type: RelationshipType) {
 
 // Whether an end of a line can be moved to an element: not onto the element at its other end, and only where the rules
 // allow a line between the two.
-export function canReconnect(id: string, end: 'from' | 'to', elementId: string): boolean {
+export const canReconnect = (id: string, end: 'from' | 'to', elementId: string) => reconnectRefusal(id, end, elementId) === null
+
+// Why an end of a line cannot be moved to an element, in a few words, or null when it can. A line that is not there or an element
+// that is not there is refused with no reason to give.
+export function reconnectRefusal(id: string, end: 'from' | 'to', elementId: string): string | null {
   const line = model.relationships[id]
-  if (!line || !model.elements[elementId]) return false
+  if (!line || !model.elements[elementId]) return ''
   const from = end === 'from' ? elementId : line.from
   const to = end === 'to' ? elementId : line.to
-  return from !== to && allowedRelationshipTypes(model.elements[from].type, model.elements[to].type).length > 0
+  return refusal(model.elements[from].type, model.elements[to].type, from === to)
 }
 
 // One end of a line is moved to another class, or to another cross of the same one. It is the same relationship in every diagram,

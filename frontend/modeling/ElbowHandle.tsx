@@ -15,7 +15,7 @@ import { onGrid, STEP } from '../../shared/grid'
 
 // What a drag has changed so far: where the bend is, the crosses the ends have moved to, or where an end is being
 // dragged to.
-export type Drag = { fraction?: number; out?: number; fromAnchor?: Anchor; toAnchor?: Anchor; moving?: { end: 'from' | 'to'; point: Point; side?: Anchor['side'] } }
+export type Drag = { fraction?: number; out?: number; fromAnchor?: Anchor; toAnchor?: Anchor; moving?: { end: 'from' | 'to'; point: Point; side?: Anchor['side']; refused?: string } }
 
 type Props = {
   diagramId: string

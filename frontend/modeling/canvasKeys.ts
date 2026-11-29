@@ -12,7 +12,7 @@ import { useSyncExternalStore } from 'react'
 // that draw their own pictures check isPanning, so a press on the picture does not start something else.
 export const PAN_KEYS = ['Control']
 
-// Which keys are down. Shift keeps a dragged box to one direction, and Space is for moving the view.
+// Which keys are down. The page also has the class ctrl-held while Ctrl is down. Shift keeps a dragged box to one direction, and Space is for moving the view.
 export const held = { space: false, shift: false }
 
 const watchers = new Set<() => void>()
@@ -53,6 +53,7 @@ const typing = (target: EventTarget | null) => !!(target as HTMLElement | null)?
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Shift') held.shift = true
+    if (e.key === 'Control') document.documentElement.classList.add('ctrl-held')
     if (e.code === 'Space' && !typing(e.target)) {
       holdSpace(true)
       // Space on the canvas moves the view, so it must not also press a button or scroll the page.
@@ -61,11 +62,13 @@ if (typeof window !== 'undefined') {
   })
   window.addEventListener('keyup', (e) => {
     if (e.key === 'Shift') held.shift = false
+    if (e.key === 'Control') document.documentElement.classList.remove('ctrl-held')
     if (e.code === 'Space') holdSpace(false)
   })
   // Keys let go while the window was not looking are not left down.
   window.addEventListener('blur', () => {
     holdSpace(false)
     held.shift = false
+    document.documentElement.classList.remove('ctrl-held')
   })
 }

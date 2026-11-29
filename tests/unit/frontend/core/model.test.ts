@@ -161,6 +161,22 @@ describe('store actions', () => {
     })
   })
 
+  it('a refused connection changes nothing, writes nothing and leaves the undo history alone', () => {
+    loadModel({ ...structuredClone(snapshot), elements: [a, b, database] })
+    updateLine('d1', 'r1', { width: 3 })
+    const before = structuredClone(getModel())
+    write.mockClear()
+    expect(addRelationship('d1', 'a', 'db')).toBe('') // The rules do not allow it.
+    expect(addRelationship('d1', 'a', 'a')).toBe('') // Nor does a line from a class to itself.
+    reconnectRelationship('d1', 'r1', 'to', 'db', {})
+    reconnectRelationship('d1', 'r1', 'to', 'a', {})
+    expect(write).not.toHaveBeenCalled()
+    expect(getModel()).toEqual(before)
+    undo() // The one change that was made is the one that is undone.
+    expect(look('r1').width).toBeUndefined()
+    expect(getModel().relationships.r1).toEqual(before.relationships.r1)
+  })
+
   it('updateRelationship saves where an elbow line bends, and undo puts it back', () => {
     updateLine('d1', 'r1', { elbowAt: 0.25 })
     expect(look('r1').elbowAt).toBe(0.25)

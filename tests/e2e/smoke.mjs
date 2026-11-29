@@ -82,7 +82,8 @@ const runView = async (command, via) => {
     await openMenu('View')
     await page.getByRole('menuitem', { name: new RegExp(`^${VIEW_COMMANDS[command][1]}`) }).click()
   }
-  await page.waitForTimeout(150)
+  // The view moves when the next frame is drawn, which a window that is not on screen can be slow to do.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
 }
 const assertViewCommands = async (name, { content, pick, picked, projectFile }) => {
   const before = fs.readFileSync(projectFile)
@@ -119,6 +120,7 @@ const assertViewCommands = async (name, { content, pick, picked, projectFile }) 
     assert.equal(await viewStyle(), fitStyle, `${label}: zoom to selection with nothing picked should fit the diagram`)
     // With something picked, it zooms in on it and puts it in the middle.
     await pick()
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     await runView('selection', via)
     assert.ok((await viewScale()) > fitScale, `${label}: zoom to selection should zoom in on what is picked`)
     const box = await picked().boundingBox()
@@ -528,6 +530,66 @@ await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }) // C
 
 const sourceHandle = (name) => nodeOf(name).locator('.anchor[data-handleid="right-0.5"]')
 const targetHandle = (name) => nodeOf(name).locator('.anchor[data-handleid="left-0.5"]')
+// A line that is drawn where the rules do not allow it shows that while it is held: the dot it is over turns red with a pointer that
+// says no, the line is red and dashed, and a few words say why. Where it is allowed none of that shows. Letting go changes nothing.
+{
+  const danger = await page.evaluate(() => {
+    const probe = document.createElement('i')
+    probe.style.color = 'var(--danger)'
+    document.body.append(probe)
+    const colour = getComputedStyle(probe).color
+    probe.remove()
+    return colour
+  })
+  const hold = async (from, to) => {
+    await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+    const a = await centre(from)
+    const b = await centre(to)
+    await page.mouse.move(a.x, a.y)
+    await page.mouse.down()
+    await page.mouse.move(b.x, b.y, { steps: 15 })
+    await page.waitForTimeout(150)
+  }
+  const tip = page.locator('.refusal-tip')
+  const connectionPath = page.locator('.react-flow__connection path[fill="none"]').first()
+  const dotColour = (dot) => dot.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)
+  const edges = () => page.locator('.react-flow__edge').count()
+
+  // Over a dot that is refused.
+  const refusedDot = targetHandle('New container')
+  await hold(sourceHandle('New datastore'), refusedDot)
+  assert.equal(await tip.innerText(), 'A datastore cannot use anything', 'a refused dot should say why')
+  assert.equal(await dotColour(refusedDot), danger, 'the refused dot should be red')
+  assert.equal(await refusedDot.evaluate((el) => getComputedStyle(el).cursor), 'not-allowed', 'the refused dot should show the not-allowed pointer')
+  assert.equal(await connectionPath.getAttribute('stroke-dasharray'), '4 3', 'the line over a refused dot should be dashed')
+  await page.keyboard.down('Control') // Ctrl drops a line on the edge of a box, so no dot is marked, but the rules still refuse the box.
+  await page.waitForTimeout(100)
+  assert.notEqual(await dotColour(refusedDot), danger, 'no dot should be marked red while Ctrl is held')
+  await page.keyboard.up('Control')
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.equal(await edges(), 0, 'a refused line should not be made')
+  assert.equal(await tip.count(), 0, 'the reason should go when the line is let go')
+
+  // Over the body of a box that is refused.
+  await hold(sourceHandle('New datastore'), nodeOf('New container').locator('.arch-name'))
+  assert.equal(await tip.innerText(), 'A datastore cannot use anything', 'a refused box should say why')
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.equal(await edges(), 0, 'a line dropped on a refused box should not be made')
+
+  // Over a dot that is allowed, and over its own box.
+  const allowedDot = targetHandle('New datastore')
+  await hold(sourceHandle('New container'), allowedDot)
+  assert.equal(await tip.count(), 0, 'an allowed dot should show no reason')
+  assert.notEqual(await dotColour(allowedDot), danger, 'an allowed dot should not be red')
+  assert.equal(await connectionPath.getAttribute('stroke-dasharray'), null, 'the line over an allowed dot should not be dashed')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.equal(await edges(), 0, 'Escape should still stop a line that is being drawn')
+}
+
 await dragTo(sourceHandle('New datastore'), targetHandle('New container')) // Not allowed: datastores use nothing.
 await page.waitForTimeout(300)
 assert.equal(await page.locator('.react-flow__edge').count(), 0)
@@ -1194,6 +1256,31 @@ await pickedPath.waitFor({ state: 'attached' })
 const pathBeforeMove = await pickedPath.getAttribute('d')
 const endGrip = await middleOf(page.locator('.line-end-handle').nth(1))
 const thirdNow = await thirdClass.boundingBox()
+// An end that is dragged onto the box at the other end of the line is refused: the line goes red, says why, and is left as it was.
+{
+  const first = await classNodes.nth(0).boundingBox()
+  const grip = await middleOf(page.locator('.line-end-handle').nth(1))
+  await page.mouse.move(grip.x, grip.y)
+  await page.mouse.down()
+  // A point of the first class that no other box lies over.
+  const free = await classNodes.nth(0).evaluate((node) => {
+    const box = node.closest('.react-flow__node').getBoundingClientRect()
+    for (let y = 8; y < box.height; y += 8)
+      for (let x = 8; x < box.width; x += 8) {
+        const top = document.elementsFromPoint(box.x + x, box.y + y).find((el) => el.classList.contains('react-flow__node'))
+        if (top === node.closest('.react-flow__node')) return { x: box.x + x, y: box.y + y }
+      }
+    return null
+  })
+  await page.mouse.move(free.x, free.y, { steps: 12 })
+  await page.waitForTimeout(150)
+  assert.equal(await page.locator('.refusal-tip').innerText(), 'A line cannot join an element to itself', 'a refused end should say why')
+  assert.equal(await pickedPath.evaluate((el) => el.style.color), 'var(--danger)', 'the line should be red while the end is over a refused box')
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.equal(await pickedPath.getAttribute('d'), pathBeforeMove, 'a refused end should leave the line as it was')
+  assert.equal(await page.locator('.refusal-tip').count(), 0, 'the reason should go when the end is let go')
+}
 await dragMouse(endGrip, { x: thirdNow.x + thirdNow.width / 2, y: thirdNow.y + thirdNow.height / 2 })
 await eventually(async () => (await pickedPath.getAttribute('d')) !== pathBeforeMove, 'dragging the end of a line onto another class should join it there')
 await menuClick('undo')

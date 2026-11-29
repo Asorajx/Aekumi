@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allowedRelationshipTypes, canPlaceInDiagram } from '../../../shared/relationshipRules'
+import { allowedRelationshipTypes, canPlaceInDiagram, refusal } from '../../../shared/relationshipRules'
 
 
 /* =========================
@@ -82,5 +82,30 @@ describe('canPlaceInDiagram', () => {
     }
     expect(canPlaceInDiagram('usecase', 'class')).toBe(false)
     expect(canPlaceInDiagram('usecase', 'container')).toBe(false)
+  })
+})
+
+describe('refusal', () => {
+  it('is null for every pair the rules allow, on each kind of diagram', () => {
+    expect(refusal('class', 'class')).toBeNull()
+    expect(refusal('container', 'datastore')).toBeNull()
+    expect(refusal('component', 'class')).toBeNull()
+    expect(refusal('actor', 'use_case')).toBeNull()
+    expect(refusal('use_case', 'use_case')).toBeNull()
+  })
+
+  it('gives a reason for every pair the rules do not allow', () => {
+    const types = ['class', 'system', 'container', 'component', 'external_system', 'datastore', 'screen', 'actor', 'use_case', 'system_boundary'] as const
+    for (const from of types)
+      for (const to of types) expect(refusal(from, to) === null, `${from} to ${to}`).toBe(allowedRelationshipTypes(from, to).length > 0)
+  })
+
+  it('explains the common cases in plain words', () => {
+    expect(refusal('container', 'screen')).toBe('Nothing can use a screen')
+    expect(refusal('datastore', 'container')).toBe('A datastore cannot use anything')
+    expect(refusal('class', 'component')).toBe('A component is realised by a class, not the other way round')
+    expect(refusal('actor', 'system_boundary')).toBe('A system boundary cannot be linked')
+    expect(refusal('actor', 'class')).toBe('An actor cannot be linked to a class')
+    expect(refusal('class', 'class', true)).toBe('A line cannot join an element to itself')
   })
 })

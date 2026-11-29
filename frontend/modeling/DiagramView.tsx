@@ -617,12 +617,14 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram }: View
         onNodesDelete={(ns) => removeElementsFromDiagram(diagramId, ns.map((n) => n.id))}
         onEdgesDelete={(es) => es.forEach((e) => deleteRelationship(e.id))}
         onConnect={onConnect}
-        onConnectStart={() => {
+        onConnectStart={(_, { nodeId }) => {
+          document.querySelector(`.react-flow__node[data-id="${nodeId}"]`)?.setAttribute('data-connect-source', '')
           connection.cancelled = false
           connectingRef.current = true
           setConnecting(true)
         }}
         onConnectEnd={(event, state) => {
+          document.querySelector('[data-connect-source]')?.removeAttribute('data-connect-source')
           connectingRef.current = false
           dropFree(event, state)
         }}

@@ -121,6 +121,42 @@
   background: var(--accent);
 }
 
+/* A cross the rules do not allow a line to turns red, and the pointer shows it is not allowed. The box the line comes from is left
+   out, and so is every cross while Ctrl is held, since then the line is dropped on the edge of a box. A cross is also marked by
+   data-refused while the end of a line is moved to it. */
+html:not(.ctrl-held) .react-flow__node:not([data-connect-source]) .anchor.connectingto:not(.valid),
+html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:not(.connectingfrom),
+.anchor[data-refused] {
+  cursor: not-allowed;
+}
+
+html:not(.ctrl-held) .react-flow__node:not([data-connect-source]) .anchor.connectingto:not(.valid)::before,
+html:not(.ctrl-held) .react-flow__node:not([data-connect-source]) .anchor.connectingto:not(.valid)::after,
+html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:not(.connectingfrom)::before,
+html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:not(.connectingfrom)::after,
+.anchor[data-refused]::before,
+.anchor[data-refused]::after {
+  background: var(--danger);
+}
+
+.anchor[data-refused] {
+  opacity: 1;
+}
+
+/* The reason a line is not allowed, shown beside the pointer. */
+.refusal-tip {
+  position: absolute;
+  z-index: 2000;
+  padding: 3px 8px;
+  border: 1px solid var(--danger);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--danger);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* The arrows outside a box. Dragging one starts a line. */
 .arrow {
   display: grid;
@@ -176,6 +212,13 @@
 .connecting .usecase-node .arrow {
   opacity: 0;
   pointer-events: none;
+}
+
+/* The box dragged over empty space shows only while it is dragged. The one left around several picked boxes is not drawn, because
+   each picked box and line shows it is picked. It is still there, so the group can be grabbed and moved. */
+.react-flow .react-flow__nodesselection-rect {
+  background: none;
+  border: 0;
 }
 
 /* Lines are drawn in the colour of the text, and a selected one in the accent colour. Its ends take the same colour. */

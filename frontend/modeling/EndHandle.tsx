@@ -1,7 +1,7 @@
 import { useContext } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import type { Anchor } from '../../shared/schema'
-import { canReconnect, reconnectRelationship } from '../core/model'
+import { canReconnect, reconnectRefusal, reconnectRelationship } from '../core/model'
 import { anchorFromHandle, nearestOnEdge, pointOn } from './anchors'
 import type { Point } from './anchors'
 import { rectOf } from './AnchoredEdge'
@@ -44,6 +44,26 @@ export default function EndHandle({ diagramId, id, end, at, onDrag }: Props) {
     return elementId && canReconnect(id, end, elementId) ? { elementId, anchor: null } : null
   }
 
+  // Where the end is being refused: the cross that is near the pointer, or else the box under it, and why. The cross is marked,
+  // and the reason is shown, until the pointer moves on.
+  const refusedAt = (x: number, y: number) => {
+    let near: { d: number; handle: HTMLElement } | null = null
+    for (const handle of document.querySelectorAll<HTMLElement>('.react-flow__handle[data-handleid]')) {
+      const box = handle.getBoundingClientRect()
+      const d = Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y)
+      if (d <= SNAP && (!near || d < near.d)) near = { d, handle }
+    }
+    const node = near?.handle.closest('.react-flow__node') ?? document.elementsFromPoint(x, y).find((el) => el.classList.contains('react-flow__node'))
+    const elementId = node?.getAttribute('data-id')
+    return { handle: near?.handle, reason: (elementId && reconnectRefusal(id, end, elementId)) || undefined }
+  }
+  let marked: HTMLElement | undefined
+  const mark = (handle?: HTMLElement) => {
+    if (marked !== handle) marked?.removeAttribute('data-refused')
+    handle?.setAttribute('data-refused', '')
+    marked = handle
+  }
+
   const grab = (e: React.PointerEvent) => {
     e.stopPropagation()
     setConnecting(true)
@@ -52,18 +72,26 @@ export default function EndHandle({ diagramId, id, end, at, onDrag }: Props) {
       const box = target && getInternalNode(target.elementId)
       const rect = box && rectOf(box)
       // Over a cross, the end is drawn on it.
-      if (target?.anchor && rect) onDrag({ moving: { end, point: pointOn(rect, target.anchor), side: target.anchor.side } })
-      else onDrag({ moving: { end, point: screenToFlowPosition({ x: event.clientX, y: event.clientY }) } })
+      if (target?.anchor && rect) {
+        mark()
+        onDrag({ moving: { end, point: pointOn(rect, target.anchor), side: target.anchor.side } })
+        return
+      }
+      const refused = target ? undefined : refusedAt(event.clientX, event.clientY)
+      mark(refused?.handle && refused.reason ? refused.handle : undefined)
+      onDrag({ moving: { end, point: screenToFlowPosition({ x: event.clientX, y: event.clientY }), refused: refused?.reason } })
     }
     const stop = whileDragging(() => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', release)
+      mark()
       setConnecting(false)
       onDrag(null)
     })
     const release = (event: PointerEvent) => {
       window.removeEventListener('pointermove', move)
       stop()
+      mark()
       setConnecting(false)
       onDrag(null)
       const target = targetAt(event.clientX, event.clientY)

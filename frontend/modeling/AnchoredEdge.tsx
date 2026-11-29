@@ -82,6 +82,8 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
   const end = moving?.end === 'to' ? moving.point : pointOn(to, ends.to)
 
   const look = lineOf(relationship)
+  // While the end is over something it cannot be moved to, the line shows it, in red.
+  const refused = !!moving?.refused
   const outer = look.elbow ? outerSide(sides.from, sides.to) : null
   const offset = dragged?.out ?? relationship.elbowOut ?? OUTER
   const axis = look.elbow ? (elbowAxis(sides.from, sides.to) ?? outer?.axis ?? null) : null
@@ -125,7 +127,7 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
 
   return (
     <>
-      <defs>
+      <defs style={refused ? { color: 'var(--danger)' } : undefined}>
         {look.start !== 'none' && <EndMarker id={startId} shape={look.start} size={size} reach={trimmed.start} />}
         {look.end !== 'none' && <EndMarker id={endId} shape={look.end} size={size} reach={trimmed.end} />}
       </defs>
@@ -134,13 +136,20 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
         path={roundedPath(trimmed.points, 3)}
         markerStart={look.start === 'none' ? undefined : `url(#${startId})`}
         markerEnd={look.end === 'none' ? undefined : `url(#${endId})`}
-        style={{ strokeWidth: look.width, strokeDasharray: look.dashed ? '8 5' : undefined }}
+        style={{ strokeWidth: look.width, strokeDasharray: refused ? '4 3' : look.dashed ? '8 5' : undefined, color: refused ? 'var(--danger)' : undefined }}
         interactionWidth={14}
       />
       {LINE_LABELS[relationship.type] && (
         <EdgeLabelRenderer>
           <div className="line-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${middleX}px, ${middleY}px)` }}>
             {LINE_LABELS[relationship.type]}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+      {moving?.refused && (
+        <EdgeLabelRenderer>
+          <div className="refusal-tip nodrag nopan" style={{ transform: `translate(-50%, 0) translate(${moving.point.x}px, ${moving.point.y + 18}px)` }}>
+            {moving.refused}
           </div>
         </EdgeLabelRenderer>
       )}
