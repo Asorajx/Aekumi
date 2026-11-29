@@ -594,13 +594,14 @@ export function deleteSequenceItems(diagramId: string, picked: { bars: string[];
 }
 
 // Moves the bars and messages that are picked across and down. A message only goes down, and a bar that is on a lifeline stays on
-// it, so only a bar that is joined to none goes across. Moves made one after the other are one undo step.
-export function nudgeSequence(diagramId: string, picked: { bars: string[]; messages: string[] }, dx: number, dy: number) {
+// it, so only a bar that is joined to none goes across. Moves made one after the other are one undo step, unless they are not to be joined,
+// as with a drag.
+export function nudgeSequence(diagramId: string, picked: { bars: string[]; messages: string[] }, dx: number, dy: number, join = true) {
   const diagram = model.diagrams[diagramId]
   const bars = (diagram.bars ?? []).map((b) => (picked.bars.includes(b.id) ? { ...b, top: onGrid(b.top + dy), bottom: onGrid(b.bottom + dy), ...(b.lifeline === '' && b.x !== undefined ? { x: onGrid(b.x + dx) } : {}) } : b))
   const messages = withHeights(diagram.messages ?? []).map((m) => (picked.messages.includes(m.id) ? { ...m, y: onGrid((m.y ?? 0) + dy) } : m))
   if (JSON.stringify(bars) === JSON.stringify(diagram.bars ?? []) && JSON.stringify(messages) === JSON.stringify(diagram.messages ?? [])) return
-  saveSequence(diagramId, { bars, messages }, undefined, `nudge:${diagramId}`)
+  saveSequence(diagramId, { bars, messages }, undefined, join ? `nudge:${diagramId}` : undefined)
 }
 
 const saveMessages = (diagramId: string, messages: Message[], extra?: { ops: Op[]; back: Op[] }) => saveSequence(diagramId, { messages }, extra)

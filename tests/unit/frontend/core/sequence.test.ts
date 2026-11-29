@@ -1,4 +1,4 @@
-import { labelOf, TOP, ROW } from '../../../../frontend/modeling/sequence'
+import { labelOf, layoutSequence, TOP, ROW } from '../../../../frontend/modeling/sequence'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Message } from '../../../../shared/schema'
 import type { Element, Op, Operation, Snapshot } from '../../../../shared/schema'
@@ -649,5 +649,64 @@ describe('reconnecting a message', () => {
     write.mockClear()
     reconnectMessage(id, message, 'from', 'page')
     expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['diagram']) // Nothing was made.
+  })
+})
+
+
+/* =========================
+   Moving several messages together
+   ========================= */
+
+describe('moving several messages together', () => {
+  const setUp = () => {
+    const id = sequence()
+    const ids = [0, 1, 2, 3].map((i) => addMessage(id, { from: 'staff', to: 'page', kind: 'call', text: `step${i}()`, y: TOP + i * ROW }))
+    return { id, ids }
+  }
+  const heights = (id: string) => getModel().diagrams[id].messages!.map((m) => m.y)
+
+  it('moves the picked messages by the same distance and leaves the others', () => {
+    const { id, ids } = setUp()
+    nudgeSequence(id, { bars: [], messages: [ids[0], ids[1]] }, 0, 100)
+    expect(heights(id)).toEqual([TOP + 100, TOP + ROW + 100, TOP + 2 * ROW, TOP + 3 * ROW])
+  })
+
+  it('moves messages and bars together, as one undo step', () => {
+    const { id, ids } = setUp()
+    const bar = addBar(id, 'page', 140, 200)
+    const before = structuredClone(getModel().diagrams[id])
+    nudgeSequence(id, { bars: [bar], messages: [ids[1], ids[2]] }, 0, 30)
+    const after = getModel().diagrams[id]
+    expect(after.bars![0]).toMatchObject({ top: 170, bottom: 230 })
+    expect(after.messages!.map((m) => m.y)).toEqual([TOP, TOP + ROW + 30, TOP + 2 * ROW + 30, TOP + 3 * ROW])
+    undo()
+    expect(getModel().diagrams[id]).toEqual(before)
+  })
+
+  it('draws them in the order they now lie in, when they are moved past the others', () => {
+    const { id, ids } = setUp()
+    nudgeSequence(id, { bars: [], messages: [ids[0], ids[1]] }, 0, 4 * ROW)
+    const lifelines = [{ id: 'staff', x: 60 }, { id: 'page', x: 260 }]
+    const drawn = layoutSequence(lifelines, getModel().diagrams[id].messages!).messages.map((m) => m.id)
+    expect(drawn).toEqual([ids[2], ids[3], ids[0], ids[1]])
+  })
+
+  it('is a step of its own for a drag, and joins the steps of the arrow keys', () => {
+    const { id, ids } = setUp()
+    nudgeSequence(id, { bars: [], messages: [ids[0]] }, 0, 10, false)
+    nudgeSequence(id, { bars: [], messages: [ids[0]] }, 0, 10, false)
+    undo()
+    expect(heights(id)[0]).toBe(TOP + 10) // Two drags are two steps.
+    undo()
+    nudgeSequence(id, { bars: [], messages: [ids[0]] }, 0, 10)
+    nudgeSequence(id, { bars: [], messages: [ids[0]] }, 0, 10)
+    undo()
+    expect(heights(id)[0]).toBe(TOP) // Two key presses are one.
+  })
+
+  it('keeps the heights on the grid', () => {
+    const { id, ids } = setUp()
+    nudgeSequence(id, { bars: [], messages: ids }, 0, 47)
+    for (const y of heights(id)) expect((y as number) % 10).toBe(0)
   })
 })

@@ -985,6 +985,132 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
   assert.equal(await arrow.getAttribute('d'), pathBefore, 'a drop that is not on a lifeline should leave the message as it was')
   await page.keyboard.press('Escape')
 }
+// Several messages move together. Shift and click adds a message to what is picked, or takes it out. Dragging one of several picked takes
+// the others with it, by the same distance, and one Undo puts them all back.
+{
+  const messages = page.locator('.seq-message')
+  const yOf = async (i) => Number((await messages.nth(i).locator('.seq-arrow').getAttribute('d')).match(/M[-\d.]+,([-\d.]+)/)[1])
+  const hit = (i) => centre(messages.nth(i).locator('.seq-hit'))
+  const withShift = async (point) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(point.x, point.y)
+    await page.keyboard.up('Shift')
+  }
+  await page.keyboard.press('Escape')
+  const before = [await yOf(0), await yOf(1)]
+  const first = await hit(0)
+  const second = await hit(1)
+  await page.mouse.click(first.x, first.y)
+  await page.locator('section.diagram[data-picked="1"]').waitFor()
+  await withShift(second)
+  await page.locator('section.diagram[data-picked="2"]').waitFor()
+  await withShift(second)
+  await page.locator('section.diagram[data-picked="1"]').waitFor()
+  await withShift(second)
+  await page.locator('section.diagram[data-picked="2"]').waitFor()
+  await page.mouse.move(first.x, first.y)
+  await page.mouse.down()
+  await page.mouse.move(first.x, first.y + 90, { steps: 10 })
+  await eventually(async () => (await yOf(1)) > before[1] + 20, 'the other picked message should follow while it is dragged')
+  await page.mouse.up()
+  await eventually(async () => (await yOf(0)) > before[0] + 20, 'the messages should be moved down')
+  const moved = [await yOf(0), await yOf(1)]
+  assert.equal(moved[0] - before[0], moved[1] - before[1], 'both messages should move by the same distance')
+  assert.equal(await page.locator('section.diagram[data-picked="2"]').count(), 1, 'both should still be picked')
+  await menuClick('undo')
+  await eventually(async () => (await yOf(0)) === before[0] && (await yOf(1)) === before[1], 'one Undo should put both back')
+  // Escape in the middle of the drag leaves them where they were.
+  await page.mouse.move(first.x, first.y)
+  await page.mouse.down()
+  await page.mouse.move(first.x, first.y + 60, { steps: 6 })
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await page.waitForTimeout(200)
+  assert.deepEqual([await yOf(0), await yOf(1)], before, 'Escape should stop the drag')
+  // A message that is not one of those picked is dragged alone.
+  await page.keyboard.press('Escape')
+  await page.mouse.click(first.x, first.y)
+  await page.mouse.move(first.x, first.y)
+  await page.mouse.down()
+  await page.mouse.move(first.x, first.y + 90, { steps: 10 })
+  await page.mouse.up()
+  await eventually(async () => (await yOf(0)) > before[0] + 20, 'a single message should still be dragged')
+  assert.equal(await yOf(1), before[1], 'the other message should stay')
+  await menuClick('undo')
+  await eventually(async () => (await yOf(0)) === before[0], 'one Undo should put it back')
+  await page.keyboard.press('Escape')
+}
+// Dragging any picked item, a message or a bar, moves everything that is picked, by the same distance. Dragging one that is not picked
+// moves only that item. Escape stops the drag, and one Undo puts everything back.
+{
+  const messages = page.locator('.seq-message')
+  const bar = page.locator('.seq-bar')
+  const yOf = async (i) => Number((await messages.nth(i).locator('.seq-arrow').getAttribute('d')).match(/M[-\d.]+,([-\d.]+)/)[1])
+  const barTop = async () => Number(await bar.getAttribute('y'))
+  const all = async () => [await yOf(0), await yOf(1), await barTop()]
+  // A point of the bar that nothing else lies over, so a press picks the bar.
+  const onBar = () => bar.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    for (let y = 3; y < box.height - 3; y += 3) {
+      const at = { x: box.x + box.width / 2, y: box.y + y }
+      if (document.elementsFromPoint(at.x, at.y)[0] === el) return at
+    }
+    return null
+  })
+  const dragBy = async (from, dy, steps = 10) => {
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x, from.y + dy, { steps })
+  }
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Add activation bar', exact: true }).click()
+  await bar.waitFor()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+a')
+  await page.locator('section.diagram[data-picked="3"]').waitFor() // The two messages and the bar.
+  const before = await all()
+  const grab = await onBar()
+  await dragBy(grab, 90)
+  await eventually(async () => (await yOf(0)) > before[0] + 20, 'the messages should follow the bar that is dragged')
+  await page.mouse.up()
+  await eventually(async () => (await barTop()) > before[2] + 20, 'the bar should be moved down')
+  const moved = await all()
+  assert.deepEqual(moved.map((y, i) => y - before[i]), [moved[0] - before[0], moved[0] - before[0], moved[0] - before[0]], 'everything picked should move by the same distance')
+  assert.equal(await page.locator('section.diagram[data-picked="3"]').count(), 1, 'all of it should still be picked')
+  await menuClick('undo')
+  await eventually(async () => (await all()).every((y, i) => y === before[i]), 'one Undo should put everything back')
+  // Escape in the middle of the drag leaves everything where it was.
+  const again = await onBar()
+  await dragBy(again, 60, 6)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await page.waitForTimeout(200)
+  assert.deepEqual(await all(), before, 'Escape should stop the drag')
+  // A bar that is not picked is dragged alone, and a message that is not picked is dragged alone.
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(100)
+  const alone = await onBar()
+  await dragBy(alone, 90)
+  await page.mouse.up()
+  await eventually(async () => (await barTop()) > before[2] + 20, 'a bar that is not picked should be dragged')
+  assert.deepEqual([await yOf(0), await yOf(1)], [before[0], before[1]], 'the messages should stay when only the bar is dragged')
+  await menuClick('undo')
+  await eventually(async () => (await barTop()) === before[2], 'one Undo should put the bar back')
+  await page.keyboard.press('Control+a')
+  await page.locator('section.diagram[data-picked="3"]').waitFor()
+  const loose = await centre(messages.nth(0).locator('.seq-hit'))
+  await page.keyboard.press('Escape')
+  await page.mouse.click(loose.x, loose.y)
+  await dragBy(loose, 90)
+  await page.mouse.up()
+  await eventually(async () => (await yOf(0)) > before[0] + 20, 'a message that is not picked should be dragged')
+  assert.deepEqual([await yOf(1), await barTop()], [before[1], before[2]], 'the others should stay when only one is dragged')
+  await menuClick('undo')
+  await eventually(async () => (await all()).every((y, i) => y === before[i]), 'one Undo should put it back')
+  await menuClick('undo') // The bar that was added for this.
+  await page.keyboard.press('Escape')
+}
 // The properties panel says what kind of thing a picked message or bar is.
 await page.getByRole('button', { name: 'Properties', exact: true }).click()
 {

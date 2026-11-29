@@ -6,7 +6,7 @@ import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
-  addBar, addClass, addElement, addMessage, deleteElement, deleteMessage, deleteSequenceItems, getModel, nudgeSequence, moveMessage, reconnectMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
+  addBar, addClass, addElement, addMessage, deleteElement, deleteMessage, deleteSequenceItems, getModel, nudgeSequence, reconnectMessage, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
@@ -93,7 +93,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const [hover, setHover] = useState<{ id: string; x: number; left: number; right: number; y: number; bar?: { id: string; top: number; bottom: number; width: number } } | null>(null) // Where the arrow that shows a message can start is.
   const [draft, setDraft] = useState<{ from: string; fx: number; x: number; y: number } | null>(null)
   const [moving, setMoving] = useState<{ id: string; dx: number; dy: number } | null>(null)
-  const [shifting, setShifting] = useState<{ id: string; y: number } | null>(null) // A message that is being dragged up or down.
+  const [shifting, setShifting] = useState<{ ids: string[]; dy: number } | null>(null) // The messages and bars that are being dragged up or down, and how far.
   const [reconnecting, setReconnecting] = useState<{ id: string; end: 'from' | 'to'; x: number } | null>(null) // The end of a message that is being dragged to another lifeline.
   const [barDrag, setBarDrag] = useState<{ id: string; lifeline: string; x?: number; width?: number; top: number; bottom: number } | null>(null)
   const [sizing, setSizing] = useState<{ id: string; x: number; width: number; end: number } | null>(null) // A lifeline that is being resized.
@@ -123,15 +123,19 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const lifelines = heads.map((n) => ({ id: n.elementId, x: headOf(n).left + headOf(n).width / 2 }))
   const messages = diagram.messages ?? []
   // While an end of a message is dragged, that end is joined to nothing and follows the pointer.
+  // Messages that are dragged up or down are moved from where they are drawn now.
+  const drawnAt = shifting ? new Map(layoutSequence(lifelines, messages).messages.map((m) => [m.id, m.y])) : null
   const live = messages.map((m) =>
-    shifting?.id === m.id ? { ...m, y: shifting.y } : reconnecting?.id === m.id ? (reconnecting.end === 'from' ? { ...m, from: '', fromX: reconnecting.x } : { ...m, to: '', toX: reconnecting.x }) : m,
+    shifting?.ids.includes(m.id) ? { ...m, y: (drawnAt!.get(m.id) ?? 0) + shifting.dy } : reconnecting?.id === m.id ? (reconnecting.end === 'from' ? { ...m, from: '', fromX: reconnecting.x } : { ...m, to: '', toX: reconnecting.x }) : m,
   )
   const layout = layoutSequence(lifelines, live)
   const placed = new Map(layout.messages.map((m) => [m.id, m]))
   const lifeX = new Map(lifelines.map((l) => [l.id, l.x]))
   // A bar is on a lifeline, or has a place across of its own when it is not joined to one.
   const centreOf = (b: { lifeline: string; x?: number }) => lifeX.get(b.lifeline) ?? b.x
-  const bars = (diagram.bars ?? []).map((b) => (barDrag?.id === b.id ? { ...b, ...barDrag } : b)).filter((b) => centreOf(b) !== undefined)
+  const bars = (diagram.bars ?? [])
+    .map((b) => (barDrag?.id === b.id ? { ...b, ...barDrag } : shifting?.ids.includes(b.id) ? { ...b, top: b.top + shifting.dy, bottom: b.bottom + shifting.dy } : b))
+    .filter((b) => centreOf(b) !== undefined)
   // Where a lifeline ends. Until it is given a length it is a set length, or goes below the lowest message or bar.
   const lowest = Math.max(0, ...layout.messages.map((m) => m.y), ...(diagram.bars ?? []).map((b) => b.bottom))
   const endOf = (n: (typeof heads)[number]) =>
@@ -290,19 +294,38 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     )
   }
 
-  // A message can be dragged up or down.
+  // A message can be dragged up or down. With Shift it is added to what is picked, or taken out of it, and is not dragged. Dragging an item
+  // that is one of several picked, a message or a bar, takes all of them with it by the same distance. The highest of them goes where an item
+  // alone would, on the grid or a step at a time, and none goes above the top. An item that is not picked is dragged alone.
   const startShift = (id: string, event: React.PointerEvent) => {
     if (isPanning(event)) return
     event.stopPropagation()
-    pickMessage(id)
+    if (event.shiftKey) {
+      const chosen = selected.includes(id) ? picked.filter((p) => p.id !== id) : [...picked, { kind: 'message' as const, id }]
+      setPicked(diagramId, chosen.filter((p) => p.kind === 'message' || p.kind === 'bar'))
+      return
+    }
+    const together = selected.includes(id) && selected.length > 1
+    if (!together) pickMessage(id)
+    dragTogether(together ? selected : [id], event)
+  }
+
+  // Drags the messages and bars that are given, by the same distance, from where the pointer was pressed.
+  const dragTogether = (ids: string[], event: React.PointerEvent) => {
+    const pickedBars = ids.filter((x) => diagram.bars?.some((b) => b.id === x))
+    const pickedMessages = ids.filter((x) => !pickedBars.includes(x))
     const start = at(event)
-    const from = placed.get(id)?.y ?? start.y
-    const to = (p: { y: number }) => Math.max(nudge(from, p.y - start.y), 80)
+    const tops = [
+      ...pickedMessages.map((x) => placed.get(x)?.y ?? start.y),
+      ...pickedBars.map((x) => diagram.bars!.find((b) => b.id === x)!.top),
+    ]
+    const highest = Math.min(...tops)
+    const distance = (p: { y: number }) => Math.max(nudge(highest, p.y - start.y), 80) - highest
     drag(
-      (p) => Math.abs(p.y - start.y) > 3 && setShifting({ id, y: to(p) }),
+      (p) => Math.abs(p.y - start.y) > 3 && setShifting({ ids, dy: distance(p) }),
       (p) => {
         setShifting(null)
-        if (Math.abs(p.y - start.y) > 3) moveMessage(diagramId, id, to(p))
+        if (Math.abs(p.y - start.y) > 3) nudgeSequence(diagramId, { bars: pickedBars, messages: pickedMessages }, 0, distance(p), false)
       },
     )
   }
@@ -349,6 +372,8 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   const startBar = (id: string, part: 'bar' | 'top' | 'bottom' | 'left' | 'right', event: React.PointerEvent) => {
     if (isPanning(event)) return
     event.stopPropagation()
+    // A bar that is one of several picked is dragged with the others. Its edges still make it longer or shorter, on its own.
+    if (part === 'bar' && selected.includes(id) && selected.length > 1) return dragTogether(selected, event)
     pickBar(id)
     const bar = bars.find((b) => b.id === id)!
     const start = at(event)
@@ -634,7 +659,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
                 y2={end}
                 onPointerDown={(e) => select(n.elementId, e)}
                 onPointerMove={(e) => {
-                  if (draft || moving || barDrag || reconnecting) return
+                  if (draft || moving || barDrag || reconnecting || shifting) return
                   keep()
                   // The arrows are beside the lifeline, or beside its outline when it is picked.
                   const picked = chosen === n.elementId
@@ -688,7 +713,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
           return (
             <rect key={b.id} className={`seq-bar${selected.includes(b.id) ? ' selected' : ''}`} x={x} y={b.top} width={b.width ?? BAR_WIDTH} height={b.bottom - b.top} onPointerDown={(e) => startBar(b.id, 'bar', e)}
               onPointerMove={(e) => {
-                if (draft || moving || barDrag || reconnecting) return
+                if (draft || moving || barDrag || reconnecting || shifting) return
                 keep()
                 // The arrow jumps to the anchor in the middle of the sides when it is near it.
                 const y = onGrid(at(e).y)
@@ -748,7 +773,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         })}
 
         {/* The arrows that show where a message can start. Dragging one starts the message. */}
-        {ghost && !draft && !moving && !barDrag && !sizing && !reconnecting && (
+        {ghost && !draft && !moving && !barDrag && !sizing && !reconnecting && !shifting && (
           <g className="seq-ghost">
             <path
               transform={`translate(${ghost.right} ${ghost.y - 11}) rotate(90 11 11) scale(0.9167)`}
