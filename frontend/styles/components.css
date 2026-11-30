@@ -381,3 +381,27 @@ textarea.field-plain {
     opacity: 0;
   }
 }
+
+
+/* =========================
+   Toast
+   ========================= */
+
+.toast-area {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-5);
+  z-index: 150;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.toast {
+  max-width: min(480px, calc(100vw - 32px));
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+}

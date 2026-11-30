@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Dialog from '../components/Dialog'
+import Toast from '../components/Toast'
 import { answerDialog, showDialog, useDialog } from '../core/dialogs'
 import { closeModel, loadModel, markSaved, redo, undo, useModel, windowTitle } from '../core/model'
 import Home from './Home'
@@ -55,6 +56,7 @@ export default function App() {
         <Titlebar />
         {model.file ? <Workspace key={model.session} view={view} onView={setView} activeId={activeId} onOpenId={setOpenId} /> : <Home />}
       </div>
+      <Toast />
       {dialog && <Dialog request={dialog} onAnswer={answerDialog} />}
     </>
   )

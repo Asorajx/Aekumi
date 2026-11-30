@@ -6,17 +6,19 @@ import type { SuggestedClass } from '../../shared/derive'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { LOOK_KEYS } from '../../shared/lineLooks'
 import { isNote, isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
-import { parseOperation } from '../modeling/attributeText'
+import { formatOperation, parseOperation } from '../modeling/attributeText'
 import { apartFrom, LOOP_FROM, LOOP_TO, sameCross } from '../modeling/loop'
 import { labelOf } from '../modeling/sequence'
 import { onGrid } from '../../shared/grid'
 import { moveFragment, newFragment, tidyFragment } from '../../shared/fragments'
+import { matchOperation } from '../../shared/operationMatch'
 import type { Box } from '../../shared/fragments'
 import { ROW, TOP } from '../../shared/sequenceRows'
 import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, DiagramNode, Fragment, FragmentKind, Message, DiagramType, Element, LineLook, NoteStyle, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, lineKey, reduce } from './reducer'
 import type { Model } from './reducer'
+import { showToast } from './toast'
 
 
 /* =========================
@@ -635,16 +637,21 @@ export const removeFromDiagram = (diagramId: string, elementId: string) => remov
    Sequence diagram messages
    ========================= */
 
-// The operation a call to a class is a call to. If the class has an operation of that name it is that one, and if it has
-// not, the call makes it, so drawing a call fills in the class. Returns nothing for anything that is not a class, or when the
-// text has no name yet.
+// What was typed on a call, and whether it was only a name.
+const typedOperation = (text: string) => ({ ...parseOperation(text, { name: '' }), nameOnly: !/[(:]/.test(text) })
+
+// The operation a call to a class is a call to. A call is matched by its whole definition, and a name alone is matched by name. If the class
+// has no such operation, the call makes it, so drawing a call fills in the class. A name that several operations have is joined to none, until
+// the user chooses. Returns nothing for anything that is not a class, or when the text has no name yet.
 function operationFor(receiverId: string, text: string): { operationId?: string; ops: Op[]; back: Op[] } {
   const receiver = model.elements[receiverId]
   if (receiver?.type !== 'class') return { ops: [], back: [] }
-  const { name, params, type } = parseOperation(text, { name: '' })
+  const typed = typedOperation(text)
+  const { name, params, type } = typed
   if (!name) return { ops: [], back: [] }
-  const existing = receiver.properties.operations.find((o) => o.name === name)
-  if (existing) return { operationId: existing.id, ops: [], back: [] }
+  const match = matchOperation(typed, receiver.properties.operations)
+  if (match.kind === 'one') return { operationId: match.id, ops: [], back: [] }
+  if (match.kind === 'several') return { ops: [], back: [] }
   const made: Operation = { id: uid(), name, params, type, visibility: 'public' }
   const element: Element = { ...receiver, properties: { ...receiver.properties, operations: [...receiver.properties.operations, made] } }
   return { operationId: made.id, ops: [{ t: 'element', element }], back: [{ t: 'element', element: receiver }] }
@@ -754,7 +761,8 @@ export function addMessage(diagramId: string, message: { from: string; to: strin
   return added.id
 }
 
-// Changes what a message says. For a call to an operation that is the operation, so every call to it follows.
+// Changes what a message says. For a call to an operation that is the operation, so every call to it follows, unless the new text is the
+// definition of another operation, which the call then joins.
 export function updateMessage(diagramId: string, messageId: string, text: string) {
   const messages = model.diagrams[diagramId].messages ?? []
   const message = messages.find((m) => m.id === messageId)
@@ -765,16 +773,28 @@ export function updateMessage(diagramId: string, messageId: string, text: string
   if (message.kind !== 'return' && receiver?.type === 'class') {
     const operation = receiver.properties.operations.find((o) => o.id === operationId)
     if (operation) {
-      const next = parseOperation(text, operation)
-      const operations = receiver.properties.operations.map((o) => (o.id === operation.id ? { ...o, name: next.name, params: next.params, type: next.type, visibility: next.visibility } : o))
-      extra = { ops: [{ t: 'element', element: { ...receiver, properties: { ...receiver.properties, operations } } }], back: [{ t: 'element', element: receiver }] }
+      const typed = typedOperation(text)
+      const match = typed.name ? matchOperation(typed, receiver.properties.operations.filter((o) => o.id !== operation.id)) : { kind: 'none' as const }
+      if (match.kind !== 'none') operationId = match.kind === 'one' ? match.id : undefined
+      else {
+        const next = parseOperation(text, operation)
+        const changed = { ...operation, name: next.name, ...(typed.nameOnly ? {} : { params: next.params, type: next.type }), visibility: next.visibility }
+        const operations = receiver.properties.operations.map((o) => (o.id === operation.id ? changed : o))
+        extra = { ops: [{ t: 'element', element: { ...receiver, properties: { ...receiver.properties, operations } } }], back: [{ t: 'element', element: receiver }] }
+        const shared = Object.values(model.diagrams).some((d) => (d.messages ?? []).some((m) => m.operationId === operation.id && m.id !== messageId))
+        if (shared && formatOperation(changed) !== formatOperation(operation)) showToast('Updated the operation and all messages that call it.')
+      }
     } else {
       const found = operationFor(message.to, text)
       operationId = found.operationId
       extra = { ops: found.ops, back: found.back }
     }
   }
-  saveMessages(diagramId, messages.map((m) => (m.id === messageId ? { ...m, text, ...(operationId ? { operationId } : {}) } : m)), extra)
+  saveMessages(diagramId, messages.map((m) => {
+    if (m.id !== messageId) return m
+    const { operationId: _old, ...rest } = m
+    return { ...rest, text, ...(operationId ? { operationId } : {}) }
+  }), extra)
 }
 
 // Moves a message up or down. The order of the messages, and the bars on the lifelines, follow.
@@ -792,7 +812,8 @@ export function setMessageKind(diagramId: string, messageId: string, kind: Messa
   const message = messages.find((m) => m.id === messageId)
   if (!message || message.kind === kind) return
   const { operationId: _operation, ...rest } = message
-  const { operationId, ops, back } = kind !== 'return' ? operationFor(message.to, message.text) : { operationId: undefined, ops: [], back: [] }
+  const to = model.elements[message.to]
+  const { operationId, ops, back } = kind !== 'return' ? operationFor(message.to, labelOf(message, to?.type === 'class' ? to.properties.operations : [])) : { operationId: undefined, ops: [], back: [] }
   saveMessages(diagramId, messages.map((m) => (m.id === messageId ? { ...rest, kind, ...(operationId ? { operationId } : {}) } : m)), { ops, back })
 }
 

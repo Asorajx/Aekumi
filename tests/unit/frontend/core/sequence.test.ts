@@ -263,7 +263,7 @@ describe('deleting a lifeline from the model', () => {
     })
     const id = sequence()
     addMessage(id, { from: 'staff', to: 'page', kind: 'call', text: 'open()', y: TOP })
-    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP + ROW })
+    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish(): double', y: TOP + ROW })
     addMessage(id, { from: 'ctrl', to: 'page', kind: 'return', text: 'done', y: TOP + 2 * ROW })
     addBar(id, 'page', 100)
     return id
@@ -315,7 +315,7 @@ describe('a call whose receiving lifeline is deleted from the model', () => {
   const call = (id: string) => getModel().diagrams[id].messages!.find((m) => m.to === 'ctrl' || (m.to === '' && m.kind === 'call' && m.text.startsWith('finish')))!
   const setUp = () => {
     const id = sequence()
-    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP })
+    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish(): double', y: TOP })
     return id
   }
 
@@ -390,7 +390,7 @@ describe('a call whose receiving lifeline is deleted from the model', () => {
 describe('a call to an operation that is deleted', () => {
   const setUp = () => {
     const id = sequence()
-    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP })
+    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish(): double', y: TOP })
     addMessage(id, { from: 'staff', to: 'page', kind: 'call', text: 'open()', y: TOP + ROW })
     return id
   }
@@ -439,7 +439,7 @@ describe('a call to an operation that is deleted', () => {
   it('leaves the calls to other operations, and the other messages, as they were', () => {
     const id = setUp()
     const other = addMember('ctrl', 'operations', { name: 'cancel', params: '', type: 'void' })
-    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'cancel()', y: TOP + 2 * ROW })
+    addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'cancel(): void', y: TOP + 2 * ROW })
     removeMember('ctrl', 'operations', 'op1')
     expect(calls(id)[1]).toMatchObject({ from: 'staff', to: 'page', text: 'open()' })
     expect(calls(id)[2].operationId).toBe(other)
@@ -490,7 +490,7 @@ describe('an asynchronous message', () => {
 
   it('can be made from a call and back, and keeps its operation and its place', () => {
     const id = sequence()
-    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP + ROW })
+    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish(): double', y: TOP + ROW })
     const operation = messagesOf(id)[0].operationId
     setMessageKind(id, message, 'async')
     expect(messagesOf(id)[0]).toMatchObject({ id: message, kind: 'async', operationId: operation, y: TOP + ROW })
@@ -500,7 +500,7 @@ describe('an asynchronous message', () => {
 
   it('is a return when made a return, which has no operation, and undo brings the operation back', () => {
     const id = sequence()
-    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'async', text: 'finish()', y: TOP })
+    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'async', text: 'finish(): double', y: TOP })
     const operation = messagesOf(id)[0].operationId
     setMessageKind(id, message, 'return')
     expect(messagesOf(id)[0].operationId).toBeUndefined()
@@ -510,7 +510,7 @@ describe('an asynchronous message', () => {
 
   it('follows the operation when its words are changed, as a call does', () => {
     const id = sequence()
-    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'async', text: 'finish()', y: TOP })
+    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'async', text: 'finish(): double', y: TOP })
     updateMessage(id, message, 'complete(): void')
     expect(operationsOf('ctrl').map((o) => o.name)).toContain('complete')
     expect(messagesOf(id)[0].text).toBe('complete(): void')
@@ -518,7 +518,7 @@ describe('an asynchronous message', () => {
 
   it('changing the kind is one undo step', () => {
     const id = sequence()
-    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP })
+    const message = addMessage(id, { from: 'page', to: 'ctrl', kind: 'call', text: 'finish(): double', y: TOP })
     setMessageKind(id, message, 'async')
     undo()
     expect(messagesOf(id)[0].kind).toBe('call')
@@ -534,7 +534,7 @@ describe('reconnecting a message', () => {
   // The grading staff, the page and the controller. The controller has an operation, finish(): double.
   const setUp = (kind: 'call' | 'async' | 'return' = 'call') => {
     const id = sequence()
-    const message = addMessage(id, { from: 'staff', to: 'ctrl', kind, text: 'finish()', y: TOP })
+    const message = addMessage(id, { from: 'staff', to: 'ctrl', kind, text: 'finish(): double', y: TOP })
     return { id, message }
   }
   const messageOf = (id: string, message: string) => getModel().diagrams[id].messages!.find((m) => m.id === message)!
@@ -558,10 +558,10 @@ describe('reconnecting a message', () => {
     })
   }
 
-  it('is a call to the operation the new class already has with that name, and makes no other', () => {
-    loadModel({ ...structuredClone(snapshot), elements: [cls('page', 'GradePage', [{ id: 'p1', name: 'finish', params: '', type: 'void' }]), snapshot.elements[1], staff, useCase] })
+  it('is a call to the operation the new class already has with that definition, and makes no other', () => {
+    loadModel({ ...structuredClone(snapshot), elements: [cls('page', 'GradePage', [{ id: 'p1', name: 'finish', params: '', type: 'double' }]), snapshot.elements[1], staff, useCase] })
     const id = sequence()
-    const message = addMessage(id, { from: 'staff', to: 'ctrl', kind: 'call', text: 'finish()', y: TOP })
+    const message = addMessage(id, { from: 'staff', to: 'ctrl', kind: 'call', text: 'finish(): double', y: TOP })
     reconnectMessage(id, message, 'to', 'page')
     expect(messageOf(id, message).operationId).toBe('p1')
     expect(operationsOf('page')).toHaveLength(1)
@@ -570,7 +570,7 @@ describe('reconnecting a message', () => {
   it('leaves a return with no operation, and keeps its words', () => {
     const { id, message } = setUp('return')
     reconnectMessage(id, message, 'to', 'page')
-    expect(messageOf(id, message)).toMatchObject({ kind: 'return', to: 'page', text: 'finish()' })
+    expect(messageOf(id, message)).toMatchObject({ kind: 'return', to: 'page', text: 'finish(): double' })
     expect(messageOf(id, message).operationId).toBeUndefined()
     expect(operationsOf('page')).toEqual([])
   })
@@ -603,7 +603,7 @@ describe('reconnecting a message', () => {
 
   it('joins an end that was free to the lifeline it is dropped on, and its place across is let go of', () => {
     const id = sequence()
-    const message = addMessage(id, { from: 'staff', to: '', toX: 333, kind: 'call', text: 'finish()', y: TOP })
+    const message = addMessage(id, { from: 'staff', to: '', toX: 333, kind: 'call', text: 'finish(): double', y: TOP })
     reconnectMessage(id, message, 'to', 'ctrl')
     const after = messageOf(id, message)
     expect(after).toMatchObject({ to: 'ctrl', from: 'staff' })
