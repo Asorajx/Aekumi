@@ -6,7 +6,7 @@ import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
-  addBar, addClass, addElement, addMessage, deleteElement, deleteMessage, addFragment, deleteSequenceItems, getModel, nudgeSequence, reconnectMessage, updateFragment, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
+  addBar, addClass, addElement, addMessage, deleteMessage, addFragment, deleteSequenceItems, getModel, nudgeSequence, reconnectMessage, updateFragment, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
 import { enclosedBy, MIN_HEIGHT, MIN_PART, MIN_WIDTH, tidyFragment, wrapBox } from '../../shared/fragments'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
@@ -20,6 +20,7 @@ import { labelOf, layoutSequence, ROW, SELF_DROP, SELF_WIDTH } from './sequence'
 import Sheet from './Sheet'
 import { onGrid, STEP } from '../../shared/grid'
 import { useSnapping } from './snapping'
+import { askAndDeleteElement } from '../core/confirmDelete'
 import { describeUsage } from '../core/usage'
 import FragmentShape, { conditionX, elseX } from './FragmentShape'
 import type { FragmentHandle } from './FragmentShape'
@@ -717,7 +718,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         [usageItem(getModel(), id, diagramId, onShowElement, onOpenTask)],
         [
           { label: 'Remove from diagram', onSelect: () => removeFromDiagram(diagramId, id) },
-          { label: 'Delete from model', danger: true, detail: describeUsage(getModel(), id), onSelect: () => deleteElement(id) },
+          { label: 'Delete from model', danger: true, detail: describeUsage(getModel(), id), onSelect: () => askAndDeleteElement(id) },
         ],
       ),
     })

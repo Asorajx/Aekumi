@@ -108,6 +108,15 @@ const openMenu = async (name) => {
   await page.getByRole('button', { name: 'Menu' }).click()
   await page.getByRole('menuitem', { name }).click()
 }
+// Deleting from the model or a diagram asks first. This answers the question and returns its text.
+const confirmDelete = async (button = 'Delete') => {
+  const dialog = page.locator('.dialog')
+  await dialog.waitFor()
+  const text = await dialog.innerText()
+  await dialog.getByRole('button', { name: button, exact: true }).click()
+  await dialog.waitFor({ state: 'detached' })
+  return text
+}
 const menuClick = (id) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id).click(), id)
 
 // The view commands: zoom in, zoom out, actual size, fit to window and zoom to selection. Each one is tried on its own, from a view
@@ -259,6 +268,15 @@ await page.locator('.class-node').click({ button: 'right' })
 const deleteItem = page.getByRole('menuitem', { name: /^Delete from model/ })
 assert.match(await deleteItem.textContent(), /On Diagram 1/)
 await deleteItem.click()
+{
+  const asked = await confirmDelete('Cancel')
+  assert.match(asked, /Delete Order from the model\?/, 'the question should name the element')
+  assert.match(asked, /removed from Diagram 1/, 'the question should say where it is removed from')
+  assert.equal(await page.locator('.class-node').count(), 1, 'Cancel should keep the element')
+}
+await page.locator('.class-node').click({ button: 'right' })
+await deleteItem.click()
+await confirmDelete()
 await page.locator('.class-node').waitFor({ state: 'detached' })
 await menuClick('undo')
 await page.locator('.class-node').getByText('id: string').waitFor()
@@ -280,6 +298,7 @@ await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).click({ bu
   assert.deepEqual(shape, ['Rename', '-', 'Delete'])
 }
 await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+assert.match(await confirmDelete(), /Delete Diagram 3\?/, 'the question should name the diagram')
 await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).waitFor({ state: 'detached' })
 await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFor() // It is listed under each diagram it is on.
 
@@ -356,6 +375,7 @@ await page.locator('aside.properties[aria-label="Properties"]').waitFor({ state:
 await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
 await page.locator('.class-node').click({ button: 'right' })
 await page.getByRole('menuitem', { name: /^Delete from model/ }).click()
+assert.match(await confirmDelete(), /1 task is kept/, 'the question should say that the task stays')
 await page.getByRole('button', { name: 'Board', exact: true }).click()
 await inProgress.getByRole('button', { name: /Build checkout/ }).waitFor()
 assert.equal(await inProgress.locator('.chip').count(), 0)
@@ -382,6 +402,43 @@ assert.equal(fs.existsSync(`${file}.lock`), false, 'lock file should be removed 
 await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }) }, file)
 await menuClick('open')
 await page.locator('.sidebar').getByRole('button', { name: 'Orders', exact: true }).waitFor()
+
+// A lock that a crash left behind does not stop a project from opening. A lock that may be real still asks: one from another computer, and
+// one from a process that is running.
+{
+  const appPid = await app.evaluate(() => process.pid)
+  const holderOf = () => fs.readFileSync(`${file}.lock`, 'utf8')
+  const welcome = async () => {
+    await menuClick('close')
+    await page.getByRole('button', { name: 'New project' }).waitFor()
+  }
+  const askedAbout = async (lock) => {
+    fs.writeFileSync(`${file}.lock`, lock)
+    await menuClick('open')
+    await page.locator('.dialog').waitFor()
+    assert.ok((await page.locator('.dialog').innerText()).includes(`Already open on ${lock}`), 'the question should say who has the project open')
+  }
+  await welcome()
+  fs.writeFileSync(`${file}.lock`, `${os.hostname()} (pid 2147483646)`)
+  await menuClick('open')
+  await page.locator('.sidebar').getByRole('button', { name: 'Orders', exact: true }).waitFor()
+  assert.equal(await page.locator('.dialog').count(), 0, 'a lock left behind by a crash should not ask')
+  assert.equal(holderOf(), `${os.hostname()} (pid ${appPid})`, 'the project should be locked by this app again')
+  await welcome()
+  // From another computer.
+  await askedAbout('OTHER-COMPUTER (pid 1)')
+  await page.locator('.dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+  assert.equal(await page.getByRole('button', { name: 'New project' }).count(), 1, 'Cancel should leave the project closed')
+  assert.equal(holderOf(), 'OTHER-COMPUTER (pid 1)', 'the lock of another computer should be left as it was')
+  // From a process on this computer that is running: this test.
+  await askedAbout(`${os.hostname()} (pid ${process.pid})`)
+  await page.locator('.dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+  assert.equal(await page.getByRole('button', { name: 'New project' }).count(), 1, 'Cancel should leave the project closed')
+  // A lock that is not understood.
+  await askedAbout('whoever')
+  await page.locator('.dialog').getByRole('button', { name: 'Open anyway', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Orders', exact: true }).waitFor()
+}
 await app.close()
 
 // Run 2: reopen the same file.
@@ -1394,6 +1451,7 @@ await page.locator('.seq-head').nth(1).click({ button: 'right' })
 const gone = page.getByRole('menuitem', { name: /^Delete from model/ })
 assert.match(await gone.innerText(), /On Sequence/, 'the menu should say where the element is used')
 await gone.click()
+await confirmDelete()
 await eventually(async () => (await page.locator('.seq-head').count()) === lifelinesBefore - 1, 'the lifeline should be deleted')
 assert.equal(await page.locator('.seq-message').count(), 2, 'the messages should stay')
 await menuClick('undo')
@@ -1744,6 +1802,7 @@ await orphanRow.first().click({ button: 'right' })
 const orphanDelete = page.getByRole('menuitem', { name: /^Delete from model/ })
 assert.match(await orphanDelete.textContent(), /On no diagram/)
 await orphanDelete.click()
+await confirmDelete()
 await eventually(async () => (await orphanRow.count()) === 0, 'the element should be deleted from the model')
 
 // Editing a class: Tab walks down the name, the attributes and the operations, and ends on a blank row.
@@ -2276,6 +2335,12 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   await stereotype.press('Enter')
   await eventually(async () => (await classNodes.nth(0).locator('.class-stereotype').innerText().catch(() => '')) === '«value object»', 'a stereotype of any text should show on the class')
   assert.deepEqual(await stereotype.evaluate((el) => [...document.querySelectorAll(`#${el.getAttribute('list')} option`)].map((o) => o.value)), ['boundary', 'control', 'entity'], 'the three presets should be offered')
+  // A stereotype that is not one of the three is ticked in Turn into, so the menu shows what the class is.
+  await classNodes.nth(0).click({ button: 'right', position: { x: 20, y: 10 } })
+  await page.getByRole('menuitem', { name: 'Turn into' }).click()
+  assert.equal(await page.getByRole('menuitemradio', { name: 'Value object' }).getAttribute('aria-checked'), 'true', 'a stereotype of any text should be ticked')
+  assert.equal(await page.getByRole('menuitemradio', { name: 'None' }).getAttribute('aria-checked'), 'false')
+  await page.keyboard.press('Escape')
   assert.equal(await panel.getByRole('button', { name: 'Diagram 1' }).getAttribute('aria-current'), 'true', 'Usages should list the diagram it is on, and mark the open one')
   await panel.locator('summary', { hasText: 'Usages' }).click()
   await panel.getByRole('button', { name: 'Diagram 1' }).waitFor({ state: 'hidden' })
@@ -2528,6 +2593,7 @@ assert.equal(await page.getByRole('menuitem', { name: /^Add (note|text)$/ }).cou
 await page.keyboard.press('Escape')
 await page.locator('.sidebar').getByRole('button', { name: /^Architecture \d+$/ }).click({ button: 'right' })
 await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+await confirmDelete()
 await page.locator('.sidebar').getByRole('button', { name: /^Architecture \d+$/ }).waitFor({ state: 'detached' })
 await app.close()
 
@@ -2737,6 +2803,16 @@ assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 
 await openMenu('View')
 await page.getByRole('menuitemcheckbox', { name: 'Dark theme' }).click()
 await page.waitForFunction(() => !document.documentElement.dataset.theme || document.documentElement.dataset.theme === 'light')
+
+// The labels in the menus are whole, in the normal weight, and the project name beside the logo is still bold.
+for (const name of ['File', 'Edit', 'View']) {
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('menuitem', { name }).click()
+  const wrong = await page.evaluate(() => [...document.querySelectorAll('.titlebar .menu-list.submenu .menu-item span')].filter((s) => s.scrollWidth > s.clientWidth + 1 || getComputedStyle(s).fontWeight !== '400').map((s) => s.textContent))
+  assert.deepEqual(wrong, [], `the labels in ${name} should be whole and in the normal weight`)
+  await page.keyboard.press('Escape')
+}
+assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.titlebar-left > span')).fontWeight), '600', 'the project name should stay bold')
 
 // The menu: a list under Export diagram as, reached with the keyboard too, and greyed out where there is nothing to export.
 {

@@ -1,11 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
+import os from 'node:os'
 import type Database from 'better-sqlite3'
 import * as project from './project'
 import { ModelSpec, toModelSpec } from '../shared/modelspec'
 import type { ActionId } from '../shared/actions'
 import type { DialogRequest } from '../shared/dialog'
+import { isStaleLock } from '../shared/lock'
 import { pushRecent } from '../shared/recent'
 import { hasWork, leftovers } from '../shared/recovery'
 import type { Op, Snapshot } from '../shared/schema'
@@ -215,9 +217,20 @@ async function openProject() {
   if (filePaths[0]) await openFile(filePaths[0])
 }
 
+// Whether a process is running. Signal 0 only asks; a process that belongs to someone else is running too.
+function isRunning(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
 async function openFile(file: string) {
   const holder = project.readLock(file)
-  if (holder) {
+  // A lock that a crash left behind on this computer is not a reason to ask.
+  if (holder && !isStaleLock(holder, os.hostname(), process.pid, isRunning)) {
     const response = await ask({ title: `Already open on ${holder}`, buttons: ['Cancel', 'Open anyway'], primary: 0, cancel: 0 })
     if (response === 0) return
   }

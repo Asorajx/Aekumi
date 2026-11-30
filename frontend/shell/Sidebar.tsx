@@ -10,7 +10,8 @@ import type { ElementType } from '../../shared/schema'
 import { createFromItems } from '../modeling/derivedActions'
 import { usageItem } from '../modeling/usageItems'
 import { DIAGRAM_VIEWS } from '../modeling/diagramViews'
-import { addDiagram, createDerivedDiagram, deleteDiagram, deleteElement, renameDiagram, useModel } from '../core/model'
+import { addDiagram, createDerivedDiagram, renameDiagram, useModel } from '../core/model'
+import { askAndDeleteDiagram, askAndDeleteElement } from '../core/confirmDelete'
 import { describeUsage } from '../core/usage'
 
 
@@ -135,7 +136,7 @@ function DiagramRow({ id, active, open, onToggle, onOpen, onOpenId }: RowProps) 
               { label: 'Rename', onSelect: () => setEditing(true) },
               ...(diagram.type === 'usecase' ? [{ label: 'Create class diagram', onSelect: () => onOpenId(createDerivedDiagram(id)) }] : []),
             ],
-            [{ label: 'Delete', danger: true, onSelect: () => deleteDiagram(id) }],
+            [{ label: 'Delete', danger: true, onSelect: () => askAndDeleteDiagram(id) }],
           )}
         />
       )}
@@ -273,7 +274,7 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
           onClose={() => setMenu(null)}
           items={grouped(
             [...createFromItems(elements[menu.id], onOpenDiagram), usageItem({ diagrams, tasks }, menu.id, activeId, (id, diagramId) => onSelect(id, diagramId), onOpenTask)],
-            [{ label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, menu.id), onSelect: () => deleteElement(menu.id) }],
+            [{ label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, menu.id), onSelect: () => askAndDeleteElement(menu.id) }],
           )}
         />
       )}

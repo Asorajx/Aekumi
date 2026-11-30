@@ -114,6 +114,14 @@ const nodeOp = (diagramId: string, node: DiagramNode): Op => ({
   node: { ...node, x: onGrid(node.x), y: onGrid(node.y), ...(node.width === undefined ? {} : { width: onGrid(node.width) }), ...(node.height === undefined ? {} : { height: onGrid(node.height) }) },
 })
 
+// The changes that put boxes back on a diagram in the order they were drawn in. A box that is put back goes on top, so the ones that were
+// drawn after the first of them are put back after it, in their order.
+const restoreNodes = (diagramId: string, before: DiagramNode[], gone: DiagramNode[]): Op[] => {
+  const first = before.findIndex((n) => gone.some((g) => g.elementId === n.elementId))
+  if (first === -1) return []
+  return before.slice(first).flatMap((n): Op[] => (gone.some((g) => g.elementId === n.elementId) ? [nodeOp(diagramId, n)] : [{ t: 'nodeDelete', diagramId, elementId: n.elementId }, nodeOp(diagramId, n)]))
+}
+
 // How a diagram draws a relationship. A line with nothing set is not kept, and is drawn the automatic way.
 const tidyLine = (line: DiagramLine): DiagramLine | undefined => {
   const kept = Object.fromEntries(Object.entries(line).filter(([k, v]) => v !== undefined && !((LOOK_KEYS as readonly string[]).includes(k) && v === null))) as DiagramLine
@@ -613,7 +621,7 @@ export function removeElementsFromDiagram(diagramId: string, elementIds: string[
     ],
     [
       ...notes.map((element): Op => ({ t: 'element', element })),
-      ...gone.map((n) => nodeOp(diagramId, n)),
+      ...restoreNodes(diagramId, nodes, gone),
       ...(changed ? [{ t: 'diagram' as const, diagram }] : []),
       ...lines.map((relationship): Op => ({ t: 'relationship', relationship })),
       ...lines.flatMap((r) => linesOf(r.id)).map((line): Op => ({ t: 'line', line })),
@@ -825,7 +833,7 @@ const omitNodes = ({ nodes: _nodes, ...diagram }: Diagram) => diagram
 export function deleteElement(elementId: string) {
   const relationships = Object.values(model.relationships).filter((r) => r.from === elementId || r.to === elementId)
   const lines = relationships.flatMap((r) => linesOf(r.id))
-  const nodes = Object.values(model.diagrams).flatMap((d) => d.nodes.filter((n) => n.elementId === elementId).map((n) => nodeOp(d.id, n)))
+  const nodes = Object.values(model.diagrams).flatMap((d) => restoreNodes(d.id, d.nodes, d.nodes.filter((n) => n.elementId === elementId)))
   const tasks = Object.values(model.tasks).filter((t) => t.elementIds.includes(elementId))
   // The messages and bars of a sequence diagram that mention the element stay, joined to nothing, where the lifeline was.
   const changed = (d: Diagram) => {

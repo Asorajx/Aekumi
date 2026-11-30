@@ -13,10 +13,11 @@ import type { Relationship } from '../../shared/schema'
 import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
-  acceptSuggestions, addClass, addElement, addNote, addRelationship, deleteElement, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
+  acceptSuggestions, addClass, addElement, addNote, addRelationship, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
 import { ChevronDownIcon, PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
+import { askAndDeleteElement } from '../core/confirmDelete'
 import { describeUsage } from '../core/usage'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
@@ -628,7 +629,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
             {
               label: 'Turn into',
               items: [
-                ...STEREOTYPES.map((s) => ({ label: s[0].toUpperCase() + s.slice(1), checked: el.properties.stereotype === s, onSelect: () => setStereotype(id, s) })),
+                ...[...STEREOTYPES, ...(el.properties.stereotype && !(STEREOTYPES as readonly string[]).includes(el.properties.stereotype) ? [el.properties.stereotype] : [])].map((s) => ({ label: s[0].toUpperCase() + s.slice(1), checked: el.properties.stereotype === s, onSelect: () => setStereotype(id, s) })),
                 { label: 'None', checked: !el.properties.stereotype, onSelect: () => setStereotype(id) },
               ],
             },
@@ -646,7 +647,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
       [...createFromItems(el, onOpenDiagram), usageItem(getModel(), id, diagramId, onShowElement, onOpenTask)],
       [
         { label: 'Remove from diagram', shortcut: 'Delete', onSelect: () => removeFromDiagram(diagramId, id) },
-        { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, id), onSelect: () => deleteElement(id) },
+        { label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, id), onSelect: () => askAndDeleteElement(id) },
       ],
       linked.map((t): ContextItem => ({ label: t.title, detail: 'Open task', onSelect: () => onOpenTask(t.id) })),
     )

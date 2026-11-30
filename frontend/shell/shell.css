@@ -50,7 +50,7 @@
   min-width: 0;
 }
 
-.titlebar-left span {
+.titlebar-left > span {
   margin-left: var(--space-1);
   color: var(--text);
   font-size: var(--text-base);
@@ -71,6 +71,7 @@
   min-width: 140px;
   color: var(--text);
   font-size: var(--text-base);
+  white-space: nowrap; /* A list is as wide as its longest label, and no label is cut or wrapped. */
 }
 
 .titlebar .submenu {

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import Database from 'better-sqlite3'
 import { splitLooks } from '../shared/lineLooks'
+import { lockText } from '../shared/lock'
 import { Bar, DiagramLine, Element, Fragment, Message, Relationship, Task } from '../shared/schema'
 import type { Diagram, DiagramType, Op, Snapshot } from '../shared/schema'
 
@@ -15,7 +16,7 @@ const lockPath = (file: string) => `${file}.lock`
 // Returns who holds the lock, or null when free.
 export const readLock = (file: string) => (fs.existsSync(lockPath(file)) ? fs.readFileSync(lockPath(file), 'utf8') : null)
 
-export const writeLock = (file: string) => fs.writeFileSync(lockPath(file), `${os.hostname()} (pid ${process.pid})`)
+export const writeLock = (file: string) => fs.writeFileSync(lockPath(file), lockText(os.hostname(), process.pid))
 
 export const releaseLock = (file: string) => fs.rmSync(lockPath(file), { force: true })
 
@@ -144,7 +145,7 @@ export function load(db: Database.Database, file: string, untitled = false): Sna
   const relationships = (db.prepare('SELECT * FROM relationship').all() as Record<string, string>[]).map((r) =>
     Relationship.parse({ id: r.id, type: r.type, from: r.from_id, to: r.to_id, ...JSON.parse(r.properties) }),
   )
-  const nodes = db.prepare('SELECT * FROM diagram_node').all() as { diagram_id: string; element_id: string; x: number; y: number; width: number | null; height: number | null }[]
+  const nodes = db.prepare('SELECT * FROM diagram_node ORDER BY rowid').all() as { diagram_id: string; element_id: string; x: number; y: number; width: number | null; height: number | null }[]
   const diagrams = (db.prepare('SELECT * FROM diagram').all() as { id: string; type: DiagramType; name: string; source_id: string | null; dismissed: string; messages: string; bars: string; fragments: string }[]).map(
     (d): Diagram => ({
       id: d.id,
