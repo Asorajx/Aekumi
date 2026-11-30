@@ -8,6 +8,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+// A run that was stopped part-way leaves its files and folders in the temporary folder, with the lock files and backups beside them. Those that
+// are over an hour old are removed first, so they do not pile up.
+for (const name of fs.readdirSync(os.tmpdir())) {
+  if (!/^aekumi-(settings|smoke|arch|usecase|sequence|v7|userdata|saved|copy|toolbar|canvas|export-out)-/.test(name)) continue
+  const old = path.join(os.tmpdir(), name)
+  try {
+    if (Date.now() - fs.statSync(old).mtimeMs > 60 * 60 * 1000) fs.rmSync(old, { recursive: true, force: true })
+  } catch {}
+}
+
 // Test windows stay hidden, so running the tests never takes over the screen. Set SHOW_WINDOWS=1 to watch them.
 if (!process.env.SHOW_WINDOWS) process.env.AEKUMI_HIDE_WINDOW = '1'
 
@@ -497,12 +507,20 @@ const assertSteppedDrag = async (locator, name) => {
 await page.waitForFunction(() => document.activeElement?.classList.contains('node-input')) // The newest element is open for naming.
 await page.keyboard.press('Escape')
 
-// Move the datastore away so the two nodes do not overlap.
+// Move the datastore away so the two nodes do not overlap. It is the datastore that has to move, and the container has to stay.
+const placeOf = (name) => nodeOf(name).evaluate((e) => (e.style.transform.match(/-?[\d.]+/g) ?? []).map(Number).slice(0, 2))
+const datastoreBefore = await placeOf('New datastore')
+const containerBefore = await placeOf('New container')
 const datastore = await centre(nodeOf('New datastore'))
 await page.mouse.move(datastore.x, datastore.y)
 await page.mouse.down()
 await page.mouse.move(datastore.x + 350, datastore.y + 200, { steps: 15 })
 await page.mouse.up()
+await eventually(async () => {
+  const [x, y] = await placeOf('New datastore')
+  return x > datastoreBefore[0] && y > datastoreBefore[1]
+}, 'the datastore should have been moved')
+assert.deepEqual(await placeOf('New container'), containerBefore, 'the container should not have moved')
 await eventually(async () => {
   const a = await nodeOf('New container').boundingBox()
   const b = await nodeOf('New datastore').boundingBox()
@@ -3078,4 +3096,5 @@ assert.ok(upgraded.prepare('PRAGMA table_info(diagram_node)').all().some((c) => 
 assert.equal(upgraded.prepare('SELECT COUNT(*) AS n FROM task').get().n, 1)
 upgraded.close()
 for (const f of [legacy, `${legacy}.v1.bak`]) fs.rmSync(f)
+fs.rmSync(settingsDir, { recursive: true, force: true }) // Windows opened after the first removal made it again.
 console.log('smoke test passed')
