@@ -262,7 +262,8 @@ await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFo
   await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
   await page.locator('.class-node').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Show usages', exact: true }).click()
-  assert.deepEqual(await page.locator('.submenu [role^="menuitem"]').allInnerTexts().then((t) => t.map((x) => x.trim())), ['Diagram 1', 'Orders'], 'Show usages should list every diagram the element is on')
+  // Diagrams are kept in the order of their ids, which are random, so the order is not checked.
+  assert.deepEqual(await page.locator('.submenu [role^="menuitem"]').allInnerTexts().then((t) => t.map((x) => x.trim()).sort()), ['Diagram 1', 'Orders'], 'Show usages should list every diagram the element is on')
   assert.equal(await page.getByRole('menuitemradio', { name: 'Orders', exact: true }).getAttribute('aria-checked'), 'true', 'the open diagram should be marked')
   assert.equal(await page.getByRole('menuitemradio', { name: 'Diagram 1', exact: true }).getAttribute('aria-checked'), 'false')
   await page.getByRole('menuitemradio', { name: 'Diagram 1', exact: true }).click()
@@ -660,6 +661,14 @@ const targetHandle = (name) => nodeOf(name).locator('.anchor[data-handleid="left
   await page.mouse.up()
   await page.waitForTimeout(300)
   assert.equal(await edges(), 0, 'Escape should still stop a line that is being drawn')
+
+  // A box joined to itself is refused for anything that is not a class, and the reason says so.
+  await hold(sourceHandle('New container'), nodeOf('New container').locator('.anchor[data-handleid="bottom-0.5"]'))
+  assert.equal(await tip.innerText(), 'Only a class can be joined to itself', 'a box that is not a class cannot be joined to itself')
+  assert.equal(await connectionPath.getAttribute('stroke-dasharray'), '4 3', 'the line should be dashed and red over its own box')
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.equal(await edges(), 0, 'no line should be made from a box to itself')
 }
 
 await dragTo(sourceHandle('New datastore'), targetHandle('New container')) // Not allowed: datastores use nothing.
@@ -1830,7 +1839,7 @@ await pickedPath.waitFor({ state: 'attached' })
 const pathBeforeMove = await pickedPath.getAttribute('d')
 const endGrip = await middleOf(page.locator('.line-end-handle').nth(1))
 const thirdNow = await thirdClass.boundingBox()
-// An end that is dragged onto the box at the other end of the line is refused: the line goes red, says why, and is left as it was.
+// An end that is dragged onto the box at the other end of the line is allowed for a class: the line becomes a loop on that box, and one Undo puts it back.
 {
   const first = await classNodes.nth(0).boundingBox()
   const grip = await middleOf(page.locator('.line-end-handle').nth(1))
@@ -1848,18 +1857,178 @@ const thirdNow = await thirdClass.boundingBox()
   })
   await page.mouse.move(free.x, free.y, { steps: 12 })
   await page.waitForTimeout(150)
-  assert.equal(await page.locator('.refusal-tip').innerText(), 'A line cannot join an element to itself', 'a refused end should say why')
-  assert.equal(await pickedPath.evaluate((el) => el.style.color), 'var(--danger)', 'the line should be red while the end is over a refused box')
+  assert.equal(await page.locator('.refusal-tip').count(), 0, 'a class can be joined to itself, so nothing should be refused')
+  assert.notEqual(await pickedPath.evaluate((el) => el.style.color), 'var(--danger)', 'the line should not be red')
   await page.mouse.up()
-  await page.waitForTimeout(300)
-  assert.equal(await pickedPath.getAttribute('d'), pathBeforeMove, 'a refused end should leave the line as it was')
-  assert.equal(await page.locator('.refusal-tip').count(), 0, 'the reason should go when the end is let go')
+  await eventually(async () => (await pickedPath.getAttribute('d')) !== pathBeforeMove, 'the line should become a loop on the box')
+  await menuClick('undo')
+  await eventually(async () => (await pickedPath.getAttribute('d')) === pathBeforeMove, 'one Undo should put the line back')
 }
 await dragMouse(endGrip, { x: thirdNow.x + thirdNow.width / 2, y: thirdNow.y + thirdNow.height / 2 })
 await eventually(async () => (await pickedPath.getAttribute('d')) !== pathBeforeMove, 'dragging the end of a line onto another class should join it there')
 await menuClick('undo')
 await eventually(async () => (await pickedPath.getAttribute('d')) === pathBeforeMove, 'Undo should put the end back')
 await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection.
+
+// A class can have a line to itself, drawn as a loop round the outside. It is dragged out of a class and let go on the same class, far enough
+// that a slip is not a line. It has no elbow or reverse, is one of four kinds, follows the box, and its ends can be moved.
+{
+  const edges = page.locator('.react-flow__edge')
+  const node = classNodes.nth(2)
+  const dot = (id) => node.locator(`.anchor[data-handleid="${id}"]`)
+  const panel = page.locator('aside.properties[aria-label="Properties"]')
+  const before = await edges.count()
+  const pathOf = (i) => edges.nth(i).locator('.react-flow__edge-path')
+  const hold = async (fromId, toPoint, steps = 10) => {
+    await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection, so the dots can be reached.
+    const from = await centre(dot(fromId))
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 30, from.y - 30, { steps: 5 })
+    await page.mouse.move(toPoint.x, toPoint.y, { steps })
+  }
+
+  // A slip, from one cross to the next one on the same side, is not a line.
+  await hold('right-0.5', await centre(dot('right-0.25')))
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.equal(await edges.count(), before, 'a press that slips onto the next cross should not make a line')
+
+  // Dragged from a cross to another cross of the same class, it is made, and goes round the outside.
+  await hold('right-0.5', await centre(dot('top-0.75')))
+  assert.equal(await page.locator('.refusal-tip').count(), 0, 'a class can be joined to itself, so nothing should be refused')
+  await page.mouse.up()
+  await eventually(async () => (await edges.count()) === before + 1, 'a line from a class to itself should be made')
+  const outside = async () => {
+    const line = await pathOf(before).boundingBox()
+    const box = await node.boundingBox()
+    return line.x + line.width > box.x + box.width + 10 && line.y < box.y - 10
+  }
+  assert.ok(await outside(), 'the line should go round the outside of the box')
+  const loopPath = await pathOf(before).getAttribute('d')
+  assert.ok((loopPath.match(/L/g) ?? []).length >= 3, 'a loop has right angles, so more than one corner')
+  await menuClick('undo')
+  await eventually(async () => (await edges.count()) === before, 'one Undo should take the line away')
+  await menuClick('redo')
+  await eventually(async () => (await edges.count()) === before + 1, 'Redo should bring it back')
+
+  // Let go on the box itself, it ends on the cross nearest where it is dropped.
+  await menuClick('undo')
+  await eventually(async () => (await edges.count()) === before)
+  const body = await node.boundingBox()
+  await hold('bottom-0.5', { x: body.x + body.width - 12, y: body.y + body.height / 2 }, 14)
+  await page.mouse.up()
+  await eventually(async () => (await edges.count()) === before + 1, 'letting go on the box should make the line too')
+  await menuClick('undo')
+  await eventually(async () => (await edges.count()) === before)
+  await menuClick('redo')
+  await eventually(async () => (await edges.count()) === before + 1)
+
+  // Picked, it has no elbow, and in the panel no right angles and no reverse, and is one of four kinds. Its text is drawn beside it.
+  await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
+  await edges.nth(before).focus()
+  await page.keyboard.press('Enter')
+  await page.locator('.line-toolbar').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Elbow', exact: true }).count() + (await page.getByRole('button', { name: 'Straight', exact: true }).count()), 0, 'a loop is always at right angles')
+  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  await panel.getByLabel('Kind').waitFor()
+  assert.deepEqual(await panel.getByLabel('Kind').locator('option').allTextContents(), ['Association', 'Aggregation', 'Composition', 'Dependency'], 'a class can join itself in four ways')
+  assert.equal(await panel.getByLabel('Right angles').count(), 0)
+  assert.equal(await panel.getByRole('button', { name: 'Reverse direction' }).isDisabled(), true, 'a line to itself has no other direction')
+  await panel.getByLabel('Label', { exact: true }).fill('recurs')
+  await eventually(async () => (await page.locator('.line-label:not(.line-end-text)').allInnerTexts()).includes('recurs'), 'the label should be drawn beside the loop')
+  const label = await page.locator('.line-label:not(.line-end-text)', { hasText: 'recurs' }).boundingBox()
+  const box = await node.boundingBox()
+  assert.ok(label.y + label.height / 2 < box.y || label.x > box.x + box.width, 'the label should be outside the box')
+  await panel.getByLabel('Label', { exact: true }).fill('')
+  await panel.getByLabel('Kind').selectOption({ label: 'Composition' })
+  await eventually(async () => (await pathOf(before).getAttribute('marker-start')) !== null, 'a composition has a diamond at its start')
+  await menuClick('undo')
+  await eventually(async () => (await pathOf(before).getAttribute('marker-start')) === null, 'Undo should put the kind back')
+  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  await panel.waitFor({ state: 'detached' })
+
+  // An end can be moved to another cross of the same class, and one Undo puts it back.
+  const shape = await pathOf(before).getAttribute('d')
+  const grip = await middleOf(page.locator('.line-end-handle').nth(1))
+  await dragMouse(grip, await centre(dot('left-0.5')))
+  await eventually(async () => (await pathOf(before).getAttribute('d')) !== shape, 'an end should move to another cross of the box')
+  await menuClick('undo')
+  await eventually(async () => (await pathOf(before).getAttribute('d')) === shape, 'one Undo should put the end back')
+
+  // An end cannot be moved onto the cross the other end is on, which would make the loop a flat line: it is refused, with the reason.
+  {
+    const keep = await pathOf(before).getAttribute('d')
+    const fromCross = await centre(dot('bottom-0.5')) // The loop was drawn from the cross in the middle of the bottom.
+    const toGrip = await middleOf(page.locator('.line-end-handle').nth(1))
+    await page.mouse.move(toGrip.x, toGrip.y)
+    await page.mouse.down()
+    await page.mouse.move(fromCross.x, fromCross.y, { steps: 12 })
+    await page.waitForTimeout(150)
+    assert.equal(await page.locator('.refusal-tip').innerText(), 'Both ends cannot be on the same point', 'the cross of the other end should be refused, with the reason')
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    assert.equal(await pathOf(before).getAttribute('d'), keep, 'the loop should be left as it was')
+    assert.equal(await page.locator('.refusal-tip').count(), 0, 'the reason should go when the end is let go')
+  }
+
+  // It goes with the box.
+  await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
+  const loopBefore = await pathOf(before).boundingBox()
+  const boxBefore = await node.boundingBox()
+  const header = await centre(node.locator('.class-name'))
+  await dragMouse(header, { x: header.x - 60, y: header.y + 50 })
+  await eventually(async () => Math.abs((await node.boundingBox()).x - boxBefore.x) > 20, 'the box should move')
+  const loopAfter = await pathOf(before).boundingBox()
+  const boxAfter = await node.boundingBox()
+  assert.ok(Math.abs(loopAfter.x - loopBefore.x - (boxAfter.x - boxBefore.x)) < 3 && Math.abs(loopAfter.y - loopBefore.y - (boxAfter.y - boxBefore.y)) < 3, 'the loop should move with the box')
+  await menuClick('undo')
+  await eventually(async () => Math.abs((await node.boundingBox()).x - boxBefore.x) < 1, 'one Undo should put the box back')
+  await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
+}
+
+// A generalisation, or a realisation, joins two different classes. Dragging its end onto the class at the other end is refused: the line goes
+// red, says why, and is left as it was, a generalisation. It is not turned into an association.
+{
+  const edge = page.locator('.react-flow__edge').first()
+  const path = edge.locator('.react-flow__edge-path')
+  const panel = page.locator('aside.properties[aria-label="Properties"]')
+  const freePoint = (i) => classNodes.nth(i).evaluate((node) => {
+    const box = node.getBoundingClientRect()
+    for (let y = 8; y < box.height; y += 8)
+      for (let x = 8; x < box.width; x += 8) {
+        const top = document.elementsFromPoint(box.x + x, box.y + y).find((el) => el.classList.contains('react-flow__node'))
+        if (top === node) return { x: box.x + x, y: box.y + y }
+      }
+    return null
+  })
+  await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
+  await edge.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  await panel.getByLabel('Kind').selectOption({ label: 'Generalisation' })
+  await panel.getByLabel('Kind').waitFor()
+  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  await panel.waitFor({ state: 'detached' })
+  const keep = await path.getAttribute('d')
+  const grip = await middleOf(page.locator('.line-end-handle').nth(1))
+  const other = await freePoint(0)
+  await page.mouse.move(grip.x, grip.y)
+  await page.mouse.down()
+  await page.mouse.move(other.x, other.y, { steps: 12 })
+  await page.waitForTimeout(150)
+  assert.equal(await page.locator('.refusal-tip').innerText(), 'A generalisation cannot join a class to itself', 'a generalisation should say why it cannot join a class to itself')
+  assert.equal(await path.evaluate((el) => el.style.color), 'var(--danger)', 'the line should be red over the class')
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.equal(await path.getAttribute('d'), keep, 'the line should be left as it was')
+  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  assert.equal(await panel.getByLabel('Kind').inputValue(), 'generalisation', 'it should still be a generalisation, and not an association')
+  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  await panel.waitFor({ state: 'detached' })
+  await menuClick('undo') // The kind goes back to what it was.
+  await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
+}
 
 // Align and Distribute sit in the toolbar after Undo and Redo. Align needs two boxes picked and Distribute three. Each one is a single
 // undo step, lines follow the boxes, and boxes line up by their edges and centres whatever their size.
@@ -2132,9 +2301,10 @@ await app.close()
 
 // The line placed with Ctrl was saved with its own anchor on the bottom edge, and a line that chose its own ends has none.
 const canvasDb = new Database(canvasFile, { readonly: true })
-const lines = canvasDb.prepare('SELECT properties FROM diagram_relationship').all()
-assert.equal(canvasDb.prepare('SELECT COUNT(*) AS n FROM relationship').get().n, 1)
-assert.deepEqual(JSON.parse(canvasDb.prepare('SELECT properties FROM relationship').get().properties), { label: 'places', fromRole: 'buyer', toRole: 'order', fromMultiplicity: '1', toMultiplicity: '0..*' }, 'the relationship keeps the text on it, and nothing about how it is drawn')
+const lines = canvasDb.prepare('SELECT d.properties FROM diagram_relationship d JOIN relationship r ON r.id = d.relationship_id WHERE r.from_id <> r.to_id').all()
+assert.equal(canvasDb.prepare('SELECT COUNT(*) AS n FROM relationship').get().n, 2, 'the line between two classes and the line from a class to itself')
+assert.equal(canvasDb.prepare('SELECT COUNT(*) AS n FROM relationship WHERE from_id = to_id').get().n, 1, 'the line from a class to itself should be saved')
+assert.deepEqual(JSON.parse(canvasDb.prepare('SELECT properties FROM relationship WHERE from_id <> to_id').get().properties), { label: 'places', fromRole: 'buyer', toRole: 'order', fromMultiplicity: '1', toMultiplicity: '0..*' }, 'the relationship keeps the text on it, and nothing about how it is drawn')
 const customer = canvasDb.prepare("SELECT description, properties FROM element WHERE name = 'Customer'").get()
 assert.equal(customer.description, 'Who buys')
 assert.equal(JSON.parse(customer.properties).stereotype, 'value object')

@@ -18,7 +18,7 @@ import { trimEnds } from './linePath'
 // How the line looks as soon as it exists, and the size its arrowhead will have.
 const SIZE = 12
 
-// How far, in pixels, the pointer has to be from where the line started before its own box is refused.
+// How far, in pixels, the pointer has to be from where the line started before its own box is counted at all, since the line starts on it.
 const OWN_DISTANCE = 40
 
 // The line shown while one is dragged out from an arrow or a cross. It is straight, from the edge of the box to the pointer, and it
@@ -46,12 +46,13 @@ function Line({ fromNode, fromRect, fromAnchor, toNode, toHandle, toX, toY }: Co
   // The box the line comes from is only refused once the pointer is well away from where the line started, since it starts on that box.
   const own = overId === fromNode.id && Math.hypot(toX - start.x, toY - start.y) * getZoom() > OWN_DISTANCE
   const reason = overId && elements[overId] && elements[fromNode.id] ? refusal(elements[fromNode.id].type, elements[overId].type, own) : null
+  const refused = !!reason
   // Marks the box it comes from while it is refused, so its crosses can turn red too.
   useEffect(() => {
     const box = document.querySelector(`.react-flow__node[data-id="${fromNode.id}"]`)
-    if (own) box?.setAttribute('data-self-refused', '')
+    if (own && refused) box?.setAttribute('data-self-refused', '')
     return () => box?.removeAttribute('data-self-refused')
-  }, [own, fromNode.id])
+  }, [own, refused, fromNode.id])
   const [a, b] = [trimmed.points[0], trimmed.points[1]]
 
   return (

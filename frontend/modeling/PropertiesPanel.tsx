@@ -145,7 +145,8 @@ function RelationshipSection({ id, diagramId }: { id: string; diagramId: string 
   const to = elements[relationship.to]
   const drawn: DrawnLine = { ...relationship, ...lines[lineKey(diagramId, id)] }
   const look = lineOf(drawn)
-  const kinds = allowedRelationshipTypes(from.type, to.type)
+  const same = relationship.from === relationship.to
+  const kinds = allowedRelationshipTypes(from.type, to.type, same)
   const text = (key: keyof RelationshipText, label: string) => <Field label={label} value={relationship[key] ?? ''} onChange={(value) => updateRelationship(id, { [key]: value })} />
 
   return (
@@ -171,10 +172,12 @@ function RelationshipSection({ id, diagramId }: { id: string; diagramId: string 
         <input type="checkbox" checked={look.dashed} onChange={(e) => updateLine(diagramId, id, { dashed: e.target.checked })} />
         Dashed
       </label>
-      <label className="panel-check">
-        <input type="checkbox" checked={look.elbow} onChange={(e) => updateLine(diagramId, id, { elbow: e.target.checked })} />
-        Right angles
-      </label>
+      {!same && (
+        <label className="panel-check">
+          <input type="checkbox" checked={look.elbow} onChange={(e) => updateLine(diagramId, id, { elbow: e.target.checked })} />
+          Right angles
+        </label>
+      )}
       <Field
         label="Width"
         value={String(look.width)}

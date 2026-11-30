@@ -7,6 +7,7 @@ import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { LOOK_KEYS } from '../../shared/lineLooks'
 import { isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
 import { parseOperation } from '../modeling/attributeText'
+import { apartFrom, LOOP_FROM, LOOP_TO, sameCross } from '../modeling/loop'
 import { labelOf } from '../modeling/sequence'
 import { onGrid } from '../../shared/grid'
 import { moveFragment, newFragment, tidyFragment } from '../../shared/fragments'
@@ -825,7 +826,7 @@ export function updateLine(diagramId: string, relationshipId: string, patch: Lin
 export function setRelationshipType(id: string, type: RelationshipType) {
   const before = model.relationships[id]
   if (!before || before.type === type) return
-  if (!allowedRelationshipTypes(model.elements[before.from].type, model.elements[before.to].type).includes(type)) return
+  if (!allowedRelationshipTypes(model.elements[before.from].type, model.elements[before.to].type, before.from === before.to).includes(type)) return
   const changes = linesOf(id).map((l) => lineChange(l.diagramId, id, { dashed: undefined, startEnd: undefined, endEnd: undefined }))
   run([{ t: 'relationship', relationship: { ...before, type } }, ...changes.map((c) => c.op)], [{ t: 'relationship', relationship: before }, ...changes.map((c) => c.back)])
 }
@@ -845,7 +846,8 @@ export function updateRelationship(id: string, patch: RelationshipText) {
 // Whether the two ends of a relationship can be swapped: the rules have to allow a line the other way round.
 export const canReverse = (id: string) => {
   const r = model.relationships[id]
-  return !!r && allowedRelationshipTypes(model.elements[r.to].type, model.elements[r.from].type).length > 0
+  // A line from an element to itself has no other direction.
+  return !!r && r.from !== r.to && allowedRelationshipTypes(model.elements[r.to].type, model.elements[r.from].type).length > 0
 }
 
 // Swaps the two ends, with the roles and multiplicities at them. Each diagram keeps the line where it was drawn, so the line
@@ -882,7 +884,10 @@ export function reconnectRefusal(id: string, end: 'from' | 'to', elementId: stri
   if (!line || !model.elements[elementId]) return ''
   const from = end === 'from' ? elementId : line.from
   const to = end === 'to' ? elementId : line.to
-  return refusal(model.elements[from].type, model.elements[to].type, from === to)
+  const why = refusal(model.elements[from].type, model.elements[to].type, from === to)
+  if (why || from !== to) return why
+  // A class can join itself in only some ways. A line of another kind is left as it is, and not made into one that is allowed.
+  return allowedRelationshipTypes('class', 'class', true).includes(line.type) ? null : `A ${line.type.replace('_', ' ')} cannot join a class to itself`
 }
 
 // One end of a line is moved to another class, or to another cross of the same one. It is the same relationship in every diagram,
@@ -894,9 +899,14 @@ export function reconnectRelationship(diagramId: string, id: string, end: 'from'
   if (!before || !canReconnect(id, end, elementId)) return
   const from = end === 'from' ? elementId : before.from
   const to = end === 'to' ? elementId : before.to
-  const kinds = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type)
+  const kinds = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type, from === to)
   const type = kinds.includes(before.type) ? before.type : kinds[0]
   const letGo: LineLook = end === 'from' ? { fromAnchor: undefined, drawnFrom: undefined } : { toAnchor: undefined, drawnTo: undefined }
+  // The two ends of a line from a class to itself are never on the same cross, or it would be a flat line.
+  if (from === to) {
+    const look = { ...model.lines[lineKey(diagramId, id)], ...letGo, ...ends }
+    if (sameCross(look.fromAnchor ?? look.drawnFrom ?? LOOP_FROM, look.toAnchor ?? look.drawnTo ?? LOOP_TO)) return
+  }
   const relationship: Relationship = { ...before, type, from, to }
   const mine = lineChange(diagramId, id, { ...letGo, ...ends })
   const others = linesOf(id).filter((l) => l.diagramId !== diagramId).map((l) => lineChange(l.diagramId, id, letGo))
@@ -909,13 +919,19 @@ export function reconnectRelationship(diagramId: string, id: string, end: 'from'
 // The rules pick the type; a connection they do not allow is ignored. The crosses it was drawn between are kept for the diagram
 // it was drawn in. Returns the id of the new relationship.
 export function addRelationship(diagramId: string, from: string, to: string, anchors: Pick<LineLook, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'> = {}) {
-  const type = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type)[0]
-  if (!type || from === to) return ''
+  const type = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type, from === to)[0]
+  if (!type) return ''
   const relationship: Relationship = { id: uid(), type, from, to }
   // A plain association between an actor and a use case has no arrowhead, in every diagram that shows both.
   const plain = type === 'association' && [from, to].some((id) => (USE_CASE_TYPES as readonly string[]).includes(model.elements[id].type))
   const looks: Record<string, LineLook> = {}
   if (plain) for (const d of showing(from, to)) looks[d] = { endEnd: 'none' }
+  // The second end of a line from a class to itself goes on another cross when it was given the cross of the first, or the usual one is.
+  if (from === to) {
+    const first = anchors.fromAnchor ?? anchors.drawnFrom ?? LOOP_FROM
+    const second = anchors.toAnchor ?? anchors.drawnTo ?? LOOP_TO
+    if (sameCross(first, second)) anchors = { ...anchors, ...(anchors.toAnchor ? { toAnchor: apartFrom(first, second) } : { drawnTo: apartFrom(first, second) }) }
+  }
   looks[diagramId] = { ...looks[diagramId], ...anchors }
   const lines = Object.entries(looks).flatMap(([d, look]) => {
     const line = tidyLine({ ...look, diagramId: d, relationshipId: relationship.id })

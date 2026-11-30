@@ -82,6 +82,8 @@ export default function LineToolbar({ diagramId, id, relationship, look, kinds, 
           <EndPicture shape={look.end} />
         </button>
       </div>
+      {/* A line from a box to itself always goes round the outside at right angles. */}
+      {relationship.from !== relationship.to && (
       <div className="line-group">
         {look.elbow ? (
           <button className="icon-button" aria-label="Straight" onClick={() => updateLine(diagramId, id, { elbow: false, elbowAt: undefined, elbowOut: undefined })}>
@@ -93,6 +95,7 @@ export default function LineToolbar({ diagramId, id, relationship, look, kinds, 
           </button>
         )}
       </div>
+      )}
       {menu && createPortal(<ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />, document.body)}
     </div>
   )

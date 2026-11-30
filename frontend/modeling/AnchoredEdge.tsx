@@ -4,9 +4,10 @@ import type { EdgeProps, InternalNode } from '@xyflow/react'
 import { allowedRelationshipTypes } from '../../shared/relationshipRules'
 import type { Anchor, LineEnd } from '../../shared/schema'
 import { useModel } from '../core/model'
-import { endpoints, pointOn } from './anchors'
+import { endpoints, nearestOnEdge, pointOn } from './anchors'
 import type { Point, Rect } from './anchors'
 import { elbowAxis, elbowSegments, OUTER, outerBend, outerSide, pathCorners } from './elbow'
+import { LOOP_FROM, LOOP_TO, loopLabelAt, loopRoute } from './loop'
 import ElbowHandle from './ElbowHandle'
 import EndHandle from './EndHandle'
 import type { Drag } from './ElbowHandle'
@@ -25,9 +26,10 @@ import type { DrawnLine } from './lineStyle'
 const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left }
 const OPPOSITE = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' } as const
 
-// How far from the end of a line its role and multiplicity are, along the line and to the side of it.
-const END_TEXT_ALONG = 22
-const END_TEXT_ASIDE = 12
+// The empty space between the role or multiplicity and the end shape or the line, and the size of the text (an estimate of its width).
+const END_TEXT_GAP = 3
+const END_TEXT_CHARACTER = 7
+const END_TEXT_HEIGHT = 16
 
 // The measured box of a node, in diagram coordinates. Null until the node has been measured.
 export function rectOf(node: InternalNode): Rect | null {
@@ -70,6 +72,13 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
 
   const fromAnchor = dragged?.fromAnchor ?? kept.fromAnchor
   const toAnchor = dragged?.toAnchor ?? kept.toAnchor
+  const moving = dragged?.moving
+  // A line from a box to itself goes out of one cross and back in at another, round the outside. An end that is being dragged goes to
+  // the cross nearest the pointer, and stays where it was while the pointer is over something it cannot go to.
+  const loop =
+    source === target
+      ? loopRoute(from, moving?.end === 'from' && !moving.refused ? nearestOnEdge(from, moving.point) : (fromAnchor ?? LOOP_FROM), moving?.end === 'to' && !moving.refused ? nearestOnEdge(from, moving.point) : (toAnchor ?? LOOP_TO))
+      : null
   const found = endpoints(from, to, fromAnchor, toAnchor)
   // An end that has a cross of its own keeps it. The others share the crosses on their side with other lines.
   const ends = {
@@ -77,21 +86,22 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
     to: toAnchor || spread?.to === undefined ? found.to : { ...found.to, offset: spread.to },
   }
   // An end that is being dragged follows the pointer, and meets its class from the side that faces the other end.
-  const moving = dragged?.moving
   const sides = {
     from: moving?.end === 'from' ? (moving.side ?? OPPOSITE[ends.to.side]) : ends.from.side,
     to: moving?.end === 'to' ? (moving.side ?? OPPOSITE[ends.from.side]) : ends.to.side,
   }
-  const start = moving?.end === 'from' ? moving.point : pointOn(from, ends.from)
-  const end = moving?.end === 'to' ? moving.point : pointOn(to, ends.to)
+  const start = loop ? loop[0] : moving?.end === 'from' ? moving.point : pointOn(from, ends.from)
+  const end = loop ? loop[loop.length - 1] : moving?.end === 'to' ? moving.point : pointOn(to, ends.to)
 
   const look = lineOf(relationship)
   // While the end is over something it cannot be moved to, the line shows it, in red.
   const refused = !!moving?.refused
-  const outer = look.elbow ? outerSide(sides.from, sides.to) : null
+  const outer = look.elbow && !loop ? outerSide(sides.from, sides.to) : null
   const offset = dragged?.out ?? relationship.elbowOut ?? OUTER
-  const axis = look.elbow ? (elbowAxis(sides.from, sides.to) ?? outer?.axis ?? null) : null
-  const [path, middleX, middleY] = look.elbow
+  const axis = look.elbow && !loop ? (elbowAxis(sides.from, sides.to) ?? outer?.axis ?? null) : null
+  const [path, middleX, middleY] = loop
+    ? ['', loopLabelAt(loop).x, loopLabelAt(loop).y]
+    : look.elbow
     ? getSmoothStepPath({
         sourceX: start.x,
         sourceY: start.y,
@@ -107,8 +117,8 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
 
   // The parts of the line that can be grabbed. A line with one corner has a part at each box, and no moving part.
   const bend = outer ? outerBend(outer.axis, outer.sign, start, end, offset) : axis === 'x' ? middleX : middleY
-  const corners = look.elbow ? pathCorners(path) : []
-  const segments = axis
+  const corners = loop ? loop.slice(1, -1) : look.elbow ? pathCorners(path) : []
+  const segments = loop ? [] : axis
     ? elbowSegments(axis, start, end, bend)
     : corners.length === 1
       ? [
@@ -117,24 +127,29 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
         ]
       : []
 
-  // The role and the multiplicity at each end are a little way along the line from it, on either side of it: the multiplicity on one
-  // side, and the role on the other.
-  const endTexts: { key: string; text: string; x: number; y: number }[] = []
-  const addEndTexts = (at: Point, towards: Point, name: 'start' | 'end', multiplicity?: string, role?: string) => {
-    const length = Math.hypot(towards.x - at.x, towards.y - at.y) || 1
-    const d = { x: (towards.x - at.x) / length, y: (towards.y - at.y) / length }
-    const base = { x: at.x + d.x * END_TEXT_ALONG, y: at.y + d.y * END_TEXT_ALONG }
-    if (multiplicity) endTexts.push({ key: `${name}-multiplicity`, text: multiplicity, x: base.x - d.y * END_TEXT_ASIDE, y: base.y + d.x * END_TEXT_ASIDE })
-    if (role) endTexts.push({ key: `${name}-role`, text: role, x: base.x + d.y * END_TEXT_ASIDE, y: base.y - d.x * END_TEXT_ASIDE })
-  }
-  addEndTexts(start, corners[0] ?? end, 'start', relationship.fromMultiplicity, relationship.fromRole)
-  addEndTexts(end, corners[corners.length - 1] ?? start, 'end', relationship.toMultiplicity, relationship.toRole)
-
   // The toolbar sits above the highest point of the line, so it never covers a part that can be dragged.
   const top = Math.min(start.y, end.y, ...corners.map((c) => c.y))
 
   // The ends grow a little with the width of the line.
   const size = 10 + look.width * 2
+
+  // The role and the multiplicity at each end are a little way along the line from it, on either side of it: the multiplicity on one
+  // side, and the role on the other. Each text is placed by its edge, so it clears the end shape and the line, whatever its length.
+  const endTexts: { key: string; text: string; x: number; y: number }[] = []
+  const addEndTexts = (at: Point, towards: Point, name: 'start' | 'end', shape: LineEnd, multiplicity?: string, role?: string) => {
+    const length = Math.hypot(towards.x - at.x, towards.y - at.y) || 1
+    const d = { x: (towards.x - at.x) / length, y: (towards.y - at.y) / length }
+    const place = (key: string, text: string, side: 1 | -1) => {
+      const half = { x: text.length * END_TEXT_CHARACTER / 2 + 4, y: END_TEXT_HEIGHT / 2 }
+      const along = (shape === 'none' ? 0 : size) + END_TEXT_GAP + Math.abs(d.x) * half.x + Math.abs(d.y) * half.y
+      const aside = END_TEXT_GAP + Math.abs(d.y) * half.x + Math.abs(d.x) * half.y
+      endTexts.push({ key: `${name}-${key}`, text, x: at.x + d.x * along - d.y * aside * side, y: at.y + d.y * along + d.x * aside * side })
+    }
+    if (multiplicity) place('multiplicity', multiplicity, 1)
+    if (role) place('role', role, -1)
+  }
+  addEndTexts(start, corners[0] ?? end, 'start', look.start, relationship.fromMultiplicity, relationship.fromRole)
+  addEndTexts(end, corners[corners.length - 1] ?? start, 'end', look.end, relationship.toMultiplicity, relationship.toRole)
   // The line stops halfway into a filled or hollow shape, where the shape is wider than the line. An open arrow has
   // no inside, so its line goes to the tip.
   const reaches = (shape: LineEnd) => (shape === 'none' || shape === 'open' ? 0 : size / 2)
@@ -195,14 +210,14 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
               onDrag={setDragged}
             />
           )}
-          <EndHandle diagramId={diagramId} id={id} end="from" at={start} onDrag={setDragged} />
-          <EndHandle diagramId={diagramId} id={id} end="to" at={end} onDrag={setDragged} />
+          <EndHandle diagramId={diagramId} id={id} end="from" at={start} onDrag={setDragged} blocked={loop ? { elementId: source, anchor: toAnchor ?? LOOP_TO } : undefined} />
+          <EndHandle diagramId={diagramId} id={id} end="to" at={end} onDrag={setDragged} blocked={loop ? { elementId: source, anchor: fromAnchor ?? LOOP_FROM } : undefined} />
           <LineToolbar
             diagramId={diagramId}
             id={id}
             relationship={relationship}
             look={look}
-            kinds={allowedRelationshipTypes(elements[relationship.from].type, elements[relationship.to].type)}
+            kinds={allowedRelationshipTypes(elements[relationship.from].type, elements[relationship.to].type, relationship.from === relationship.to)}
             x={middleX}
             y={top}
           />

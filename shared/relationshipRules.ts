@@ -11,7 +11,12 @@ import type { DiagramType, ElementType, RelationshipType } from './schema'
 const USES_FROM: ElementType[] = ['system', 'container', 'component', 'screen']
 const USES_TO: ElementType[] = ['system', 'container', 'component', 'external_system', 'datastore']
 
-export function allowedRelationshipTypes(from: ElementType, to: ElementType): RelationshipType[] {
+// A line from an element to itself, which only a class can have: an association, an aggregation, a composition or a dependency. A
+// generalisation or a realisation joins two different classes.
+const SELF_TYPES: RelationshipType[] = ['association', 'aggregation', 'composition', 'dependency']
+
+export function allowedRelationshipTypes(from: ElementType, to: ElementType, same = false): RelationshipType[] {
+  if (same) return from === 'class' && to === 'class' ? [...SELF_TYPES] : []
   const types: RelationshipType[] = []
   if (from === 'class' && to === 'class') types.push('association', 'aggregation', 'composition', 'generalisation', 'realisation', 'dependency')
   if (USES_FROM.includes(from) && USES_TO.includes(to)) types.push('uses')
@@ -25,10 +30,10 @@ export function allowedRelationshipTypes(from: ElementType, to: ElementType): Re
 const nameOf = (type: ElementType) => type.replace('_', ' ')
 const aOrAn = (type: ElementType) => `${/^[aeiou]/.test(type) ? 'An' : 'A'} ${nameOf(type)}`
 
-// Why a line between two elements is refused, in a few plain words, or null when the rules allow one. The same element on both ends
-// is refused for now: a line that leaves an element and returns to it is not drawn yet.
+// Why a line between two elements is refused, in a few plain words, or null when the rules allow one. The same element on both ends is
+// allowed only for a class.
 export function refusal(from: ElementType, to: ElementType, same = false): string | null {
-  if (same) return 'A line cannot join an element to itself'
+  if (same) return allowedRelationshipTypes(from, to, true).length > 0 ? null : 'Only a class can be joined to itself'
   if (allowedRelationshipTypes(from, to).length > 0) return null
   if (to === 'screen') return 'Nothing can use a screen'
   if (from === 'system_boundary' || to === 'system_boundary') return 'A system boundary cannot be linked'

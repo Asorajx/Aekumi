@@ -2,6 +2,7 @@ import { useContext } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import type { Anchor } from '../../shared/schema'
 import { canReconnect, reconnectRefusal, reconnectRelationship } from '../core/model'
+import { sameCross } from './loop'
 import { anchorFromHandle, nearestOnEdge, pointOn } from './anchors'
 import type { Point } from './anchors'
 import { rectOf } from './AnchoredEdge'
@@ -14,7 +15,8 @@ import type { Drag } from './ElbowHandle'
    Line end handle
    ========================= */
 
-type Props = { diagramId: string; id: string; end: 'from' | 'to'; at: Point; onDrag: (drag: Drag | null) => void }
+// For a line from a box to itself, the cross the other end is on, which this end cannot be moved to, or the line would be flat.
+type Props = { diagramId: string; id: string; end: 'from' | 'to'; at: Point; onDrag: (drag: Drag | null) => void; blocked?: { elementId: string; anchor: Anchor } }
 
 // How close, in pixels, the pointer has to be to a cross for the end to snap to it.
 const SNAP = 24
@@ -22,7 +24,7 @@ const SNAP = 24
 // The handle on each end of a selected line. Drag it to another class to join the line to that class instead. An end
 // snaps to a cross that is near the pointer. Dropped on the class itself, it faces the other class, and with Ctrl held
 // it goes exactly where it is dropped on the edge. Dropping it anywhere else leaves the line as it was.
-export default function EndHandle({ diagramId, id, end, at, onDrag }: Props) {
+export default function EndHandle({ diagramId, id, end, at, onDrag, blocked }: Props) {
   const { screenToFlowPosition, getInternalNode } = useReactFlow()
   const setConnecting = useContext(ConnectingContext)
 
@@ -30,14 +32,21 @@ export default function EndHandle({ diagramId, id, end, at, onDrag }: Props) {
   // end can be moved to count, so a cross on the wrong class does not take the place of a right one.
   const targetAt = (x: number, y: number) => {
     let near: { d: number; elementId: string; anchor: Anchor } | null = null
+    let blockedAt: number | null = null // How near the pointer is to the cross that the other end of a loop is on.
     for (const handle of document.querySelectorAll<HTMLElement>('.react-flow__handle[data-handleid]')) {
       const elementId = handle.closest('.react-flow__node')?.getAttribute('data-id')
       const anchor = anchorFromHandle(handle.getAttribute('data-handleid'))
       if (!elementId || !anchor || !canReconnect(id, end, elementId)) continue
       const box = handle.getBoundingClientRect()
       const d = Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y)
+      if (blocked && elementId === blocked.elementId && sameCross(anchor, blocked.anchor)) {
+        if (d <= SNAP) blockedAt = Math.min(blockedAt ?? d, d)
+        continue
+      }
       if (d <= SNAP && (!near || d < near.d)) near = { d, elementId, anchor }
     }
+    // Over the cross that cannot be used, nothing is let go on, and not the box either.
+    if (blockedAt !== null && (!near || blockedAt <= near.d)) return null
     if (near) return near
     const node = document.elementsFromPoint(x, y).find((el) => el.classList.contains('react-flow__node'))
     const elementId = node?.getAttribute('data-id')
@@ -55,6 +64,8 @@ export default function EndHandle({ diagramId, id, end, at, onDrag }: Props) {
     }
     const node = near?.handle.closest('.react-flow__node') ?? document.elementsFromPoint(x, y).find((el) => el.classList.contains('react-flow__node'))
     const elementId = node?.getAttribute('data-id')
+    const anchor = anchorFromHandle(near?.handle.getAttribute('data-handleid') ?? null)
+    if (blocked && near && elementId === blocked.elementId && anchor && sameCross(anchor, blocked.anchor)) return { handle: near.handle, reason: 'Both ends cannot be on the same point' }
     return { handle: near?.handle, reason: (elementId && reconnectRefusal(id, end, elementId)) || undefined }
   }
   let marked: HTMLElement | undefined

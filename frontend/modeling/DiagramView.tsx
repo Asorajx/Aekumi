@@ -21,7 +21,7 @@ import { describeUsage } from '../core/usage'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
 import { useGrid, useSnap } from '../core/viewSettings'
-import { anchorFromHandle, nearestOnEdge, spreadEnds } from './anchors'
+import { anchorFromHandle, nearestOnEdge, slotNear, spreadEnds } from './anchors'
 import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
 import ConnectionLine from './ConnectionLine'
@@ -59,6 +59,9 @@ const edgeTypes = { anchored: AnchoredEdge }
    Diagram
    ========================= */
 
+// How far, in pixels on the screen, a line has to be dragged out of a class before it can come back to the same class.
+const FAR_ENOUGH = 40
+
 function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShowElement }: ViewProps) {
   const { diagrams, elements, relationships, lines, tasks } = useModel()
   // A relationship as this diagram draws it: what it means, with how this diagram draws it.
@@ -70,6 +73,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   const axis = useRef<'x' | 'y' | null>(null) // The one direction a box is kept to while Shift is held.
   const cancelled = useRef(false) // Escape stopped the drag that is going on, so it changes nothing.
   const connectingRef = useRef(false)
+  const connectFrom = useRef<{ x: number; y: number } | null>(null) // Where the line that is being drawn was started, on the screen.
   // The view fits the content when a diagram opens, but an empty diagram stays put when its first element is added.
   const [startedWithNodes] = useState(diagram.nodes.length > 0)
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
@@ -208,7 +212,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     const shown = Object.values(relationships).filter((r) => boxes.has(r.from) && boxes.has(r.to)).map(drawnAs)
     const spread = spreadEnds(
       shown
-        .filter((r) => boxes.get(r.from)!.width > 0 && boxes.get(r.to)!.width > 0)
+        .filter((r) => r.from !== r.to && boxes.get(r.from)!.width > 0 && boxes.get(r.to)!.width > 0)
         .map((r) => ({ id: r.id, fromId: r.from, toId: r.to, from: boxes.get(r.from)!, to: boxes.get(r.to)!, fromAnchor: r.fromAnchor ?? r.drawnFrom, toAnchor: r.toAnchor ?? r.drawnTo })),
     )
     setEdges((previous) =>
@@ -466,6 +470,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   // its ends let go of them and choose crosses that face the other box.
   const onConnect = (c: Connection) =>
     !connection.cancelled &&
+    c.source !== c.target && // A line that comes back to the box it left is made when it is let go, which is where it is known how far it was dragged.
     addRelationship(diagramId, c.source, c.target, { drawnFrom: anchorFromHandle(c.sourceHandle) ?? undefined, drawnTo: anchorFromHandle(c.targetHandle) ?? undefined })
 
   // A line dropped on a box, not on one of its dots, joins to that box and meets the side that faces the other box.
@@ -473,6 +478,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   const dropFree = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
     setConnecting(false)
     if (connection.cancelled || !state.fromNode || !('clientX' in event)) return
+    if (comesBack(event, state)) return
     if (!ctrlRef.current && state.toNode) return // Dropped on a dot, so the line was already made, or the rules refused it.
     const under = document.elementsFromPoint(event.clientX, event.clientY).find((el) => el.classList.contains('react-flow__node'))
     const toId = under?.getAttribute('data-id')
@@ -483,9 +489,36 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     addRelationship(diagramId, state.fromNode.id, toId, { drawnFrom: anchorFromHandle(state.fromHandle?.id) ?? undefined, ...(ctrlRef.current ? { toAnchor: nearestOnEdge(rect, dropPoint) } : {}) })
   }
 
-  // Only connections the rules allow can be drawn, and none snap to an anchor while Ctrl is held.
+  // A line that is dragged out of a class and let go on the same class, on one of its crosses or on the box, comes back to it. It has to be
+  // dragged a little way first, so a press that slips is not a line. It starts on the cross it was dragged from, and ends on the cross it is
+  // dropped on, or the cross nearest where it is dropped on the box, or at the usual place when that is the same cross.
+  const comesBack = (event: MouseEvent, state: FinalConnectionState) => {
+    const fromId = state.fromNode!.id
+    const under = document.elementsFromPoint(event.clientX, event.clientY).find((el) => el.classList.contains('react-flow__node'))?.getAttribute('data-id')
+    // The arrows outside a box start lines, and are not crosses to end one on.
+    const onOwnDot = !!state.toHandle && state.toNode?.id === fromId && state.toHandle.id !== state.fromHandle?.id && !state.toHandle.id?.startsWith('arrow-')
+    if (!onOwnDot && !(state.toNode == null && under === fromId)) return false
+    const start = connectFrom.current
+    if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) < FAR_ENOUGH) return true // Not far enough: nothing is made.
+    if (allowedRelationshipTypes(elements[fromId].type, elements[fromId].type, true).length === 0) return true
+    const rect = rectOf(getInternalNode(fromId)!)
+    const drawnFrom = anchorFromHandle(state.fromHandle?.id) ?? undefined
+    let toAnchor = onOwnDot ? anchorFromHandle(state.toHandle!.id) : null
+    if (!toAnchor && rect) {
+      const exact = nearestOnEdge(rect, screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+      toAnchor = ctrlRef.current ? exact : slotNear(rect, exact.side, screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+    }
+    const same = toAnchor && drawnFrom && toAnchor.side === drawnFrom.side && toAnchor.offset === drawnFrom.offset
+    addRelationship(diagramId, fromId, fromId, { drawnFrom, ...(toAnchor && !same ? (ctrlRef.current && !onOwnDot ? { toAnchor } : { drawnTo: toAnchor }) : {}) })
+    return true
+  }
+
+  // Only connections the rules allow can be drawn, and none snap to an anchor while Ctrl is held. A line from a class to itself is not
+  // drawn between a cross and itself.
   const isValidConnection = (c: Connection | Edge) =>
-    !ctrlRef.current && c.source !== c.target && allowedRelationshipTypes(elements[c.source].type, elements[c.target].type).length > 0
+    !ctrlRef.current &&
+    !(c.source === c.target && c.sourceHandle === c.targetHandle) &&
+    allowedRelationshipTypes(elements[c.source].type, elements[c.target].type, c.source === c.target).length > 0
 
   // Align and Distribute work on the boxes that are picked, by their size as drawn, and are one undo step each.
   const pickedBoxes = nodes.filter((n) => n.selected && n.type !== 'suggested').length
@@ -675,7 +708,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         onNodesDelete={(ns) => removeElementsFromDiagram(diagramId, ns.map((n) => n.id))}
         onEdgesDelete={(es) => es.forEach((e) => deleteRelationship(e.id))}
         onConnect={onConnect}
-        onConnectStart={(_, { nodeId }) => {
+        onConnectStart={(event, { nodeId }) => {
+          connectFrom.current = 'clientX' in event ? { x: event.clientX, y: event.clientY } : null
           document.querySelector(`.react-flow__node[data-id="${nodeId}"]`)?.setAttribute('data-connect-source', '')
           connection.cancelled = false
           connectingRef.current = true

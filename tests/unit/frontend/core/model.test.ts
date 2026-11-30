@@ -137,9 +137,8 @@ describe('store actions', () => {
       expect(look('r1').drawnFrom).toEqual({ side: 'bottom', offset: 0.25 })
     })
 
-    it('ignores a line that would join a class to itself, or two elements the rules do not allow', () => {
+    it('ignores two elements the rules do not allow', () => {
       write.mockClear()
-      reconnectRelationship('d1', 'r1', 'to', 'a', {})
       reconnectRelationship('d1', 'r1', 'to', 'db', {})
       expect(getModel().relationships.r1.to).toBe('b')
       expect(write).not.toHaveBeenCalled()
@@ -147,7 +146,7 @@ describe('store actions', () => {
 
     it('says which classes an end can be moved to', () => {
       expect(canReconnect('r1', 'to', 'c')).toBe(true)
-      expect(canReconnect('r1', 'to', 'a')).toBe(false) // A line from a class to itself.
+      expect(canReconnect('r1', 'to', 'a')).toBe(true) // A line from a class to itself, which a class can have.
       expect(canReconnect('r1', 'to', 'db')).toBe(false) // The rules do not allow it.
       expect(canReconnect('r1', 'to', 'nowhere')).toBe(false)
     })
@@ -167,9 +166,8 @@ describe('store actions', () => {
     const before = structuredClone(getModel())
     write.mockClear()
     expect(addRelationship('d1', 'a', 'db')).toBe('') // The rules do not allow it.
-    expect(addRelationship('d1', 'a', 'a')).toBe('') // Nor does a line from a class to itself.
+    expect(addRelationship('d1', 'db', 'db')).toBe('') // Nor does a line from a datastore to itself.
     reconnectRelationship('d1', 'r1', 'to', 'db', {})
-    reconnectRelationship('d1', 'r1', 'to', 'a', {})
     expect(write).not.toHaveBeenCalled()
     expect(getModel()).toEqual(before)
     undo() // The one change that was made is the one that is undone.

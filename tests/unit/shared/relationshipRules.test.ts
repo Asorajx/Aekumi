@@ -106,6 +106,32 @@ describe('refusal', () => {
     expect(refusal('class', 'component')).toBe('A component is realised by a class, not the other way round')
     expect(refusal('actor', 'system_boundary')).toBe('A system boundary cannot be linked')
     expect(refusal('actor', 'class')).toBe('An actor cannot be linked to a class')
-    expect(refusal('class', 'class', true)).toBe('A line cannot join an element to itself')
+    expect(refusal('container', 'container', true)).toBe('Only a class can be joined to itself')
+    expect(refusal('use_case', 'use_case', true)).toBe('Only a class can be joined to itself')
+  })
+})
+
+
+describe('a line from an element to itself', () => {
+  it('is allowed for a class, as an association, an aggregation, a composition or a dependency', () => {
+    expect(allowedRelationshipTypes('class', 'class', true)).toEqual(['association', 'aggregation', 'composition', 'dependency'])
+    expect(refusal('class', 'class', true)).toBeNull()
+  })
+
+  it('is not allowed as a generalisation or a realisation, which join two different classes', () => {
+    expect(allowedRelationshipTypes('class', 'class', true)).not.toContain('generalisation')
+    expect(allowedRelationshipTypes('class', 'class', true)).not.toContain('realisation')
+  })
+
+  it('is not allowed for anything that is not a class, on any other kind of diagram', () => {
+    for (const type of ['system', 'container', 'component', 'external_system', 'datastore', 'screen', 'actor', 'use_case', 'system_boundary'] as const) {
+      expect(allowedRelationshipTypes(type, type, true)).toEqual([])
+      expect(refusal(type, type, true)).toBe('Only a class can be joined to itself')
+    }
+  })
+
+  it('leaves the rules for two different elements as they were', () => {
+    expect(allowedRelationshipTypes('class', 'class')).toEqual(['association', 'aggregation', 'composition', 'generalisation', 'realisation', 'dependency'])
+    expect(allowedRelationshipTypes('class', 'class', false)).toEqual(allowedRelationshipTypes('class', 'class'))
   })
 })

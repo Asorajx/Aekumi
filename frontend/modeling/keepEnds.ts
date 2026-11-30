@@ -83,8 +83,9 @@ export function runsAlong(one: Point[], other: Point[]): boolean {
 // save for each line that has changed.
 export function keepEnds(before: Record<string, Rect>, after: Record<string, Rect>, moved: Set<string>, lines: DrawnLine[], frames: Set<string> = new Set()): Record<string, Ends> {
   const result: Record<string, Ends> = {}
-  const others = (line: DrawnLine) => lines.filter((l) => l.id !== line.id && after[l.from] && after[l.to])
+  const others = (line: DrawnLine) => lines.filter((l) => l.id !== line.id && l.from !== l.to && after[l.from] && after[l.to])
   for (const line of lines) {
+    if (line.from === line.to) continue // A line from a box to itself goes with the box.
     if (!(moved.has(line.from) || moved.has(line.to)) || !before[line.from] || !before[line.to] || !after[line.from] || !after[line.to]) continue
     const was = endpoints(before[line.from], before[line.to], line.fromAnchor ?? line.drawnFrom ?? null, line.toAnchor ?? line.drawnTo ?? null)
     const kept: Ends = { drawnFrom: line.drawnFrom ?? was.from, drawnTo: line.drawnTo ?? was.to }
