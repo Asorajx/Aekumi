@@ -1,6 +1,7 @@
 import type { ActionId } from '../../shared/actions'
 import { redo, undo, useHistoryState, useModel } from '../core/model'
 import { useGrid, usePropertiesPanel, useSnap, useTheme } from '../core/viewSettings'
+import { canExportDiagram, exportDiagram } from '../modeling/exportImage'
 import { runViewCommand } from '../modeling/viewCommands'
 import type { MenuSpec } from './MenuBar'
 
@@ -34,6 +35,15 @@ export function useMenus(): MenuSpec[] {
         { label: 'Save as', shortcut: `${mod}Shift+S`, onSelect: act('saveAs'), disabled: !open },
         { label: 'Close project', shortcut: `${mod}W`, onSelect: act('close'), disabled: !open },
         'separator',
+        {
+          label: 'Export diagram as',
+          disabled: () => !open || !canExportDiagram(),
+          items: [
+            { label: 'PNG', onSelect: () => exportDiagram('png') },
+            { label: 'JPEG', onSelect: () => exportDiagram('jpeg') },
+            { label: 'SVG', onSelect: () => exportDiagram('svg') },
+          ],
+        },
         { label: 'Export model as JSON', onSelect: act('export'), disabled: !open },
         'separator',
         { label: 'Exit', onSelect: act('quit') },

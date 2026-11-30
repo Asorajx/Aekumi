@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('aekumi', {
   titlebar: (color: string, symbolColor: string) => ipcRenderer.invoke('app:titlebar', color, symbolColor),
   initial: () => ipcRenderer.invoke('project:initial'),
   write: (ops: Op[]) => ipcRenderer.invoke('project:write', ops),
+  // Asks where to save an exported picture of a diagram, and saves it there. It says whether it was saved.
+  saveExport: (name: string, extension: 'png' | 'jpg' | 'svg', data: Uint8Array) => ipcRenderer.invoke('export:save', name, extension, data),
   onEdit: (callback: (action: 'undo' | 'redo') => void) => {
     const listener = (_: unknown, action: 'undo' | 'redo') => callback(action)
     ipcRenderer.on('edit', listener)

@@ -61,6 +61,7 @@ window.aekumi = {
   titlebar: async () => {},
   onDialog: () => () => {},
   answerDialog: async () => {},
+  saveExport: async () => false,
   initial: async () => null,
   write: async () => {},
   onLoaded: subscribe(loaded),

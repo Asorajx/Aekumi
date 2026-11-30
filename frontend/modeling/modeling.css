@@ -66,6 +66,7 @@
 .react-flow {
   flex: 1;
   color-scheme: inherit;
+  font-family: var(--font-diagram);
   --xy-background-color: var(--surface-raised);
   --xy-edge-stroke: var(--text-faint);
   --xy-edge-stroke-selected: var(--accent);
@@ -462,7 +463,7 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
   padding: var(--space-1) var(--space-3);
   list-style: none;
   color: var(--text-muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-diagram-mono);
   font-size: var(--text-sm);
 }
 
@@ -850,7 +851,7 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
 .sequence svg {
   display: block;
   color: var(--text-muted);
-  font-family: var(--font-sans);
+  font-family: var(--font-diagram);
 }
 
 .seq-line {

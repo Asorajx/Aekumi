@@ -113,6 +113,7 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
 - The **Add** list also shows elements you already made on another diagram. It is the same element, so changing its name or details changes it everywhere.
 - Select one or more elements and press **Ctrl+C**, then **Ctrl+V** to paste new copies, named "... copy". Connections between the copied elements are copied too. Copies are new elements, not the same one shown again. They can be pasted into another diagram too, and **Paste** in the right-click menu on empty space puts them where you click.
 - **Ctrl+A** picks everything on the diagram. **Ctrl+D** makes copies next to the picked elements. **Ctrl+X** takes the picked elements off the diagram, and **Ctrl+V** puts the same elements back, on this diagram or another, instead of making copies. What was cut stays on the clipboard until it has been put somewhere. **Paste as reference** (Ctrl+Shift+V, or right-click empty space) puts the same elements, not copies, from anything that was copied. Elements that are already on the diagram are left out. An element that is on no diagram stays in the model, can be put back with **Add** and the name of the element, and keeps its tasks.
+- **Paste** and **Paste as reference** differ in what they make. **Paste** (Ctrl+V) makes new elements, named "... copy", that are separate from the originals, so changing one does not change the other. **Paste as reference** (Ctrl+Shift+V) shows the same elements again, so a change to one shows everywhere it is used. To start a second version of a diagram that shares its elements, add a new diagram, press **Ctrl+A** and **Ctrl+C** on the first, then **Ctrl+Shift+V** on the new one. Notes and text boxes always paste as new, separate ones.
 - The arrow keys move what is picked a step of 10, and Shift with an arrow moves it a grid square. Keys pressed one after the other are one undo step. The same keys work in sequence diagrams on the picked messages, bars and lifeline, where Ctrl+X and Ctrl+D work on bars.
 - Pressing Delete with several things picked takes them away as one undo step.
 - **Align** and **Distribute** are in the toolbar after Undo and Redo, on class, architecture and use case diagrams. Align needs two boxes picked and offers Left, Centre, Right, Top, Middle and Bottom, using the size of each box. Distribute needs three and leaves the same gap between one box and the next, horizontally or vertically, keeping the first and last where they are. Each is one undo step, and the lines follow the boxes. Positions are on a grid of 10, so a box whose size is not a multiple of 10 can end up up to 5 out from an exact line-up, and gaps can differ by up to 10.
@@ -161,6 +162,13 @@ Use the arrows above the diagram, or **Edit** > Undo and Redo. Typing in one fie
 
 
 ## Exporting
+
+**File** > **Export diagram as** saves the diagram that is open as a **PNG**, a **JPEG** or an **SVG**. It is greyed out on the board and on a diagram with nothing on it.
+
+- The picture is the whole diagram on a white page, always in the light theme, with room round it. Everything meaningful is in it: boxes, lines with their arrowheads and end shapes, text on the lines, notes, text boxes, and the messages, bars and fragments of a sequence diagram. The marks that are only for editing are not: the arrows and crosses that start a line, the resize points, the handles of a picked line or message, and what is picked or pointed at.
+- A PNG or a JPEG is made at twice the size of the diagram on the screen, so the text stays sharp. PNG is the better choice for diagrams, because JPEG blurs thin lines and text a little.
+- An SVG is made of plain shapes and text, so it opens in a browser and in programs for drawing. Another program may use a different font from the one in Aekumi, so the text can look a little different.
+- A diagram that is large is saved at a smaller size, in proportion, and Aekumi says how much smaller before it saves. One that is far too large is not exported, and Aekumi suggests splitting it into smaller diagrams. This does not stop you editing or saving the project.
 
 **File** > **Export model as JSON** saves the elements, connections and diagram contents as a JSON file that other tools can read. It does not include the layout, the tasks or the notes.
 

@@ -23,11 +23,28 @@ export function showDialog(request: DialogRequest) {
   notify()
 }
 
+// Questions the app asks itself, such as about an export that is too large. They have numbers below zero, so they are never taken for the main
+// process's, and the answer comes back here.
+let asked = 0
+const answers = new Map<number, (index: number) => void>()
+
+export function askHere(request: Omit<DialogRequest, 'id'>): Promise<number> {
+  const id = --asked
+  return new Promise((resolve) => {
+    answers.set(id, resolve)
+    showDialog({ ...request, id })
+  })
+}
+
 // Sends the chosen button's position back, then moves on to the next question if there is one.
 export function answerDialog(index: number) {
   const [first, ...rest] = queue
   if (!first) return
   queue = rest
   notify()
-  window.aekumi.answerDialog(first.id, index)
+  const here = answers.get(first.id)
+  if (here) {
+    answers.delete(first.id)
+    here(index)
+  } else window.aekumi.answerDialog(first.id, index)
 }

@@ -653,7 +653,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   }
 
   return (
-    <section className={`diagram${several ? ' several' : ''}`} data-picked={picked.length}>
+    <section className={`diagram${several ? ' several' : ''}`} data-picked={picked.length} data-diagram-id={diagramId}>
       <header className="toolbar">
         <button
           className="button button-add"

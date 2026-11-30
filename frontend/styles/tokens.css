@@ -9,6 +9,9 @@
 
   --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, monospace;
+  /* What is drawn on a diagram. These are on every computer, so an exported picture looks the same in other programs. */
+  --font-diagram: Arial, Helvetica, sans-serif;
+  --font-diagram-mono: "Courier New", Courier, monospace;
 
   --text-xs: 11px;
   --text-sm: 12px;

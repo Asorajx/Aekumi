@@ -279,6 +279,30 @@ ipcMain.handle('recent:list', () => {
   if (found.length !== all.length) writeRecent(found)
   return found.map((file) => ({ file, name: path.basename(file, '.aekumi'), folder: path.dirname(file) }))
 })
+const EXPORT_FILTERS = {
+  png: { name: 'PNG image', extensions: ['png'] },
+  jpg: { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },
+  svg: { name: 'SVG image', extensions: ['svg'] },
+}
+
+// A picture of a diagram, made by the page. This asks where to put it.
+ipcMain.handle('export:save', async (_, name: string, extension: string, data: Uint8Array) => {
+  const filter = EXPORT_FILTERS[extension as keyof typeof EXPORT_FILTERS]
+  if (!filter || !win) return false
+  const { filePath } = await dialog.showSaveDialog(win, { defaultPath: `${path.basename(name)}.${extension}`, filters: [filter] })
+  if (!filePath) return false
+  // Written to a file of its own first and then moved into place, so a write that fails halfway leaves nothing at the name that was chosen.
+  const temporary = `${filePath}.${process.pid}.tmp`
+  try {
+    fs.writeFileSync(temporary, data)
+    fs.renameSync(temporary, filePath)
+  } catch (error) {
+    fs.rmSync(temporary, { force: true })
+    throw error
+  }
+  return true
+})
+
 ipcMain.handle('dialog:answer', (_, id: number, index: number) => {
   waiting.get(id)?.resolve(index)
   waiting.delete(id)

@@ -11,15 +11,43 @@ import path from 'node:path'
 // Test windows stay hidden, so running the tests never takes over the screen. Set SHOW_WINDOWS=1 to watch them.
 if (!process.env.SHOW_WINDOWS) process.env.AEKUMI_HIDE_WINDOW = '1'
 
+// Every window that is opened has the times it lost the focus written down, because a right-click menu closes when that happens, and a
+// test that runs while the window is not in front can fail for that reason alone.
+const openApp = _electron.launch.bind(_electron)
+_electron.launch = async (options) => {
+  const started = await openApp(options)
+  await started.evaluate(({ app }) => {
+    globalThis.lostFocus = []
+    app.on('browser-window-blur', () => globalThis.lostFocus.push(Date.now()))
+  })
+  return started
+}
+
+// Says what the window was like: whether it has the focus and is visible now, and when it lost the focus, if it did.
+const describeWindow = async () => {
+  try {
+    const now = await page.evaluate(() => `window focused: ${document.hasFocus()}, visibility: ${document.visibilityState}`)
+    const lost = await app.evaluate(() => globalThis.lostFocus.map((time) => Date.now() - time))
+    return `${now}, lost the focus ${lost.length} times${lost.length ? `, the last ${(lost.at(-1) / 1000).toFixed(1)} seconds ago` : ''}`
+  } catch {
+    return 'window state unknown'
+  }
+}
+
+// A test that stops on an error says what the window was like at the end, whichever step it was.
+process.on('uncaughtException', async (error) => {
+  console.error(error)
+  console.error(`The window at the end: ${await Promise.race([describeWindow(), new Promise((resolve) => setTimeout(() => resolve('window state unknown'), 3000))])}`)
+  process.exit(1)
+})
+
 // Keeps checking for up to three seconds, so a test never reads the screen before it has caught up.
 const eventually = async (check, message) => {
   for (let i = 0; i < 30; i++) {
     if (await check()) return
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  // Keys and clicks only work in a window that is visible and has the focus, so a failure says whether this one did.
-  const window = await page?.evaluate(() => `window focused: ${document.hasFocus()}, visibility: ${document.visibilityState}`).catch(() => 'window state unknown')
-  assert.fail(`${message} (${window})`)
+  assert.fail(`${message} (${await describeWindow()})`)
 }
 
 const file = path.join(os.tmpdir(), `aekumi-smoke-${Date.now()}.aekumi`)
@@ -2008,7 +2036,10 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
 // A generalisation, or a realisation, joins two different classes. Dragging its end onto the class at the other end is refused: the line goes
 // red, says why, and is left as it was, a generalisation. It is not turned into an association.
 {
-  const edge = page.locator('.react-flow__edge').first()
+  // The line between two classes is found by its two ends, since the order of the lines on the page changes with what is picked, and a
+  // loop could be the first one.
+  const lineId = await page.evaluate(() => [...document.querySelectorAll('.react-flow__edge')].find((e) => { const ends = e.getAttribute('aria-label').match(/Edge from (.+) to (.+)/); return ends && ends[1] !== ends[2] })?.getAttribute('data-id'))
+  const edge = page.locator(`.react-flow__edge[data-id="${lineId}"]`)
   const path = edge.locator('.react-flow__edge-path')
   const panel = page.locator('aside.properties[aria-label="Properties"]')
   const freePoint = (i) => classNodes.nth(i).evaluate((node) => {
@@ -2520,6 +2551,338 @@ await eventually(async () => (await page.locator('.react-flow__node-note').count
 assert.ok((await Promise.all([0, 1, 2].map((i) => page.locator('.react-flow__node-note').nth(i).locator('.note-text').evaluate((e) => e.textContent)))).includes('First line\nSecond line kept'), 'the text should be back with its line break')
 await app.close()
 fs.rmSync(notesFile, { force: true })
+
+// Export a diagram as PNG, JPEG or SVG, from File > Export diagram as. The project is made with data, so that all four kinds of diagram are there.
+const exportFile = path.join(os.tmpdir(), `aekumi-export-${Date.now()}.aekumi`)
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', exportFile, settingsFlag] })
+await (await app.firstWindow()).locator('.sidebar').getByRole('button', { name: 'Diagram 1', exact: true }).waitFor() // The project is made when it opens.
+await app.close()
+{
+  const db = new Database(exportFile)
+  const element = (id, type, name, properties) => db.prepare("INSERT INTO element (id, type, name, description, parent_id, properties) VALUES (?, ?, ?, '', NULL, ?)").run(id, type, name, JSON.stringify(properties))
+  const relationship = (id, type, from, to, properties = {}) => db.prepare('INSERT INTO relationship (id, type, from_id, to_id, properties) VALUES (?, ?, ?, ?, ?)').run(id, type, from, to, JSON.stringify(properties))
+  const diagram = (id, type, name, extra = {}) => db.prepare('INSERT OR REPLACE INTO diagram (id, type, name, messages, bars, fragments) VALUES (?, ?, ?, ?, ?, ?)').run(id, type, name, JSON.stringify(extra.messages ?? []), JSON.stringify(extra.bars ?? []), JSON.stringify(extra.fragments ?? []))
+  const node = (d, e, x, y, width = null, height = null) => db.prepare('INSERT INTO diagram_node (diagram_id, element_id, x, y, width, height) VALUES (?, ?, ?, ?, ?, ?)').run(d, e, x, y, width, height)
+  const look = (d, r, properties) => db.prepare('INSERT INTO diagram_relationship (diagram_id, relationship_id, properties) VALUES (?, ?, ?)').run(d, r, JSON.stringify(properties))
+  const members = (...names) => names.map((name, i) => ({ id: `m${i}${name}`, name, type: 'string' }))
+  // Classes, a line with text on it, a composition, a loop, a note and a text box.
+  diagram('d1', 'class', 'Orders')
+  element('customer', 'class', 'Customer', { attributes: members('id', 'email'), operations: [{ id: 'op1', name: 'placeOrder', params: '', type: 'Order', visibility: 'public' }] })
+  element('order', 'class', 'Order', { attributes: members('id', 'total'), operations: [], stereotype: 'aggregate root' })
+  element('item', 'class', 'OrderItem', { attributes: members('quantity'), operations: [] })
+  element('note1', 'note', '', { text: 'Orders are kept together\nwith their items.', style: 'note' })
+  element('note2', 'note', '', { text: 'A text box has no border.', style: 'text' })
+  relationship('r1', 'association', 'customer', 'order', { label: 'places', fromRole: 'buyer', fromMultiplicity: '1', toMultiplicity: '0..*' })
+  relationship('r2', 'composition', 'order', 'item', { fromMultiplicity: '1', toMultiplicity: '1..*' })
+  relationship('r3', 'association', 'customer', 'customer', { label: 'refers', toMultiplicity: '0..*' })
+  look('d1', 'r3', { drawnFrom: { side: 'left', offset: 0.25 }, drawnTo: { side: 'top', offset: 0.25 } })
+  node('d1', 'customer', 60, 100, null, 160)
+  node('d1', 'order', 380, 100, null, 160)
+  node('d1', 'item', 700, 100, null, 160)
+  node('d1', 'note1', 380, 340, 240)
+  node('d1', 'note2', 700, 340, 200)
+  // Building blocks and the lines between them.
+  diagram('d2', 'architecture', 'Architecture')
+  element('web', 'container', 'Web App', { technology: 'React' })
+  element('api', 'container', 'API', { technology: 'Node.js' })
+  element('db', 'datastore', 'Database', { technology: 'PostgreSQL' })
+  relationship('u1', 'uses', 'web', 'api', { label: 'REST' })
+  relationship('u2', 'uses', 'api', 'db', { label: 'SQL' })
+  node('d2', 'web', 40, 80)
+  node('d2', 'api', 340, 80)
+  node('d2', 'db', 640, 80)
+  // An actor, use cases in a boundary, and the kinds of line between them.
+  diagram('d3', 'usecase', 'Use cases')
+  element('shop', 'system_boundary', 'Shop', {})
+  element('buyer', 'actor', 'Buyer', {})
+  element('place', 'use_case', 'Place order', {})
+  element('pay', 'use_case', 'Pay', {})
+  element('cancel', 'use_case', 'Cancel order', {})
+  relationship('a1', 'association', 'buyer', 'place')
+  relationship('i1', 'include', 'place', 'pay')
+  relationship('e1', 'extend', 'cancel', 'place')
+  look('d3', 'a1', { endEnd: 'none' })
+  node('d3', 'shop', 260, 20, 520, 420)
+  node('d3', 'buyer', 60, 160)
+  node('d3', 'place', 340, 100)
+  node('d3', 'pay', 580, 100)
+  node('d3', 'cancel', 340, 300)
+  // Lifelines with a call, an asynchronous message and a return, a bar and a fragment.
+  diagram('d4', 'sequence', 'Sequence', {
+    messages: [
+      { id: 's1', from: 'buyer', to: 'customer', kind: 'call', text: 'open()', y: 140 },
+      { id: 's2', from: 'customer', to: 'order', kind: 'async', text: 'notify()', y: 200 },
+      { id: 's3', from: 'order', to: 'customer', kind: 'return', text: 'done', y: 260 },
+    ],
+    bars: [{ id: 'b1', lifeline: 'customer', top: 130, bottom: 280 }],
+    fragments: [{ id: 'f1', kind: 'loop', left: 40, right: 560, top: 110, bottom: 300, condition: 'each item' }],
+  })
+  node('d4', 'buyer', 60, 20)
+  node('d4', 'customer', 260, 20)
+  node('d4', 'order', 460, 20)
+  db.prepare("UPDATE diagram SET name = 'Orders' WHERE id = 'd1'").run()
+  db.close()
+}
+
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', exportFile, settingsFlag] })
+page = await app.firstWindow()
+await page.bringToFront() // Keys such as Ctrl only reach a window that has focus.
+const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aekumi-export-out-'))
+const openDiagramNamed = async (name) => {
+  await page.locator('.sidebar').getByRole('button', { name, exact: true }).first().click()
+  await page.locator('section.diagram').waitFor()
+  await page.waitForTimeout(500)
+}
+const exportAs = async (format, extension, label, saveTo = path.join(exportDir, `${label}.${extension}`)) => {
+  const file = saveTo
+  await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }) }, file)
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('menuitem', { name: 'File' }).click()
+  await page.getByRole('menuitem', { name: 'Export diagram as' }).click()
+  await page.getByRole('menuitem', { name: format, exact: true }).click()
+  return file
+}
+const exported = async (format, extension, label) => {
+  const file = await exportAs(format, extension, label)
+  await eventually(async () => fs.existsSync(file), `the ${format} file of ${label} should be saved`)
+  return file
+}
+// The picture in a PNG or JPEG: its size, how much of it is not white, and the colour of its corners.
+const lookAt = (file, mime) => page.evaluate(async ([b64, mime]) => {
+  const bitmap = await createImageBitmap(await (await fetch(`data:${mime};base64,${b64}`)).blob())
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(bitmap, 0, 0)
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+  let ink = 0
+  for (let i = 0; i < data.length; i += 4) if (data[i] < 200 || data[i + 1] < 200 || data[i + 2] < 200) ink++
+  const corner = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3)
+  return { width: bitmap.width, height: bitmap.height, ink, corner }
+}, [fs.readFileSync(file).toString('base64'), mime])
+// What an SVG file holds: whether it is well formed, which kinds of element it has, and anything that needs a style sheet.
+const svgFacts = (text) => page.evaluate((text) => {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
+  const all = [...doc.querySelectorAll('*')]
+  return {
+    wellFormed: !doc.querySelector('parsererror'),
+    tags: [...new Set(all.map((e) => e.localName))].sort(),
+    classOrStyle: all.filter((e) => e.hasAttribute('class') || e.hasAttribute('style')).length,
+    needsPage: /var\(|rgba\(|currentColor|color-mix|color\(srgb|<style|foreignObject|href=/.test(text),
+    ends: all.filter((e) => e.hasAttribute('marker-start') || e.hasAttribute('marker-end')).length,
+    width: Number(doc.documentElement.getAttribute('width')),
+    height: Number(doc.documentElement.getAttribute('height')),
+  }
+}, text)
+const onScreenEnds = () => page.evaluate(() => [...document.querySelectorAll('section.diagram [marker-start], section.diagram [marker-end]')].filter((e) => !e.matches('.seq-hit, .react-flow__edge-interaction')).length)
+const PLAIN_TAGS = ['circle', 'defs', 'ellipse', 'g', 'line', 'marker', 'path', 'polygon', 'polyline', 'rect', 'svg', 'text', 'tspan']
+
+const kinds = [
+  ['Orders', 'class', ['Customer', 'placeOrder', 'places', 'buyer', '0..*', 'refers', 'aggregate root', 'Orders are kept together', 'A text box has no border.']],
+  ['Architecture', 'architecture', ['Web App', 'REST', 'PostgreSQL', 'CONTAINER']],
+  ['Use cases', 'usecase', ['Buyer', 'Place order', 'Shop']],
+  ['Sequence', 'sequence', ['open()', 'notify()', 'done', 'each item', ':Customer']],
+]
+const svgOf = {}
+for (const [name, kind, words] of kinds) {
+  await openDiagramNamed(name)
+  await page.locator('.react-flow__pane').click({ position: { x: 3, y: 3 }, force: true })
+  const ends = await onScreenEnds()
+  const svgFile = await exported('SVG', 'svg', `${kind}-svg`)
+  const svg = fs.readFileSync(svgFile, 'utf8')
+  svgOf[kind] = { svg, file: svgFile }
+  const facts = await svgFacts(svg)
+  assert.ok(facts.wellFormed, `the ${kind} SVG should be well formed`)
+  assert.deepEqual(facts.tags.filter((t) => !PLAIN_TAGS.includes(t)), [], `the ${kind} SVG should only have plain SVG elements`)
+  assert.equal(facts.classOrStyle, 0, `the ${kind} SVG should not need a style sheet`)
+  assert.equal(facts.needsPage, false, `the ${kind} SVG should not use anything from the page`)
+  for (const word of words) assert.ok(svg.includes(word), `the ${kind} SVG should have "${word}" in it`)
+  assert.equal(facts.ends, ends, `the ${kind} SVG should have every arrowhead and end shape that is on the screen`)
+  assert.ok(ends > 0, `there should be arrowheads to count on the ${kind} diagram`)
+  assert.ok(!/<rect[^>]*fill="#b87444"/.test(svg), `the ${kind} SVG should have no selection or handle colours`)
+
+  // The PNG and the JPEG are the same picture at twice the size, on white, with something drawn on them.
+  const png = await lookAt(await exported('PNG', 'png', `${kind}-png`), 'image/png')
+  assert.deepEqual([png.width, png.height], [Math.floor(facts.width * 2), Math.floor(facts.height * 2)], `the ${kind} PNG should be twice the size of the SVG`)
+  assert.deepEqual(png.corner, [255, 255, 255], `the ${kind} PNG should be on white`)
+  assert.ok(png.ink > 500, `the ${kind} PNG should have a picture on it`)
+  const jpgFile = await exported('JPEG', 'jpg', `${kind}-jpeg`)
+  assert.deepEqual([...fs.readFileSync(jpgFile).subarray(0, 3)], [0xff, 0xd8, 0xff], `the ${kind} JPEG should start as a JPEG does`)
+  assert.deepEqual([...fs.readFileSync(path.join(exportDir, `${kind}-png.png`)).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], `the ${kind} PNG should start as a PNG does`)
+  const jpg = await lookAt(jpgFile, 'image/jpeg')
+  assert.deepEqual([jpg.width, jpg.height], [png.width, png.height], `the ${kind} JPEG should be the size of the PNG`)
+  assert.ok(Math.abs(jpg.ink - png.ink) / png.ink < 0.25, `the ${kind} JPEG should look like the PNG`)
+}
+
+// What is picked, or pointed at, or in the dark theme, is not in the export: the file is the same as when nothing is picked.
+for (const [name, kind] of kinds) {
+  await openDiagramNamed(name)
+  await page.locator('.react-flow__pane').click({ position: { x: 3, y: 3 }, force: true })
+  if (kind === 'sequence') await page.locator('.seq-message').nth(1).click({ force: true })
+  else await page.keyboard.press('Control+a')
+  await page.waitForTimeout(300)
+  assert.ok((await page.locator('section.diagram .selected').count()) > 0, `something should be picked on the ${kind} diagram`)
+  const picked = fs.readFileSync(await exported('SVG', 'svg', `${kind}-picked`), 'utf8')
+  assert.equal(picked, svgOf[kind].svg, `the ${kind} export should be the same with things picked`)
+  assert.ok((await page.locator('section.diagram .selected').count()) > 0, `what was picked should still be picked after the ${kind} export`)
+  await page.locator('.react-flow__pane').click({ position: { x: 3, y: 3 }, force: true })
+}
+await openMenu('View')
+await page.getByRole('menuitemcheckbox', { name: 'Dark theme' }).click()
+await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+await openDiagramNamed('Orders')
+assert.equal(fs.readFileSync(await exported('SVG', 'svg', 'class-dark'), 'utf8'), svgOf.class.svg, 'an export is light, whatever the theme')
+assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'the theme should stay as it was')
+await openMenu('View')
+await page.getByRole('menuitemcheckbox', { name: 'Dark theme' }).click()
+await page.waitForFunction(() => !document.documentElement.dataset.theme || document.documentElement.dataset.theme === 'light')
+
+// The menu: a list under Export diagram as, reached with the keyboard too, and greyed out where there is nothing to export.
+{
+  const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim())
+  // Focus moves a moment after a key, so each step waits for it to land before the next key is pressed.
+  const focusOn = (text, message) => eventually(async () => (await focused())?.startsWith(text), message)
+  await page.getByRole('button', { name: 'Menu' }).focus()
+  await page.keyboard.press('ArrowDown')
+  await focusOn('File', 'the menu should open on File')
+  await page.keyboard.press('ArrowRight') // File opens, on its first item.
+  await focusOn('New project', 'Right should open File on its first item')
+  for (let i = 0; i < 12 && !(await focused())?.startsWith('Export diagram as'); i++) {
+    await page.keyboard.press('ArrowDown')
+    await page.waitForTimeout(100)
+  }
+  await focusOn('Export diagram as', 'the arrow keys should reach Export diagram as')
+  await page.keyboard.press('ArrowRight')
+  await focusOn('PNG', 'Right should open the list and land on the first format')
+  await page.keyboard.press('ArrowDown')
+  await focusOn('JPEG', 'Down should go to JPEG')
+  await page.keyboard.press('ArrowDown')
+  await focusOn('SVG', 'Down should go to SVG')
+  await page.keyboard.press('ArrowLeft')
+  await focusOn('Export diagram as', 'Left should go back to Export diagram as')
+  assert.equal(await page.getByRole('menuitem', { name: 'SVG', exact: true }).count(), 0, 'Left should close the list')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.getByRole('menuitem', { name: 'File' }).count(), 0, 'Escape should close the menu')
+}
+// Nothing on the board, and nothing on an empty diagram, can be exported.
+const exportEntry = async () => {
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('menuitem', { name: 'File' }).click()
+  const disabled = await page.getByRole('menuitem', { name: 'Export diagram as' }).isDisabled()
+  await page.keyboard.press('Escape')
+  return disabled
+}
+assert.equal(await exportEntry(), false, 'a diagram with something on it can be exported')
+await addDiagramFromMenu('Class diagram')
+await page.locator('section.diagram').waitFor()
+assert.equal(await exportEntry(), true, 'an empty diagram has nothing to export')
+await page.getByRole('button', { name: 'Board', exact: true }).click()
+assert.equal(await exportEntry(), true, 'the board has no diagram to export')
+await page.getByRole('button', { name: 'Model', exact: true }).click()
+await app.close()
+
+// A diagram that is too wide for the normal resolution is saved smaller, when it is said so and asked. One that is far too large is not
+// exported at all, and the project can still be edited and saved.
+{
+  const db = new Database(exportFile)
+  db.prepare("UPDATE diagram_node SET x = x + 12000 WHERE diagram_id = 'd1' AND element_id = 'item'").run()
+  db.close()
+}
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', exportFile, settingsFlag] })
+page = await app.firstWindow()
+await page.bringToFront()
+await openDiagramNamed('Orders')
+const dialogText = () => page.locator('.dialog').innerText()
+{
+  const svgFacts2 = await svgFacts(fs.readFileSync(await exported('SVG', 'svg', 'wide-svg'), 'utf8'))
+  assert.ok(svgFacts2.width > 12000, 'the wide diagram should be wide')
+  // Cancelled: nothing is saved.
+  const cancelled = await exportAs('PNG', 'png', 'wide-cancelled')
+  await page.locator('.dialog').waitFor()
+  assert.match(await dialogText(), /large/i)
+  assert.match(await dialogText(), /\d+% of the normal resolution/)
+  await page.locator('.dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.waitForTimeout(400)
+  assert.equal(fs.existsSync(cancelled), false, 'nothing should be saved when it is cancelled')
+  // Saved: smaller than the normal 2x, and inside the limits.
+  const wide = await exportAs('PNG', 'png', 'wide-saved')
+  await page.locator('.dialog').waitFor()
+  const percent = Number((await dialogText()).match(/(\d+)% of the normal resolution/)[1])
+  await page.locator('.dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  await eventually(async () => fs.existsSync(wide), 'the reduced PNG should be saved')
+  const picture = await lookAt(wide, 'image/png')
+  assert.ok(picture.width <= 16384 && picture.width * picture.height <= 24_000_000, 'the reduced PNG should be inside the limits')
+  assert.ok(picture.width < Math.floor(svgFacts2.width * 2), 'the reduced PNG should be smaller than the normal one')
+  assert.ok(Math.abs(Math.round((picture.width / svgFacts2.width / 2) * 100) - percent) <= 1, 'the dialog should give the resolution that was used')
+}
+await app.close()
+{
+  const db = new Database(exportFile)
+  db.prepare("UPDATE diagram_node SET x = x + 150000 WHERE diagram_id = 'd1' AND element_id = 'item'").run()
+  db.close()
+}
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', exportFile, settingsFlag] })
+page = await app.firstWindow()
+await page.bringToFront()
+await openDiagramNamed('Orders')
+for (const [format, extension] of [['PNG', 'png'], ['JPEG', 'jpg'], ['SVG', 'svg']]) {
+  const file = await exportAs(format, extension, `huge-${extension}`)
+  await page.locator('.dialog').waitFor()
+  assert.match(await dialogText(), /too large to export/i, `a diagram that is far too large should not be exported as ${format}`)
+  assert.match(await dialogText(), /smaller diagrams/i, 'it should suggest splitting the diagram')
+  assert.equal(await page.locator('.dialog').getByRole('button', { name: 'Save', exact: true }).count(), 0, 'there is no way to export it anyway')
+  await page.locator('.dialog').getByRole('button', { name: 'OK', exact: true }).click()
+  await page.waitForTimeout(300)
+  assert.equal(fs.existsSync(file), false, `no ${format} file should be saved`)
+}
+// Editing and undo go on as before.
+const classesBefore = await page.locator('.class-node').count()
+await addFromMenu('Add class')
+await page.waitForFunction(() => document.activeElement?.classList.contains('node-input'))
+await page.keyboard.press('Escape')
+await eventually(async () => (await page.locator('.class-node').count()) === classesBefore + 1, 'the diagram should still be editable after an export was refused')
+await menuClick('undo')
+await eventually(async () => (await page.locator('.class-node').count()) === classesBefore, 'and Undo should still work')
+
+// One export at a time: while one waits for the place to save it, the entry in the menu is greyed out, and only one question is asked.
+await openDiagramNamed('Architecture')
+const slowFile = path.join(exportDir, 'slow.png')
+await app.evaluate(({ dialog }, f) => {
+  globalThis.saveQuestions = 0
+  dialog.showSaveDialog = async () => {
+    globalThis.saveQuestions++
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    return { canceled: false, filePath: f }
+  }
+}, slowFile)
+await page.getByRole('button', { name: 'Menu' }).click()
+await page.getByRole('menuitem', { name: 'File' }).click()
+await page.getByRole('menuitem', { name: 'Export diagram as' }).click()
+await page.getByRole('menuitem', { name: 'PNG', exact: true }).click()
+assert.equal(await exportEntry(), true, 'Export diagram as should be greyed out while an export is going on')
+await eventually(async () => fs.existsSync(slowFile), 'the slow export should be saved')
+assert.equal(await app.evaluate(() => globalThis.saveQuestions), 1, 'only one export should have asked where to save')
+await eventually(async () => (await exportEntry()) === false, 'Export diagram as should be there again when the export is done')
+
+// A save that fails leaves no file, and no half-written one: one is sent to a folder that is not there, and one to a name that is a folder.
+const filesBefore = fs.readdirSync(exportDir).sort()
+await exportAs('PNG', 'png', 'unused', path.join(exportDir, 'no-such-folder', 'x.png'))
+await page.locator('.dialog').waitFor()
+assert.match(await dialogText(), /could not be exported/i, 'a save that fails should say so')
+await page.locator('.dialog').getByRole('button', { name: 'OK', exact: true }).click()
+const folderAsName = path.join(exportDir, 'a-folder.png')
+fs.mkdirSync(folderAsName)
+await exportAs('PNG', 'png', 'unused', folderAsName)
+await page.locator('.dialog').waitFor()
+assert.match(await dialogText(), /could not be exported/i, 'a save onto a folder should say so')
+await page.locator('.dialog').getByRole('button', { name: 'OK', exact: true }).click()
+assert.deepEqual(fs.readdirSync(exportDir).sort(), [...filesBefore, 'a-folder.png', 'slow.png'].filter((f, i, all) => all.indexOf(f) === i).sort(), 'no half-written or temporary file should be left')
+assert.equal(fs.statSync(folderAsName).isDirectory(), true, 'what was already there should be left as it was')
+await eventually(async () => (await exportEntry()) === false, 'a failed export should not leave the menu greyed out')
+await app.close()
+fs.rmSync(exportFile, { force: true })
+fs.rmSync(exportDir, { recursive: true, force: true })
 
 // Migration: a version 1 project (no task tables) opens, upgrades and keeps a backup.
 const legacy = path.join(os.tmpdir(), `aekumi-legacy-${Date.now()}.aekumi`)

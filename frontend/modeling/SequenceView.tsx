@@ -991,7 +991,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   )
 
   return (
-    <section className="diagram" data-picked={picked.length}>
+    <section className="diagram" data-picked={picked.length} data-diagram-id={diagramId}>
       <header className="toolbar">
         <button className="button button-add" aria-haspopup="menu" onClick={(e) => setMenu({ ...below(e.currentTarget), items: addItems() })}>
           <PlusIcon />
