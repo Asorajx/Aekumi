@@ -3,15 +3,17 @@ import { allowedRelationshipTypes } from '../../shared/relationshipRules'
 import { ChevronRightIcon } from '../components/icons'
 import { NOTE_STYLES, STEREOTYPES } from '../../shared/schema'
 import type { NoteStyle } from '../../shared/schema'
-import { canReverse, reverseRelationship, setNoteStyle, setNoteText, setRelationshipType, setStereotype, setTechnology, updateElement, updateFragment, updateLine, updateRelationship, useModel } from '../core/model'
+import { canReverse, reverseRelationship, setMessageKind, setMessageOperation, setNoteStyle, setNoteText, setRelationshipType, setStereotype, setTechnology, updateElement, updateFragment, updateLine, updateMessage, updateRelationship, useModel } from '../core/model'
 import type { RelationshipText } from '../core/model'
 import { lineKey } from '../core/reducer'
 import { usePicked } from '../core/selection'
 import { diagramsWith, tasksWith } from '../core/usage'
+import { formatOperation } from './attributeText'
 import { KIND_LABELS } from './lineEnds'
 import { lineOf } from './lineStyle'
 import type { DrawnLine } from './lineStyle'
 import { TYPE_LABELS, USE_CASE_LABELS } from './nodes'
+import { labelOf } from './sequence'
 
 
 /* =========================
@@ -229,6 +231,54 @@ function FragmentSection({ id, diagramId }: { id: string; diagramId: string }) {
 
 
 /* =========================
+   A message
+   ========================= */
+
+const MESSAGE_KINDS = [['call', 'Call'], ['async', 'Asynchronous'], ['return', 'Return']] as const
+
+// The words of a message, its kind, the operation it calls, and the lifelines it joins.
+function MessageSection({ id, diagramId }: { id: string; diagramId: string }) {
+  const { diagrams, elements } = useModel()
+  const message = diagrams[diagramId]?.messages?.find((m) => m.id === id)
+  if (!message) return null
+  const receiver = elements[message.to]
+  const operations = receiver?.type === 'class' ? receiver.properties.operations : []
+  const name = (elementId: string) => elements[elementId]?.name ?? 'None'
+
+  // A call to an operation keeps its name when the field is left empty, as on the diagram.
+  const saveText = (text: string) => {
+    const value = text.trim()
+    if (value || !message.operationId) updateMessage(diagramId, id, value)
+  }
+
+  return (
+    <>
+      <div className="section-label">Message</div>
+      <Field label="Text" value={labelOf(message, operations)} onCommit={saveText} />
+      <label>
+        Kind
+        <select value={message.kind} onChange={(e) => setMessageKind(diagramId, id, e.target.value as typeof message.kind)}>
+          {MESSAGE_KINDS.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+        </select>
+      </label>
+      {message.kind !== 'return' && receiver?.type === 'class' && (
+        <label>
+          Operation
+          <select value={message.operationId ?? ''} onChange={(e) => setMessageOperation(diagramId, id, e.target.value)}>
+            {!message.operationId && <option value="" disabled>Choose</option>}
+            {operations.map((o) => <option key={o.id} value={o.id}>{formatOperation({ ...o, visibility: undefined })}</option>)}
+          </select>
+        </label>
+      )}
+      <p className="panel-ends">
+        {name(message.from)} → {name(message.to)}
+      </p>
+    </>
+  )
+}
+
+
+/* =========================
    Properties panel
    ========================= */
 
@@ -250,8 +300,10 @@ export default function PropertiesPanel({ diagramId, onShowElement, onOpenTask }
         <RelationshipSection key={one.id} id={one.id} diagramId={diagramId} />
       ) : one.kind === 'fragment' ? (
         <FragmentSection key={one.id} id={one.id} diagramId={diagramId} />
+      ) : one.kind === 'message' ? (
+        <MessageSection key={one.id} id={one.id} diagramId={diagramId} />
       ) : (
-        <div className="section-label">{one.kind === 'message' ? 'Message' : 'Activation bar'}</div>
+        <div className="section-label">Activation bar</div>
       )}
     </aside>
   )

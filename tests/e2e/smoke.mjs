@@ -1227,15 +1227,17 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
 // what is inside.
 {
   const fragments = page.locator('.seq-fragment')
+  // They are drawn largest first with the picked one last, so a fragment is found by the order it was made in.
+  const fragmentAt = (i) => page.locator(`.seq-fragment[data-number="${i}"]`)
   const messages = page.locator('.seq-message')
   const addFragmentOf = async (kind) => {
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Fragment', exact: true }).click()
     await page.getByRole('menuitem', { name: kind, exact: true }).click()
   }
-  const box = (i) => fragments.nth(i).locator('.seq-fragment-box').evaluate((el) => ({ x: Number(el.getAttribute('x')), y: Number(el.getAttribute('y')), width: Number(el.getAttribute('width')), height: Number(el.getAttribute('height')) }))
-  const screenBox = (i) => fragments.nth(i).locator('.seq-fragment-box').boundingBox()
-  const dividerY = (i) => fragments.nth(i).locator('.seq-fragment-else').evaluate((el) => Number(el.getAttribute('y1')))
+  const box = (i) => fragmentAt(i).locator('.seq-fragment-box').evaluate((el) => ({ x: Number(el.getAttribute('x')), y: Number(el.getAttribute('y')), width: Number(el.getAttribute('width')), height: Number(el.getAttribute('height')) }))
+  const screenBox = (i) => fragmentAt(i).locator('.seq-fragment-box').boundingBox()
+  const dividerY = (i) => fragmentAt(i).locator('.seq-fragment-else').evaluate((el) => Number(el.getAttribute('y1')))
   const messageYs = async () => (await messages.evaluateAll((els) => els.map((el) => el.querySelector('.seq-arrow').getAttribute('d')))).map((d) => Number(d.match(/M[-\d.]+,([-\d.]+)/)[1]))
   const scaleOf = async () => (await screenBox(0)).width / (await box(0)).width
   const dragBy = async (from, dx, dy, steps = 10) => {
@@ -1252,7 +1254,7 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
     const b = await screenBox(i)
     return { x: b.x + b.width * fraction, y: b.y }
   }
-  const text = (i) => fragments.nth(i).locator('text').allTextContents()
+  const text = (i) => fragmentAt(i).locator('text').allTextContents()
 
   // An alt wraps the two messages that are picked, and its condition is typed in at once.
   await page.keyboard.press('Escape')
@@ -1270,17 +1272,17 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
   const wrapped = await box(0)
   assert.ok(ys.every((y) => y > wrapped.y && y < wrapped.y + wrapped.height), 'the fragment should wrap the messages that were picked')
   assert.deepEqual(await messageYs(), ys, 'adding a fragment should not move the messages')
-  assert.equal(await fragments.nth(0).evaluate((el) => el.classList.contains('selected')), true, 'the new fragment should be picked')
+  assert.equal(await fragmentAt(0).evaluate((el) => el.classList.contains('selected')), true, 'the new fragment should be picked')
   const scale = await scaleOf()
 
   // The condition is edited by double-clicking the tab, and the text of the second part by double-clicking it.
   await page.keyboard.press('Escape')
-  await fragments.nth(0).locator('.seq-fragment-tab').dblclick()
+  await fragmentAt(0).locator('.seq-fragment-tab').dblclick()
   await page.getByLabel('Condition', { exact: true }).fill('sold out')
   assert.ok(!(await text(0)).includes('[in stock]'), 'the condition that is being typed in should not be drawn as well')
   await page.keyboard.press('Enter')
   await eventually(async () => (await text(0)).includes('[sold out]'), 'double-clicking the tab should edit the condition')
-  const elseText = await centre(fragments.nth(0).locator('text', { hasText: '[else]' }))
+  const elseText = await centre(fragmentAt(0).locator('text', { hasText: '[else]' }))
   await page.mouse.dblclick(elseText.x, elseText.y)
   await page.getByLabel('Else condition').fill('in stock')
   await page.keyboard.press('Enter')
@@ -1303,7 +1305,7 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
   assert.equal((await box(0)).y, before.y, 'Escape should stop the drag')
 
   // Resized by its handles, never below the least size.
-  await fragments.nth(0).locator('.seq-fragment-tab').click()
+  await fragmentAt(0).locator('.seq-fragment-tab').click()
   const handles = page.locator('.seq-fragment.selected .seq-size')
   assert.equal(await handles.count(), 8, 'a picked fragment has a handle on each corner and side')
   await dragBy(await centre(handles.nth(7)), 40 * scale, 30 * scale)
@@ -1321,7 +1323,7 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
   await eventually(async () => (await box(0)).width === before.width, 'Undo should put the size back again')
 
   // The dividing line of an alt is dragged up and down, and stays a least part from the top and bottom.
-  const line = () => centre(fragments.nth(0).locator('.seq-fragment-else-hit'))
+  const line = () => centre(fragmentAt(0).locator('.seq-fragment-else-hit'))
   const lineBefore = await dividerY(0)
   await dragBy(await line(), 0, -5000 * scale, 6)
   await page.mouse.up()
@@ -1347,7 +1349,7 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
   await eventually(async () => (await fragments.count()) === 3, 'a loop and an opt should be added')
   assert.deepEqual(await text(1), ['loop', '[each item]'])
   assert.deepEqual(await text(2), ['opt'])
-  assert.equal(await fragments.nth(1).locator('.seq-fragment-else').count(), 0, 'a loop has no dividing line')
+  assert.equal(await fragmentAt(1).locator('.seq-fragment-else').count(), 0, 'a loop has no dividing line')
   assert.notEqual((await box(1)).y, (await box(2)).y, 'fragments added one after the other should not lie exactly over each other')
 
   // Ctrl+A picks fragments as well, and dragging one of several that are picked moves all of them, the messages as well.
@@ -1373,25 +1375,25 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
   await dragBy(start, b1.x + b1.width * 0.5 - start.x, b1.y + b1.height * 0.5 - start.y)
   await page.mouse.up()
   await page.waitForTimeout(150)
-  assert.equal(await fragments.nth(1).evaluate((el) => el.classList.contains('selected')), false, 'a box that holds only part of a fragment should not pick it')
+  assert.equal(await fragmentAt(1).evaluate((el) => el.classList.contains('selected')), false, 'a box that holds only part of a fragment should not pick it')
   await page.keyboard.press('Escape')
   await dragBy(start, b1.x + b1.width + 30 - start.x, b1.y + b1.height + 30 - start.y)
   await page.mouse.up()
-  await eventually(async () => await fragments.nth(1).evaluate((el) => el.classList.contains('selected')), 'a box that holds the whole of a fragment should pick it')
+  await eventually(async () => await fragmentAt(1).evaluate((el) => el.classList.contains('selected')), 'a box that holds the whole of a fragment should pick it')
 
   // Deleting a fragment leaves what is inside it, and Undo brings it back.
   await page.keyboard.press('Escape')
-  await fragments.nth(2).locator('.seq-fragment-tab').click()
+  await fragmentAt(2).locator('.seq-fragment-tab').click()
   await page.keyboard.press('Delete')
   await eventually(async () => (await fragments.count()) === 2, 'Delete should take the fragment that is picked')
   assert.equal(await messages.count(), 2, 'the messages should stay when a fragment is deleted')
   await menuClick('undo')
   await eventually(async () => (await fragments.count()) === 3, 'one Undo should bring the fragment back')
   // The right-click menu of a fragment.
-  await fragments.nth(2).locator('.seq-fragment-tab').click({ button: 'right' })
+  await fragmentAt(2).locator('.seq-fragment-tab').click({ button: 'right' })
   assert.deepEqual(await menuShape(), ['Edit condition', '-', 'Delete'], 'the menu of an opt')
   await page.keyboard.press('Escape')
-  await fragments.nth(0).locator('.seq-fragment-tab').click({ button: 'right' })
+  await fragmentAt(0).locator('.seq-fragment-tab').click({ button: 'right' })
   assert.deepEqual(await menuShape(), ['Edit condition', 'Edit else condition', '-', 'Delete'], 'the menu of an alt')
   await page.getByRole('menuitem', { name: /^Delete/ }).click()
   await eventually(async () => (await fragments.count()) === 2, 'Delete in the menu should take the fragment')
@@ -1403,14 +1405,14 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
   {
     const panel = page.locator('aside.properties[aria-label="Properties"]')
     await page.keyboard.press('Escape')
-    await fragments.nth(0).locator('.seq-fragment-tab').click()
+    await fragmentAt(0).locator('.seq-fragment-tab').click()
     await panel.getByText('Alt fragment', { exact: true }).waitFor()
     assert.equal(await panel.getByLabel('Condition', { exact: true }).inputValue(), 'sold out')
     await panel.getByLabel('Condition', { exact: true }).fill('in stock')
     await eventually(async () => (await text(0)).includes('[in stock]'), 'typing the condition in the panel should change the fragment')
     await panel.getByLabel('Else condition').fill('sold out')
     await eventually(async () => (await text(0)).includes('[sold out]'), 'typing the else condition in the panel should change the fragment')
-    await fragments.nth(1).locator('.seq-fragment-tab').click()
+    await fragmentAt(1).locator('.seq-fragment-tab').click()
     await panel.getByText('Loop fragment', { exact: true }).waitFor()
     assert.equal(await panel.getByLabel('Else condition').count(), 0, 'a loop has no second condition')
   }
@@ -1419,12 +1421,60 @@ await eventually(async () => (await messageLine()) === lineBefore, 'the move sho
 
   // Only the alt is kept, and the file holds it.
   await page.keyboard.press('Escape')
-  await fragments.nth(2).locator('.seq-fragment-tab').click()
+  await fragmentAt(2).locator('.seq-fragment-tab').click()
   await withShift(await topEdge(1))
   await page.keyboard.press('Delete')
   await eventually(async () => (await fragments.count()) === 1, 'the loop and the opt should be deleted')
   assert.equal(await messages.count(), 2)
   await page.keyboard.press('Escape')
+
+  // A fragment inside another, sharing its top and left edges, so both tabs are in the same corner. The smaller is drawn on top, the picked one
+  // is drawn last, and both can be picked and edited.
+  {
+    const order = () => fragments.evaluateAll((els) => els.map((el) => el.dataset.number))
+    const tabText = (i) => fragmentAt(i).locator('text').allTextContents()
+    await page.mouse.click((await centre(messages.nth(0).locator('.seq-hit'))).x, (await centre(messages.nth(0).locator('.seq-hit'))).y)
+    await addFragmentOf('Opt')
+    await page.getByLabel('Condition', { exact: true }).fill('inner')
+    await page.keyboard.press('Enter')
+    await eventually(async () => (await fragments.count()) === 2, 'the inner fragment should be added')
+    const outer = await box(0)
+    const inner = await box(1)
+    assert.ok(inner.x === outer.x && inner.y === outer.y && inner.height < outer.height, 'the inner fragment should share the top left corner and be smaller')
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await order(), ['0', '1'], 'the larger fragment should be drawn first and the smaller on top')
+
+    // Pressing the shared corner picks the one on top, and the border where only the larger one is picks the larger one, which is then drawn last.
+    await fragmentAt(1).locator('.seq-fragment-tab').click()
+    await eventually(async () => (await fragmentAt(1).evaluate((el) => el.classList.contains('selected'))), 'the smaller fragment should be picked by its tab')
+    await page.keyboard.press('Escape')
+    const bottom = await screenBox(0)
+    await page.mouse.click(bottom.x + bottom.width * 0.7, bottom.y + bottom.height)
+    await eventually(async () => (await fragmentAt(0).evaluate((el) => el.classList.contains('selected'))), 'the larger fragment should be picked by its bottom border')
+    assert.deepEqual(await order(), ['1', '0'], 'the picked fragment should be drawn last')
+
+    // The larger one is on top now, so its tab can be edited, and when it is left the smaller one can be edited too.
+    await fragmentAt(0).locator('.seq-fragment-tab').dblclick()
+    await page.getByLabel('Condition', { exact: true }).fill('outer')
+    await page.keyboard.press('Enter')
+    await eventually(async () => (await tabText(0)).includes('[outer]'), 'the larger fragment should be edited')
+    await page.keyboard.press('Escape')
+    await fragmentAt(1).locator('.seq-fragment-tab').dblclick()
+    await page.getByLabel('Condition', { exact: true }).fill('inner two')
+    await page.keyboard.press('Enter')
+    await eventually(async () => (await tabText(1)).includes('[inner two]'), 'the smaller fragment should be edited')
+    assert.ok((await tabText(0)).includes('[outer]'), 'editing the smaller fragment should leave the larger as it was')
+    await page.keyboard.press('Escape')
+    await fragmentAt(1).locator('.seq-fragment-tab').click()
+    await page.keyboard.press('Delete')
+    await eventually(async () => (await fragments.count()) === 1, 'the inner fragment should be deleted')
+    await page.keyboard.press('Escape')
+    await fragmentAt(0).locator('.seq-fragment-tab').dblclick()
+    await page.getByLabel('Condition', { exact: true }).fill('in stock')
+    await page.keyboard.press('Enter')
+    await eventually(async () => (await tabText(0)).includes('[in stock]'), 'the larger fragment has its condition back')
+    await page.keyboard.press('Escape')
+  }
 }
 // The properties panel says what kind of thing a picked message or bar is.
 await page.getByRole('button', { name: 'Properties', exact: true }).click()
@@ -1434,6 +1484,25 @@ await page.getByRole('button', { name: 'Properties', exact: true }).click()
   await page.locator('.seq-message').first().click({ force: true })
   await panel.getByText('Message', { exact: true }).waitFor()
   assert.equal(await panel.getByText('Nothing selected').count(), 0, 'a picked message should not say nothing is selected')
+  // Its words, its kind, its operation and the lifelines it joins are in the panel, and changing them is one Undo step.
+  {
+    const words = panel.getByLabel('Text', { exact: true })
+    const before = await words.inputValue()
+    assert.ok(before.length > 0, 'the panel should show the words of the message')
+    assert.match(await panel.locator('.panel-ends').innerText(), /^\S.* → \S.*$/, 'the panel should say which lifelines the message joins')
+    assert.equal(await panel.getByLabel('Kind').inputValue(), 'call')
+    await words.fill(`${before}X`)
+    await page.keyboard.press('Enter')
+    await eventually(async () => (await page.locator('.seq-message').first().textContent()).includes(`${before}X`), 'the words should change on the diagram')
+    await menuClick('undo')
+    await eventually(async () => !(await page.locator('.seq-message').first().textContent()).includes(`${before}X`), 'Undo should put the words back')
+    await page.locator('.seq-message').first().click({ force: true })
+    await panel.getByLabel('Kind').selectOption('async')
+    await eventually(async () => (await page.locator('.seq-message.async').count()) === 1 || (await panel.getByLabel('Kind').inputValue()) === 'async', 'the kind should change')
+    await menuClick('undo')
+    await page.locator('.seq-message').first().click({ force: true })
+    await eventually(async () => (await panel.getByLabel('Kind').inputValue()) === 'call', 'Undo should put the kind back')
+  }
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Add activation bar', exact: true }).click()

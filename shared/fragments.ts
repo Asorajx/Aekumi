@@ -66,3 +66,15 @@ export const moveFragment = (fragment: Fragment, dx: number, dy: number): Fragme
 // Whether the whole of a fragment is inside a box, which is when a box dragged over empty space picks it.
 export const enclosedBy = (fragment: Fragment, area: Box) =>
   fragment.left >= area.left && fragment.right <= area.right && fragment.top >= area.top && fragment.bottom <= area.bottom
+
+// The order fragments are drawn in, the first at the bottom. The largest is drawn first and the smaller ones on top of it, so a fragment inside
+// another is never covered by it. A picked fragment is drawn last, so it can always be reached. Fragments of the same size stay in the
+// order they were made.
+export function drawingOrder<T extends Box & { id: string }>(fragments: T[], picked: string[]): T[] {
+  const area = (f: Box) => (f.right - f.left) * (f.bottom - f.top)
+  const rank = (f: T) => (picked.includes(f.id) ? 1 : 0)
+  return fragments
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => rank(a.f) - rank(b.f) || (rank(a.f) ? a.i - b.i : area(b.f) - area(a.f) || a.i - b.i))
+    .map(({ f }) => f)
+}

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Operation, Snapshot } from '../../../../shared/schema'
-import { addDiagram, addMessage, getModel, loadModel, placeElement, reconnectMessage, redo, setMessageKind, undo, updateMessage } from '../../../../frontend/core/model'
+import { addDiagram, addMessage, getModel, loadModel, placeElement, reconnectMessage, redo, setMessageKind, setMessageOperation, undo, updateMessage } from '../../../../frontend/core/model'
 import { currentToast } from '../../../../frontend/core/toast'
 
 
@@ -182,5 +182,46 @@ describe('a call that changes kind or receiver', () => {
     reconnectMessage(id, messagesOf(id)[0].id, 'to', 'other')
     expect(messagesOf(id)[0].operationId).toBe('o1')
     expect(operationsOf('other')).toHaveLength(1)
+  })
+})
+
+
+/* =========================
+   Choosing the operation of a call
+   ========================= */
+
+describe('choosing the operation of a call', () => {
+  const unlinked = () => {
+    const id = sequence()
+    addMessage(id, { from: 'page', to: 'shop', text: 'pay' })
+    return id
+  }
+
+  it('joins a call that has none to one of the operations of the class it calls, as one undo step', () => {
+    const id = unlinked()
+    setMessageOperation(id, messagesOf(id)[0].id, 'p2')
+    expect(messagesOf(id)[0].operationId).toBe('p2')
+    undo()
+    expect(messagesOf(id)[0].operationId).toBeUndefined()
+    redo()
+    expect(messagesOf(id)[0].operationId).toBe('p2')
+  })
+
+  it('can change the operation of a call that is joined to one', () => {
+    const id = unlinked()
+    setMessageOperation(id, messagesOf(id)[0].id, 'p2')
+    setMessageOperation(id, messagesOf(id)[0].id, 'p1')
+    expect(messagesOf(id)[0].operationId).toBe('p1')
+  })
+
+  it('is refused for an operation of another class, one that is not there, and a return', () => {
+    const id = unlinked()
+    const message = messagesOf(id)[0].id
+    setMessageOperation(id, message, 'o1')
+    setMessageOperation(id, message, 'nobody')
+    expect(messagesOf(id)[0].operationId).toBeUndefined()
+    setMessageKind(id, message, 'return')
+    setMessageOperation(id, message, 'p1')
+    expect(messagesOf(id)[0].operationId).toBeUndefined()
   })
 })

@@ -797,6 +797,16 @@ export function updateMessage(diagramId: string, messageId: string, text: string
   }), extra)
 }
 
+// Joins a call to one of the operations of the class it calls. It is how a call whose name several operations have is joined to one.
+export function setMessageOperation(diagramId: string, messageId: string, operationId: string) {
+  const messages = model.diagrams[diagramId].messages ?? []
+  const message = messages.find((m) => m.id === messageId)
+  const receiver = message && model.elements[message.to]
+  if (!message || message.kind === 'return' || message.operationId === operationId || receiver?.type !== 'class') return
+  if (!receiver.properties.operations.some((o) => o.id === operationId)) return
+  saveMessages(diagramId, messages.map((m) => (m.id === messageId ? { ...m, operationId } : m)))
+}
+
 // Moves a message up or down. The order of the messages, and the bars on the lifelines, follow.
 export function moveMessage(diagramId: string, messageId: string, height: number) {
   const y = onGrid(height)

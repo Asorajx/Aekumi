@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Snapshot } from '../../../../shared/schema'
-import { MIN_HEIGHT, MIN_PART, MIN_WIDTH } from '../../../../shared/fragments'
+import { drawingOrder, MIN_HEIGHT, MIN_PART, MIN_WIDTH } from '../../../../shared/fragments'
 import { addBar, addDiagram, addFragment, addMessage, deleteSequenceItems, getModel, loadModel, nudgeSequence, placeElement, redo, undo, updateFragment } from '../../../../frontend/core/model'
 
 
@@ -203,5 +203,38 @@ describe('moving picked things together', () => {
     const before = fragmentsOf(id)
     nudgeSequence(id, { bars: [], messages: [], fragments: [other] }, 0, 50)
     expect(fragmentsOf(id)[0]).toEqual(before[0])
+  })
+})
+
+
+/* =========================
+   The order fragments are drawn in
+   ========================= */
+
+describe('the order fragments are drawn in', () => {
+  const frag = (id: string, left: number, right: number, top: number, bottom: number) => ({ id, left, right, top, bottom })
+  const big = frag('big', 0, 400, 0, 300)
+  const small = frag('small', 50, 200, 50, 150)
+  const middle = frag('middle', 20, 300, 20, 200)
+
+  it('draws the largest first, so a smaller one inside it is on top and can be reached', () => {
+    expect(drawingOrder([small, big, middle], []).map((f) => f.id)).toEqual(['big', 'middle', 'small'])
+  })
+
+  it('draws a picked fragment last, so it can be reached wherever it overlaps', () => {
+    expect(drawingOrder([small, big, middle], ['big']).map((f) => f.id)).toEqual(['middle', 'small', 'big'])
+  })
+
+  it('keeps the order they were made in for fragments of the same size, and for several picked ones', () => {
+    const a = frag('a', 0, 100, 0, 100)
+    const b = frag('b', 200, 300, 0, 100)
+    expect(drawingOrder([a, b], []).map((f) => f.id)).toEqual(['a', 'b'])
+    expect(drawingOrder([b, a, big], ['b', 'a']).map((f) => f.id)).toEqual(['big', 'b', 'a'])
+  })
+
+  it('does not change the list it is given', () => {
+    const list = [small, big]
+    drawingOrder(list, [])
+    expect(list.map((f) => f.id)).toEqual(['small', 'big'])
   })
 })

@@ -20,6 +20,7 @@ const CURSORS: Record<FragmentHandle, string> = { n: 'ns-resize', s: 'ns-resize'
 type Props = {
   fragment: Fragment
   picked: boolean
+  number: number // Where it came in the order they were made, which is not the order they are drawn in.
   onPress: (event: React.PointerEvent) => void // Pressing the border or the tab, which picks it and moves it.
   onElse: (event: React.PointerEvent) => void // Pressing the dividing line of an alt.
   onSize: (handle: FragmentHandle, event: React.PointerEvent) => void
@@ -31,7 +32,7 @@ type Props = {
 // A fragment on a sequence diagram: a box with its keyword in a tab in the top left corner and its condition beside it. An alt has a dashed
 // line across it, with the condition of its second part under the line. Only the border, the tab and the dividing line can be pressed, so the
 // messages and bars inside stay easy to reach.
-export default function FragmentShape({ fragment: f, picked, onPress, onElse, onSize, onEdit, onMenu, editing }: Props) {
+export default function FragmentShape({ fragment: f, picked, number, onPress, onElse, onSize, onEdit, onMenu, editing }: Props) {
   const width = f.right - f.left
   const height = f.bottom - f.top
   const tab = TAB_WIDTH[f.kind]
@@ -45,7 +46,7 @@ export default function FragmentShape({ fragment: f, picked, onPress, onElse, on
   const press = { onPointerDown: onPress, onDoubleClick: () => onEdit('condition'), onContextMenu: onMenu }
 
   return (
-    <g className={`seq-fragment${picked ? ' selected' : ''}`} data-fragment={f.id} data-kind={f.kind}>
+    <g className={`seq-fragment${picked ? ' selected' : ''}`} data-fragment={f.id} data-number={number} data-kind={f.kind}>
       <rect className="seq-fragment-box" x={f.left} y={f.top} width={width} height={height} />
       <rect className="seq-fragment-edge" x={f.left} y={f.top} width={width} height={height} {...press} />
       <polygon className="seq-fragment-tab" points={`${f.left},${f.top} ${f.left + tab},${f.top} ${f.left + tab},${f.top + TAB_HEIGHT - 8} ${f.left + tab - 8},${f.top + TAB_HEIGHT} ${f.left},${f.top + TAB_HEIGHT}`} {...press} />

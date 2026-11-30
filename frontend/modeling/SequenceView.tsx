@@ -8,7 +8,7 @@ import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
   addBar, addClass, addElement, addMessage, deleteMessage, addFragment, deleteSequenceItems, getModel, nudgeSequence, reconnectMessage, updateFragment, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
-import { enclosedBy, MIN_HEIGHT, MIN_PART, MIN_WIDTH, tidyFragment, wrapBox } from '../../shared/fragments'
+import { drawingOrder, enclosedBy, MIN_HEIGHT, MIN_PART, MIN_WIDTH, tidyFragment, wrapBox } from '../../shared/fragments'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
 import { useGrid } from '../core/viewSettings'
@@ -851,11 +851,12 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         })}
 
         {/* The fragments are over the lifelines, so what is written in them can be reached, and under the bars and messages. */}
-        {fragments.map((f) => (
+        {drawingOrder(fragments, selected).map((f) => (
           <FragmentShape
             key={f.id}
             fragment={f}
             picked={selected.includes(f.id)}
+            number={(diagram.fragments ?? []).findIndex((x) => x.id === f.id)}
             onPress={(e) => startFragment(f.id, e)}
             onElse={(e) => startElse(f.id, e)}
             onSize={(handle, e) => startFragmentSize(f.id, handle, e)}
