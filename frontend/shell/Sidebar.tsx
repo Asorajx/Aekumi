@@ -5,7 +5,7 @@ import {
   ScreenIcon, SearchIcon, UseCaseIcon,
 } from '../components/icons'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
-import { DIAGRAM_TYPES } from '../../shared/schema'
+import { DIAGRAM_TYPES, isNote } from '../../shared/schema'
 import type { ElementType } from '../../shared/schema'
 import { createFromItems } from '../modeling/derivedActions'
 import { usageItem } from '../modeling/usageItems'
@@ -22,7 +22,8 @@ type IconComponent = typeof ClassIcon
 
 // A picture of what each element is, so a diagram is not mistaken for a thing in it. The pictures of the diagrams are with their views.
 
-const ELEMENT_ICONS: Record<ElementType, IconComponent> = {
+// A note is only on its diagram, so the sidebar never lists one and has no picture for it.
+const ELEMENT_ICONS: Record<Exclude<ElementType, 'note'>, IconComponent> = {
   class: ClassIcon,
   actor: ActorIcon,
   use_case: UseCaseIcon,
@@ -174,9 +175,10 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
 
   // The folders to show. A folder whose own name matches shows everything in it, and otherwise only the matches.
   const placed = new Set(Object.values(diagrams).flatMap((d) => d.nodes.map((n) => n.elementId)))
+  const listed = (e: string) => elements[e] && !isNote(elements[e])
   const folders = [
-    ...Object.values(diagrams).map((d) => ({ id: d.id, ids: d.nodes.map((n) => n.elementId).filter((e) => elements[e]), own: matches(d.name) })),
-    { id: LOOSE, ids: Object.keys(elements).filter((e) => !placed.has(e)), own: false },
+    ...Object.values(diagrams).map((d) => ({ id: d.id, ids: d.nodes.map((n) => n.elementId).filter(listed), own: matches(d.name) })),
+    { id: LOOSE, ids: Object.keys(elements).filter((e) => !placed.has(e) && listed(e)), own: false },
   ]
     .map((f) => ({ ...f, shown: f.own ? f.ids : f.ids.filter((e) => matches(elements[e].name)) }))
     .filter((f) => (f.id === LOOSE ? f.shown.length > 0 : !q || f.own || f.shown.length > 0))
@@ -198,7 +200,7 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
       }}
     >
       <button className="row-main" onClick={() => onSelect(elementId, folderId || undefined)}>
-        <RowLabel icon={ELEMENT_ICONS[elements[elementId].type]} name={elements[elementId].name} />
+        <RowLabel icon={ELEMENT_ICONS[elements[elementId].type as keyof typeof ELEMENT_ICONS]} name={elements[elementId].name} />
       </button>
     </li>
   )

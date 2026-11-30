@@ -28,6 +28,9 @@ export const ClassProps = z.object({
 export const ArchProps = z.object({ technology: z.string() })
 // Actors, use cases and system boundaries have nothing but a name.
 export const UseCaseProps = z.object({})
+// A note is a piece of text on one diagram, with a border, or without one as a text box. The text can have line breaks.
+export const NOTE_STYLES = ['note', 'text'] as const
+export const NoteProps = z.object({ text: z.string(), style: z.enum(NOTE_STYLES) })
 
 
 /* =========================
@@ -49,6 +52,7 @@ export const Element = z.union([
   z.object({ ...elementBase, type: z.literal('class'), properties: ClassProps }),
   z.object({ ...elementBase, type: z.enum(ARCH_TYPES), properties: ArchProps }),
   z.object({ ...elementBase, type: z.enum(USE_CASE_TYPES), properties: UseCaseProps }),
+  z.object({ ...elementBase, type: z.literal('note'), properties: NoteProps }),
 ])
 
 // Where a line meets a node when the user placed it themselves: a side, and how far along it (0 to 1).
@@ -166,6 +170,7 @@ export type Operation = z.infer<typeof Operation>
 export type Visibility = (typeof VISIBILITIES)[number]
 export type Stereotype = (typeof STEREOTYPES)[number]
 export type ClassProps = z.infer<typeof ClassProps>
+export type NoteStyle = (typeof NOTE_STYLES)[number]
 export type Element = z.infer<typeof Element>
 export type Anchor = z.infer<typeof Anchor>
 export type Relationship = z.infer<typeof Relationship>
@@ -207,6 +212,9 @@ export type Op =
   | { t: 'nodeDelete'; diagramId: string; elementId: string }
   | { t: 'line'; line: DiagramLine }
   | { t: 'lineDelete'; diagramId: string; relationshipId: string }
+
+// A note belongs to the one diagram it is on. It is not a part of the model: no usage, no task, no line and no export.
+export const isNote = (element: { type: string }) => element.type === 'note'
 
 // Which family an element type is in.
 export const isArchType = (type: ElementType): type is ArchType => (ARCH_TYPES as readonly string[]).includes(type)

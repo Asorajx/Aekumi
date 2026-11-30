@@ -513,6 +513,120 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
 
 
 /* =========================
+   Note Node
+   ========================= */
+
+/* A note starts out 200 wide. A size given by hand replaces this, and the box stretches to fill it. */
+.react-flow__node-note {
+  display: flex;
+  width: 200px;
+}
+
+.note-node {
+  flex: 1;
+  min-width: 160px;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-node);
+  color: var(--text);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+/* A note is a soft copper tint with its top right corner folded over, so it is not taken for a class. The shape is drawn on a layer of
+   its own behind the text, so the box, its selection ring and its resize handles stay rectangular. The fold is the same size at every
+   size of note. */
+.note-node.note {
+  --note-fill: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --note-flap: color-mix(in srgb, var(--accent) 24%, var(--surface));
+  --note-edge: var(--accent-ring);
+  --note-fold: 16px;
+  position: relative;
+}
+
+/* The outline is the whole shape in the edge colour, and the fill is the same shape one pixel in, so the edge follows the slanted side too. */
+.note-shape {
+  position: absolute;
+  inset: -1px;
+  background: var(--note-edge);
+  clip-path: polygon(0 0, calc(100% - var(--note-fold)) 0, 100% var(--note-fold), 100% 100%, 0 100%);
+  pointer-events: none;
+}
+
+.note-shape::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  background: var(--note-fill);
+  clip-path: polygon(0 0, calc(100% - var(--note-fold) + 0.6px) 0, 100% calc(var(--note-fold) - 0.6px), 100% 100%, 0 100%);
+}
+
+/* The turned-over corner, a triangle in the edge colour with a darker fill inside it. */
+.note-node.note::before,
+.note-node.note::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: var(--note-fold);
+  height: var(--note-fold);
+  pointer-events: none;
+}
+
+.note-node.note::before {
+  background: var(--note-edge);
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
+}
+
+.note-node.note::after {
+  background: var(--note-flap);
+  clip-path: polygon(1px 2.4px, 1px calc(100% - 1px), calc(100% - 2.4px) calc(100% - 1px));
+}
+
+/* The text stays clear of the fold: a small block in the corner makes the first lines wrap round it. */
+.note-node.note .note-text::before {
+  content: "";
+  float: right;
+  width: calc(var(--note-fold) - var(--space-3) + var(--space-1));
+  height: calc(var(--note-fold) - var(--space-2) + var(--space-1));
+}
+
+/* A text box has no border, so an empty one, or a picked one, shows where it is. */
+.note-node.text:hover:not(.selected),
+.note-node.text.empty:not(.selected) {
+  border-style: dashed;
+  border-color: var(--node-border);
+}
+
+.note-node.selected {
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* The text keeps its line breaks, wraps at the width of the box, and is never cut off. */
+.note-text {
+  position: relative; /* Above the shape drawn behind it. */
+  min-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-input {
+  min-height: 20px;
+  outline: none;
+  caret-color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.note-input::selection {
+  background: var(--accent-soft);
+}
+
+
+/* =========================
    Editing on the Node
    ========================= */
 

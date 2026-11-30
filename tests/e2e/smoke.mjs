@@ -17,7 +17,9 @@ const eventually = async (check, message) => {
     if (await check()) return
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  assert.fail(message)
+  // Keys and clicks only work in a window that is visible and has the focus, so a failure says whether this one did.
+  const window = await page?.evaluate(() => `window focused: ${document.hasFocus()}, visibility: ${document.visibilityState}`).catch(() => 'window state unknown')
+  assert.fail(`${message} (${window})`)
 }
 
 const file = path.join(os.tmpdir(), `aekumi-smoke-${Date.now()}.aekumi`)
@@ -416,6 +418,11 @@ await page.mouse.move(datastore.x, datastore.y)
 await page.mouse.down()
 await page.mouse.move(datastore.x + 350, datastore.y + 200, { steps: 15 })
 await page.mouse.up()
+await eventually(async () => {
+  const a = await nodeOf('New container').boundingBox()
+  const b = await nodeOf('New datastore').boundingBox()
+  return b.x >= a.x + a.width || b.y >= a.y + a.height
+}, 'the datastore should have been dragged clear of the container')
 
 await nodeOf('New container').click()
 await nodeOf('New container').locator('.arch-technology').dblclick()
@@ -698,6 +705,15 @@ await page.keyboard.press('Delete')
 await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 1, 'Delete should remove the selected line')
 await menuClick('undo')
 await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 2, 'Undo should bring the line back')
+
+// Deleting a box takes it off this diagram, and the lines on it stay in the model. One Undo brings back the box and both its lines.
+await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+await nodeOf('New datastore').click()
+await page.keyboard.press('Delete')
+await eventually(async () => (await page.locator('.react-flow__node').count()) === 1 && (await page.locator('.react-flow__edge-path').count()) === 0, 'Delete should take the box and its lines off the screen')
+await menuClick('undo')
+await eventually(async () => (await page.locator('.react-flow__node').count()) === 2, 'one Undo should bring the box back')
+await eventually(async () => (await page.locator('.react-flow__edge-path').count()) === 2, 'the same Undo should bring back both its lines')
 
 // The parts of an elbow line can be dragged to move where it bends, and Straight takes them away.
 const elbowLine = await onLine(0)
@@ -1878,7 +1894,9 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   const dot = (id) => node.locator(`.anchor[data-handleid="${id}"]`)
   const panel = page.locator('aside.properties[aria-label="Properties"]')
   const before = await edges.count()
-  const pathOf = (i) => edges.nth(i).locator('.react-flow__edge-path')
+  const nodeId = await node.getAttribute('data-id')
+  const loop = page.locator(`.react-flow__edge[aria-label="Edge from ${nodeId} to ${nodeId}"]`)
+  const pathOf = () => loop.locator('.react-flow__edge-path')
   const hold = async (fromId, toPoint, steps = 10) => {
     await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears the selection, so the dots can be reached.
     const from = await centre(dot(fromId))
@@ -1900,12 +1918,12 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   await page.mouse.up()
   await eventually(async () => (await edges.count()) === before + 1, 'a line from a class to itself should be made')
   const outside = async () => {
-    const line = await pathOf(before).boundingBox()
+    const line = await pathOf().boundingBox()
     const box = await node.boundingBox()
     return line.x + line.width > box.x + box.width + 10 && line.y < box.y - 10
   }
   assert.ok(await outside(), 'the line should go round the outside of the box')
-  const loopPath = await pathOf(before).getAttribute('d')
+  const loopPath = await pathOf().getAttribute('d')
   assert.ok((loopPath.match(/L/g) ?? []).length >= 3, 'a loop has right angles, so more than one corner')
   await menuClick('undo')
   await eventually(async () => (await edges.count()) === before, 'one Undo should take the line away')
@@ -1926,7 +1944,7 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
 
   // Picked, it has no elbow, and in the panel no right angles and no reverse, and is one of four kinds. Its text is drawn beside it.
   await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
-  await edges.nth(before).focus()
+  await loop.focus()
   await page.keyboard.press('Enter')
   await page.locator('.line-toolbar').waitFor()
   assert.equal(await page.getByRole('button', { name: 'Elbow', exact: true }).count() + (await page.getByRole('button', { name: 'Straight', exact: true }).count()), 0, 'a loop is always at right angles')
@@ -1942,23 +1960,23 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   assert.ok(label.y + label.height / 2 < box.y || label.x > box.x + box.width, 'the label should be outside the box')
   await panel.getByLabel('Label', { exact: true }).fill('')
   await panel.getByLabel('Kind').selectOption({ label: 'Composition' })
-  await eventually(async () => (await pathOf(before).getAttribute('marker-start')) !== null, 'a composition has a diamond at its start')
+  await eventually(async () => (await pathOf().getAttribute('marker-start')) !== null, 'a composition has a diamond at its start')
   await menuClick('undo')
-  await eventually(async () => (await pathOf(before).getAttribute('marker-start')) === null, 'Undo should put the kind back')
+  await eventually(async () => (await pathOf().getAttribute('marker-start')) === null, 'Undo should put the kind back')
   await page.getByRole('button', { name: 'Properties', exact: true }).click()
   await panel.waitFor({ state: 'detached' })
 
   // An end can be moved to another cross of the same class, and one Undo puts it back.
-  const shape = await pathOf(before).getAttribute('d')
+  const shape = await pathOf().getAttribute('d')
   const grip = await middleOf(page.locator('.line-end-handle').nth(1))
   await dragMouse(grip, await centre(dot('left-0.5')))
-  await eventually(async () => (await pathOf(before).getAttribute('d')) !== shape, 'an end should move to another cross of the box')
+  await eventually(async () => (await pathOf().getAttribute('d')) !== shape, 'an end should move to another cross of the box')
   await menuClick('undo')
-  await eventually(async () => (await pathOf(before).getAttribute('d')) === shape, 'one Undo should put the end back')
+  await eventually(async () => (await pathOf().getAttribute('d')) === shape, 'one Undo should put the end back')
 
   // An end cannot be moved onto the cross the other end is on, which would make the loop a flat line: it is refused, with the reason.
   {
-    const keep = await pathOf(before).getAttribute('d')
+    const keep = await pathOf().getAttribute('d')
     const fromCross = await centre(dot('bottom-0.5')) // The loop was drawn from the cross in the middle of the bottom.
     const toGrip = await middleOf(page.locator('.line-end-handle').nth(1))
     await page.mouse.move(toGrip.x, toGrip.y)
@@ -1968,18 +1986,18 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
     assert.equal(await page.locator('.refusal-tip').innerText(), 'Both ends cannot be on the same point', 'the cross of the other end should be refused, with the reason')
     await page.mouse.up()
     await page.waitForTimeout(300)
-    assert.equal(await pathOf(before).getAttribute('d'), keep, 'the loop should be left as it was')
+    assert.equal(await pathOf().getAttribute('d'), keep, 'the loop should be left as it was')
     assert.equal(await page.locator('.refusal-tip').count(), 0, 'the reason should go when the end is let go')
   }
 
   // It goes with the box.
   await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
-  const loopBefore = await pathOf(before).boundingBox()
+  const loopBefore = await pathOf().boundingBox()
   const boxBefore = await node.boundingBox()
   const header = await centre(node.locator('.class-name'))
   await dragMouse(header, { x: header.x - 60, y: header.y + 50 })
   await eventually(async () => Math.abs((await node.boundingBox()).x - boxBefore.x) > 20, 'the box should move')
-  const loopAfter = await pathOf(before).boundingBox()
+  const loopAfter = await pathOf().boundingBox()
   const boxAfter = await node.boundingBox()
   assert.ok(Math.abs(loopAfter.x - loopBefore.x - (boxAfter.x - boxBefore.x)) < 3 && Math.abs(loopAfter.y - loopBefore.y - (boxAfter.y - boxBefore.y)) < 3, 'the loop should move with the box')
   await menuClick('undo')
@@ -2314,6 +2332,194 @@ assert.equal(saved.toAnchor.side, 'bottom')
 assert.equal(saved.fromAnchor, undefined)
 canvasDb.close()
 fs.rmSync(canvasFile, { force: true })
+
+// Notes and text boxes: added from Add, typed in with line breaks, and part of one diagram only. Enter makes a new line, Ctrl+Enter or a
+// click outside saves, Escape gives up, and the keys of the canvas do nothing while typing. A note is not in the sidebar, and taking it off
+// its diagram, or deleting the diagram, leaves nothing behind in the project file.
+const notesFile = path.join(os.tmpdir(), `aekumi-notes-${Date.now()}.aekumi`)
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', notesFile, settingsFlag] })
+page = await app.firstWindow()
+await page.bringToFront() // Keys such as Ctrl only reach a window that has focus.
+const noteBoxes = page.locator('.react-flow__node-note')
+const noteText = (i = 0) => noteBoxes.nth(i).locator('.note-text').evaluate((e) => e.textContent)
+const typingInNote = () => page.waitForFunction(() => document.activeElement?.classList.contains('note-input'))
+const notEditing = async (message) => eventually(async () => (await page.locator('.note-input').count()) === 0, message)
+const clearCanvas = () => page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+await addFromMenu('Add note')
+await typingInNote()
+await page.keyboard.type('First line')
+await page.keyboard.press('Enter')
+await page.keyboard.type('Second line')
+assert.equal(await page.locator('.note-input').count(), 1, 'Enter should not finish editing')
+await page.keyboard.press('Control+Enter')
+await notEditing('Ctrl and Enter should finish editing')
+assert.equal(await noteText(), 'First line\nSecond line', 'Enter should make a new line, and Ctrl and Enter should save')
+assert.equal(await page.locator('.sidebar').getByText('First line').count(), 0, 'a note should not be listed in the sidebar')
+assert.equal(await page.locator('.sidebar .tree-child').count(), 0, 'a note should not be an element in the sidebar')
+
+// Escape gives up what was typed, and clicking outside saves it. Each save is one undo step.
+await noteBoxes.first().dblclick()
+await typingInNote()
+await page.keyboard.type(' lost')
+await page.keyboard.press('Escape')
+await notEditing('Escape should finish editing')
+assert.equal(await noteText(), 'First line\nSecond line', 'Escape should give up what was typed')
+await noteBoxes.first().dblclick()
+await typingInNote()
+await page.keyboard.type(' kept')
+await clearCanvas()
+await notEditing('clicking outside should finish editing')
+assert.equal(await noteText(), 'First line\nSecond line kept', 'clicking outside should save what was typed')
+await menuClick('undo')
+await eventually(async () => (await noteText()) === 'First line\nSecond line', 'one Undo should take back the text that was saved')
+await menuClick('redo')
+await eventually(async () => (await noteText()) === 'First line\nSecond line kept', 'Redo should bring it back')
+
+// The keys of the canvas belong to the text while typing: select all, Delete and Backspace change the text and not the boxes.
+await noteBoxes.first().dblclick()
+await typingInNote()
+await page.keyboard.press('Control+a')
+await page.keyboard.press('Delete')
+await page.keyboard.type('Typed')
+await page.keyboard.press('Backspace')
+assert.equal(await page.locator('.note-input').evaluate((e) => e.textContent), 'Type', 'the keys should edit the text')
+assert.equal(await page.locator('.react-flow__node').count(), 1, 'the keys should not remove the box')
+await page.keyboard.press('Escape')
+await notEditing('Escape should finish editing')
+assert.equal(await noteText(), 'First line\nSecond line kept', 'Escape should give up all of it')
+
+// Long text wraps at the width of the box and the box grows downwards, so nothing is cut off.
+const noteBox = () => noteBoxes.first().locator('.note-node')
+const noteHeight = async () => (await noteBox().boundingBox()).height
+const shortHeight = await noteHeight()
+await noteBoxes.first().dblclick()
+await typingInNote()
+await page.keyboard.type(' ' + 'many words that need room '.repeat(12) + 'x'.repeat(80))
+await page.keyboard.press('Control+Enter')
+await notEditing('Ctrl and Enter should finish editing')
+assert.ok((await noteHeight()) > shortHeight, 'a box should grow downwards for long text')
+// Every line of the text, as it is drawn, must lie inside the box and clear of the folded corner, which is a square of 16 in the corner,
+// as big on the screen as the zoom makes it. The edge and fold of the note are not part of the text, so they cannot hide a line that runs
+// out of the box or under the fold.
+const textIsClear = () => noteBox().evaluate((e) => {
+  const box = e.getBoundingClientRect()
+  const fold = 16 * (box.width / e.offsetWidth)
+  const range = document.createRange()
+  range.selectNodeContents(e.querySelector('.note-text'))
+  const lines = [...range.getClientRects()].filter((r) => r.width > 0)
+  const inside = (r) => r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom
+  const underFold = (r) => r.right > box.right - fold && r.top < box.top + fold
+  return lines.length > 3 && lines.every((r) => inside(r) && !underFold(r))
+})
+assert.ok(await textIsClear(), 'every line of the text should be inside the box and clear of the fold')
+// The same at the least width, where the lines are shortest and the first one has the least room beside the fold.
+{
+  const edge = await noteBoxes.first().locator('.react-flow__resize-control.line.right').boundingBox()
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(edge.x - 500, edge.y + edge.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await eventually(async () => Math.round((await noteBox().boundingBox()).width) === 160, 'the note should not get narrower than 160')
+  assert.ok(await textIsClear(), 'the text should be inside the box and clear of the fold at the least width')
+  await menuClick('undo') // The resize.
+}
+await menuClick('undo')
+await eventually(async () => (await noteText()) === 'First line\nSecond line kept', 'Undo should take the long text back')
+
+// A text box has no border, and an empty one can still be picked.
+await addFromMenu('Add text')
+await typingInNote()
+await page.keyboard.press('Escape')
+await notEditing('Escape should finish editing')
+assert.equal(await noteBoxes.count(), 2)
+assert.equal(await noteBoxes.nth(1).locator('.note-node').evaluate((e) => e.classList.contains('text') && getComputedStyle(e).backgroundColor === 'rgba(0, 0, 0, 0)'), true, 'a text box should have no fill')
+await clearCanvas()
+await noteBoxes.nth(1).click()
+await eventually(async () => (await noteBoxes.nth(1).evaluate((e) => e.classList.contains('selected'))) === true, 'an empty text box should be picked by a click')
+
+// The menu of a note has no usage, no tasks and no delete from the model. Turning it into a text box keeps its text, place and size.
+await clearCanvas()
+const beforeTurn = await noteBoxes.first().boundingBox()
+await noteBoxes.first().click({ button: 'right' })
+{
+  const shape = await menuShape()
+  assertGroups(shape, 'the menu of a note')
+  assert.deepEqual(shape, ['Edit', 'Cut', 'Copy', 'Duplicate', '-', 'Turn into', '-', 'Delete'])
+}
+await page.getByRole('menuitem', { name: 'Turn into' }).click()
+await page.getByRole('menuitemradio', { name: 'Text', exact: true }).click()
+await eventually(async () => (await noteBoxes.first().locator('.note-node').evaluate((e) => e.classList.contains('text'))) === true, 'Turn into Text should make it a text box')
+assert.equal(await noteText(), 'First line\nSecond line kept')
+const afterTurn = await noteBoxes.first().boundingBox()
+assert.deepEqual([afterTurn.x, afterTurn.y, afterTurn.width, afterTurn.height], [beforeTurn.x, beforeTurn.y, beforeTurn.width, beforeTurn.height], 'switching the style should keep the place and size')
+await menuClick('undo')
+await eventually(async () => (await noteBoxes.first().locator('.note-node').evaluate((e) => e.classList.contains('note'))) === true, 'Undo should switch it back')
+
+// Duplicate makes an independent note. Editing the copy leaves the original as it was, and Delete takes only the copy.
+await clearCanvas()
+await noteBoxes.first().click()
+await page.keyboard.press('Control+d')
+await eventually(async () => (await noteBoxes.count()) === 3, 'duplicate should make a copy')
+await eventually(async () => (await page.locator('.react-flow__node.selected').count()) === 1, 'the copy should be the one that is picked')
+await page.keyboard.press('F2')
+await typingInNote()
+await page.keyboard.type(' copy')
+await page.keyboard.press('Control+Enter')
+await notEditing('Ctrl and Enter should finish editing')
+const texts = [await noteText(0), await noteText(1), await noteText(2)]
+assert.equal(texts.filter((t) => t === 'First line\nSecond line kept').length, 1, 'the original keeps its text')
+assert.equal(texts.filter((t) => t === 'First line\nSecond line kept copy').length, 1, 'the copy has the new text')
+await page.keyboard.press('Delete')
+await eventually(async () => (await noteBoxes.count()) === 2, 'Delete should take the copy off')
+await menuClick('undo')
+await eventually(async () => (await noteBoxes.count()) === 3, 'Undo should bring the copy back, with its text and place')
+assert.ok((await Promise.all([0, 1, 2].map((i) => noteText(i)))).includes('First line\nSecond line kept copy'), 'the copy should have its text again')
+
+// Enter edits a picked note.
+await clearCanvas()
+await noteBoxes.first().click()
+await page.keyboard.press('Enter')
+await typingInNote()
+await page.keyboard.press('Escape')
+await notEditing('Escape should finish editing')
+
+// A note can be on an architecture diagram, goes when the diagram does, and a sequence diagram has none.
+await addDiagramFromMenu('Architecture diagram')
+await addFromMenu('Add note')
+await typingInNote()
+await page.keyboard.type('Only here')
+await page.keyboard.press('Control+Enter')
+await notEditing('Ctrl and Enter should finish editing')
+await eventually(async () => (await noteBoxes.count()) === 1 && (await noteText()) === 'Only here', 'a note should be added to an architecture diagram on its own')
+await addDiagramFromMenu('Sequence diagram')
+await page.getByRole('button', { name: 'Add', exact: true }).click()
+assert.equal(await page.getByRole('menuitem', { name: /^Add (note|text)$/ }).count(), 0, 'a sequence diagram has no notes')
+await page.keyboard.press('Escape')
+await page.locator('.sidebar').getByRole('button', { name: /^Architecture \d+$/ }).click({ button: 'right' })
+await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+await page.locator('.sidebar').getByRole('button', { name: /^Architecture \d+$/ }).waitFor({ state: 'detached' })
+await app.close()
+
+// The project file holds the three notes of the class diagram and nothing else: the note that was on the deleted diagram went with it,
+// and no note is without a place.
+const notesDb = new Database(notesFile, { readonly: true })
+const savedNotes = notesDb.prepare("SELECT id, name, description, properties FROM element WHERE type = 'note'").all()
+assert.equal(savedNotes.length, 3, 'the notes of the class diagram are saved, and the one of the deleted diagram is not')
+assert.ok(savedNotes.every((n) => n.name === '' && n.description === ''), 'a note has no name or description')
+assert.ok(savedNotes.some((n) => JSON.parse(n.properties).text === 'First line\nSecond line kept'), 'the text is saved with its line break')
+assert.equal(notesDb.prepare("SELECT COUNT(*) AS n FROM element e WHERE e.type = 'note' AND (SELECT COUNT(*) FROM diagram_node d WHERE d.element_id = e.id) <> 1").get().n, 0, 'every note has exactly one place')
+assert.equal(notesDb.prepare("SELECT COUNT(*) AS n FROM relationship r JOIN element e ON e.id IN (r.from_id, r.to_id) WHERE e.type = 'note'").get().n, 0, 'a note has no line')
+assert.equal(notesDb.prepare("SELECT COUNT(*) AS n FROM task_element t JOIN element e ON e.id = t.element_id WHERE e.type = 'note'").get().n, 0, 'a note is not linked to a task')
+notesDb.close()
+
+// Reopening shows the notes as they were.
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', notesFile, settingsFlag] })
+page = await app.firstWindow()
+await page.locator('.react-flow__node-note').first().waitFor()
+await eventually(async () => (await page.locator('.react-flow__node-note').count()) === 3, 'the notes should be back after the project is opened again')
+assert.ok((await Promise.all([0, 1, 2].map((i) => page.locator('.react-flow__node-note').nth(i).locator('.note-text').evaluate((e) => e.textContent)))).includes('First line\nSecond line kept'), 'the text should be back with its line break')
+await app.close()
+fs.rmSync(notesFile, { force: true })
 
 // Migration: a version 1 project (no task tables) opens, upgrades and keeps a backup.
 const legacy = path.join(os.tmpdir(), `aekumi-legacy-${Date.now()}.aekumi`)

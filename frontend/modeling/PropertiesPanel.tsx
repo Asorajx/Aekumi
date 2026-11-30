@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { allowedRelationshipTypes } from '../../shared/relationshipRules'
 import { ChevronRightIcon } from '../components/icons'
-import { STEREOTYPES } from '../../shared/schema'
-import { canReverse, reverseRelationship, setRelationshipType, setStereotype, setTechnology, updateElement, updateFragment, updateLine, updateRelationship, useModel } from '../core/model'
+import { NOTE_STYLES, STEREOTYPES } from '../../shared/schema'
+import type { NoteStyle } from '../../shared/schema'
+import { canReverse, reverseRelationship, setNoteStyle, setNoteText, setRelationshipType, setStereotype, setTechnology, updateElement, updateFragment, updateLine, updateRelationship, useModel } from '../core/model'
 import type { RelationshipText } from '../core/model'
 import { lineKey } from '../core/reducer'
 import { usePicked } from '../core/selection'
@@ -111,10 +112,30 @@ function Usages({ elementId, diagramId, onShowElement, onOpenTask }: UseProps & 
   )
 }
 
+// A note is only on its diagram, so it has no name, description or usages: only its text and style.
+function NoteSection({ id }: { id: string }) {
+  const { elements } = useModel()
+  const el = elements[id]
+  if (el?.type !== 'note') return null
+  return (
+    <>
+      <div className="section-label">Note</div>
+      <Field label="Text" value={el.properties.text} multiline onCommit={(text) => setNoteText(id, text)} />
+      <label>
+        Style
+        <select value={el.properties.style} onChange={(e) => setNoteStyle(id, e.target.value as NoteStyle)}>
+          {NOTE_STYLES.map((s) => <option key={s} value={s}>{s === 'note' ? 'Note' : 'Text'}</option>)}
+        </select>
+      </label>
+    </>
+  )
+}
+
 function ElementSection({ id, ...use }: UseProps & { id: string }) {
   const { elements } = useModel()
   const el = elements[id]
   if (!el) return null
+  if (el.type === 'note') return <NoteSection id={id} />
   return (
     <>
       <div className="section-label">{KIND_NAME(el.type)}</div>

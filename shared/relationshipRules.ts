@@ -35,6 +35,7 @@ const aOrAn = (type: ElementType) => `${/^[aeiou]/.test(type) ? 'An' : 'A'} ${na
 export function refusal(from: ElementType, to: ElementType, same = false): string | null {
   if (same) return allowedRelationshipTypes(from, to, true).length > 0 ? null : 'Only a class can be joined to itself'
   if (allowedRelationshipTypes(from, to).length > 0) return null
+  if (from === 'note' || to === 'note') return 'A note cannot be linked'
   if (to === 'screen') return 'Nothing can use a screen'
   if (from === 'system_boundary' || to === 'system_boundary') return 'A system boundary cannot be linked'
   if (from === 'class' && to === 'component') return 'A component is realised by a class, not the other way round'
@@ -42,9 +43,9 @@ export function refusal(from: ElementType, to: ElementType, same = false): strin
   return `${aOrAn(from)} cannot be linked to ${/^[aeiou]/.test(to) ? 'an' : 'a'} ${nameOf(to)}`
 }
 
-// Each kind of diagram holds its own kinds of element.
+// Each kind of diagram holds its own kinds of element. A note can be on any of them but a sequence diagram.
 export const canPlaceInDiagram = (diagram: DiagramType, element: ElementType) =>
-  diagram === 'class' ? element === 'class'
-    : diagram === 'architecture' ? isArchType(element)
+  diagram === 'class' ? element === 'class' || element === 'note'
+    : diagram === 'architecture' ? isArchType(element) || element === 'note'
     : diagram === 'sequence' ? element === 'class' || element === 'actor'
-    : isUseCaseType(element)
+    : isUseCaseType(element) || element === 'note'

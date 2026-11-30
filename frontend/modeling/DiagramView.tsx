@@ -8,12 +8,12 @@ import { align, distribute } from '../../shared/align'
 import { matchSize } from '../../shared/sizing'
 import type { Alignment, Box, Move } from '../../shared/align'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
-import { ARCH_TYPES, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
+import { ARCH_TYPES, isNote, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
 import type { Relationship } from '../../shared/schema'
 import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
-  acceptSuggestions, addClass, addElement, addRelationship, deleteElement, deleteRelationship, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setStereotype, sizeNodes, suggestionsFor, undo,
+  acceptSuggestions, addClass, addElement, addNote, addRelationship, deleteElement, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
 import { ChevronDownIcon, PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
@@ -26,7 +26,7 @@ import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
 import ConnectionLine from './ConnectionLine'
 import { ConnectingContext } from './connecting'
-import { ArchNode, ClassNode, SuggestedNode, TYPE_LABELS, USE_CASE_LABELS, UseCaseNode } from './nodes'
+import { ArchNode, ClassNode, NoteNode, SuggestedNode, TYPE_LABELS, USE_CASE_LABELS, UseCaseNode } from './nodes'
 import { ghostSpots } from './ghosts'
 import { clipboard } from './clipboard'
 import { GRID, pageBounds } from './page'
@@ -48,10 +48,10 @@ import { nextBox } from './tabOrder'
 import type { Rect } from './anchors'
 import './modeling.css'
 
-const nodeTypes = { class: ClassNode, arch: ArchNode, actor: UseCaseNode, usecase: UseCaseNode, boundary: UseCaseNode, suggested: SuggestedNode }
+const nodeTypes = { class: ClassNode, arch: ArchNode, actor: UseCaseNode, usecase: UseCaseNode, boundary: UseCaseNode, note: NoteNode, suggested: SuggestedNode }
 
 // The kind of node that draws an element.
-const NODE_TYPE = { class: 'class', actor: 'actor', use_case: 'usecase', system_boundary: 'boundary' } as const
+const NODE_TYPE = { class: 'class', actor: 'actor', use_case: 'usecase', system_boundary: 'boundary', note: 'note' } as const
 const edgeTypes = { anchored: AnchoredEdge }
 
 
@@ -236,14 +236,21 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   )
 
   const hidden = Object.values(elements).filter(
-    (e) => canPlaceInDiagram(diagram.type, e.type) && !diagram.nodes.some((n) => n.elementId === e.id),
+    (e) => canPlaceInDiagram(diagram.type, e.type) && !isNote(e) && !diagram.nodes.some((n) => n.elementId === e.id),
   )
 
   // Copies the selected elements, and pastes new copies of them.
   const selectedIds = () => nodes.filter((n) => n.selected).map((n) => n.id)
   // Keeps the elements, and the places they have now, because a cut takes them off the diagram.
   const keep = (ids: string[], cut: boolean) =>
-    Object.assign(clipboard, { diagramId, ids, spots: getModel().diagrams[diagramId].nodes.filter((n) => ids.includes(n.elementId)), pastes: 0, cut })
+    Object.assign(clipboard, {
+      diagramId,
+      ids,
+      spots: getModel().diagrams[diagramId].nodes.filter((n) => ids.includes(n.elementId)),
+      notes: ids.map((id) => getModel().elements[id]).filter((e) => e && isNote(e)).map((e) => structuredClone(e)),
+      pastes: 0,
+      cut,
+    })
   // The element that was right-clicked, or everything that is picked when it is one of them.
   const aboutId = (id: string) => (selectedIds().includes(id) ? selectedIds() : [id])
   const copySelected = () => {
@@ -281,8 +288,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     if (clipboard.ids.length === 0) return
     clipboard.pastes += 1
     const added = clipboard.cut
-      ? pasteAsReference(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at, clipboard.spots)
-      : pasteElements(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at, clipboard.spots)
+      ? pasteAsReference(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at, clipboard.spots, clipboard.notes)
+      : pasteElements(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at, clipboard.spots, clipboard.notes)
     // What was cut stays on the clipboard until it has been put somewhere, so pasting where it cannot go loses nothing.
     if (added.length > 0) clipboard.cut = false
     pastedSelect.current = new Set(added)
@@ -292,7 +299,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   const pasteReferenced = (at?: { x: number; y: number }) => {
     if (clipboard.ids.length === 0) return
     clipboard.pastes += 1
-    const added = pasteAsReference(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at, clipboard.spots)
+    const added = pasteAsReference(clipboard.diagramId, clipboard.ids, diagramId, clipboard.pastes * GRID, at, clipboard.spots, clipboard.notes)
     if (added.length > 0) clipboard.cut = false
     pastedSelect.current = new Set(added)
     if (added.length === 1) onSelect(added[0])
@@ -407,8 +414,10 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         }
         return
       }
-      if (e.key !== 'F2') return
       const chosen = nodes.filter((n) => n.selected)
+      // F2 edits the picked element, and Enter also edits a picked note.
+      const enterOnNote = e.key === 'Enter' && chosen.length === 1 && elements[chosen[0].id]?.type === 'note' && (inCanvas || document.activeElement === document.body)
+      if (e.key !== 'F2' && !enterOnNote) return
       if (chosen.length !== 1) return
       e.preventDefault()
       setRenameId(chosen[0].id)
@@ -563,6 +572,10 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         : diagram.type === 'usecase'
           ? USE_CASE_TYPES.map((t) => ({ label: `Add ${USE_CASE_LABELS[t].toLowerCase()}`, onSelect: () => justAdded(addElement(diagramId, t, place)) }))
           : ARCH_TYPES.map((t) => ({ label: `Add ${TYPE_LABELS[t].toLowerCase()}`, onSelect: () => justAdded(addElement(diagramId, t, place)) }))
+    const notes: ContextItem[] = [
+      { label: 'Add note', onSelect: () => justAdded(addNote(diagramId, place)) },
+      { label: 'Add text', onSelect: () => justAdded(addNote(diagramId, place, 'text')) },
+    ]
     const existing: ContextItem[] = hidden.map((e) => ({
       label: `Add ${e.name}`,
       detail: 'Existing',
@@ -572,7 +585,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         onSelect(e.id)
       },
     }))
-    return existing.length ? [...create, 'separator', ...existing] : create
+    return existing.length ? [...create, 'separator', ...notes, 'separator', ...existing] : [...create, 'separator', ...notes]
   }
 
   // The canvas menu also pastes at the click point when something was copied.
@@ -587,6 +600,27 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   const menuItems = (id: string): ContextItem[] => {
     const linked = Object.values(tasks).filter((t) => t.elementIds.includes(id))
     const el = elements[id]
+    const copyItems: ContextItem[] = [
+      { label: 'Cut', shortcut: 'Ctrl+X', onSelect: () => { keep(aboutId(id), true); removeElementsFromDiagram(diagramId, clipboard.ids) } },
+      { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => keep(aboutId(id), false) },
+      { label: 'Duplicate', shortcut: 'Ctrl+D', onSelect: () => { pastedSelect.current = new Set(pasteElements(diagramId, aboutId(id), diagramId, GRID)) } },
+    ]
+    // A note belongs to this diagram alone, so it has no usage, no tasks and no delete from the model. Taking it off deletes it.
+    if (el?.type === 'note') {
+      return grouped(
+        [{ label: 'Edit', shortcut: 'F2', onSelect: () => setRenameId(id) }, ...copyItems],
+        [
+          {
+            label: 'Turn into',
+            items: [
+              { label: 'Note', checked: el.properties.style === 'note', onSelect: () => setNoteStyle(id, 'note') },
+              { label: 'Text', checked: el.properties.style === 'text', onSelect: () => setNoteStyle(id, 'text') },
+            ],
+          },
+        ],
+        [{ label: 'Delete', shortcut: 'Delete', danger: true, onSelect: () => removeFromDiagram(diagramId, id) }],
+      )
+    }
     // A class can be turned into a boundary, control or entity class, and can leave out its attributes or operations.
     const classItems: ContextItem[] =
       el?.type === 'class'
@@ -606,9 +640,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     return grouped(
       [
         { label: 'Rename', shortcut: 'F2', onSelect: () => setRenameId(id) },
-        { label: 'Cut', shortcut: 'Ctrl+X', onSelect: () => { keep(aboutId(id), true); removeElementsFromDiagram(diagramId, clipboard.ids) } },
-        { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => keep(aboutId(id), false) },
-        { label: 'Duplicate', shortcut: 'Ctrl+D', onSelect: () => { pastedSelect.current = new Set(pasteElements(diagramId, aboutId(id), diagramId, GRID)) } },
+        ...copyItems,
       ],
       classItems,
       [...createFromItems(el, onOpenDiagram), usageItem(getModel(), id, diagramId, onShowElement, onOpenTask)],
@@ -705,8 +737,9 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
           setMenu({ x: e.clientX, y: e.clientY, id: n.id })
         }}
         deleteKeyCode={['Backspace', 'Delete']}
-        onNodesDelete={(ns) => removeElementsFromDiagram(diagramId, ns.map((n) => n.id))}
-        onEdgesDelete={(es) => es.forEach((e) => deleteRelationship(e.id))}
+        // A box that is deleted takes its lines with it on the screen, but they stay in the model, as when it is taken off from the menu. Only
+        // the lines that were picked are deleted. It is one step, so one Undo brings back all of it.
+        onDelete={({ nodes: boxes, edges: lines }) => removeElementsFromDiagram(diagramId, boxes.map((n) => n.id), lines.filter((e) => e.selected).map((e) => e.id))}
         onConnect={onConnect}
         onConnectStart={(event, { nodeId }) => {
           connectFrom.current = 'clientX' in event ? { x: event.clientX, y: event.clientY } : null

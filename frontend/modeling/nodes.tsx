@@ -4,7 +4,7 @@ import type { NodeProps } from '@xyflow/react'
 import { isUseCaseType } from '../../shared/schema'
 import type { ArchType, Stereotype, UseCaseType } from '../../shared/schema'
 import { CheckIcon, CloseIcon } from '../components/icons'
-import { addMember, removeMember, setTechnology, updateElement, updateMember, useModel } from '../core/model'
+import { addMember, removeMember, setNoteText, setTechnology, updateElement, updateMember, useModel } from '../core/model'
 import type { ListName } from '../core/model'
 import { ovalInset, SIDES, SLOTS } from './anchors'
 import { formatMember, parseMember } from './attributeText'
@@ -382,7 +382,7 @@ export function ArchNode({ data, selected }: NodeProps) {
   const box = useRef<HTMLDivElement>(null)
   const { hovering, ...hover } = useHover()
 
-  if (!el || el.type === 'class' || isUseCaseType(el.type)) return null
+  if (!el || el.type === 'class' || el.type === 'note' || isUseCaseType(el.type)) return null
 
   const stop = () => {
     setEditing(null)
@@ -500,6 +500,103 @@ export function UseCaseNode({ data, selected }: NodeProps) {
           el.name
         )}
       </div>
+    </div>
+  )
+}
+
+
+/* =========================
+   Note node
+   ========================= */
+
+// Text with line breaks, edited in place. Enter starts a new line, Ctrl or Cmd with Enter saves, clicking away saves, and Escape gives
+// up. Only the first way out counts, so leaving by Ctrl+Enter does not also save when the box loses focus.
+function NoteEditor({ value, onSave, onDone }: { value: string; onSave: (text: string) => void; onDone: () => void }) {
+  const settled = useRef(false)
+  const inputRef = useRef<HTMLDivElement>(null)
+
+  // A new node is hidden until React Flow has measured it, and a hidden box cannot take focus, so focusing is tried again on the next frames.
+  useEffect(() => {
+    let frame = 0
+    let tries = 0
+    const input = inputRef.current
+    if (input) input.textContent = value
+    const caretAtEnd = () => {
+      const caret = document.createRange()
+      caret.selectNodeContents(input!)
+      caret.collapse(false)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(caret)
+    }
+    const focus = () => {
+      if (!input) return
+      input.focus()
+      if (document.activeElement !== input && tries++ < 30) frame = requestAnimationFrame(focus)
+      else {
+        caretAtEnd()
+        // A double-click selects a word just as the box opens, so the caret is put at the end again on the next frame, unless typing has begun.
+        frame = requestAnimationFrame(() => input.textContent === value && caretAtEnd())
+      }
+    }
+    focus()
+    return () => cancelAnimationFrame(frame)
+    // The text is only set when the box opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const finish = (text: string, save: boolean) => {
+    if (settled.current) return
+    settled.current = true
+    if (save) onSave(text)
+    onDone()
+  }
+
+  return (
+    <div
+      ref={inputRef}
+      className="note-input nodrag nopan nowheel"
+      role="textbox"
+      aria-label="Edit text"
+      aria-multiline="true"
+      contentEditable="plaintext-only"
+      suppressContentEditableWarning
+      spellCheck={false}
+      onBlur={(e) => finish(e.currentTarget.textContent ?? '', true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') finish(e.currentTarget.textContent ?? '', false)
+        else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault()
+          finish(e.currentTarget.textContent ?? '', true)
+        }
+      }}
+    />
+  )
+}
+
+// A note has a border, and a text box has none. Double-click it, or click it when it is picked, to type in it. The text wraps at the
+// width of the box, and the box grows downwards when the text needs more room. A note has no lines to other boxes, so no arrows.
+export function NoteNode({ data, selected }: NodeProps) {
+  const { elements } = useModel()
+  const { elementId, renaming, onEditDone, onResize } = data as NodeData
+  const el = elements[elementId]
+  const [editing, setEditing] = useState(false)
+  const editOnClick = useEditOnClick(selected, () => setEditing(true))
+  const box = useRef<HTMLDivElement>(null)
+
+  if (!el || el.type !== 'note') return null
+
+  const { text, style } = el.properties
+  const typing = editing || renaming
+  const stop = () => {
+    setEditing(false)
+    onEditDone?.()
+  }
+
+  return (
+    <div ref={box} className={`note-node ${style}${selected ? ' selected' : ''}${text || typing ? '' : ' empty'}`} onDoubleClick={() => setEditing(true)} {...editOnClick}>
+      <Resizer visible={selected} onResize={onResize} content={box} />
+      {style === 'note' && <div className="note-shape" aria-hidden="true" />}
+      <div className="note-text">{typing ? <NoteEditor value={text} onSave={(next) => setNoteText(el.id, next)} onDone={stop} /> : text}</div>
     </div>
   )
 }

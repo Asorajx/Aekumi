@@ -5,7 +5,7 @@ import { planSequence } from '../../shared/deriveSequence'
 import type { SuggestedClass } from '../../shared/derive'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { LOOK_KEYS } from '../../shared/lineLooks'
-import { isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
+import { isNote, isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
 import { parseOperation } from '../modeling/attributeText'
 import { apartFrom, LOOP_FROM, LOOP_TO, sameCross } from '../modeling/loop'
 import { labelOf } from '../modeling/sequence'
@@ -13,7 +13,7 @@ import { onGrid } from '../../shared/grid'
 import { moveFragment, newFragment, tidyFragment } from '../../shared/fragments'
 import type { Box } from '../../shared/fragments'
 import { ROW, TOP } from '../../shared/sequenceRows'
-import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, DiagramNode, Fragment, FragmentKind, Message, DiagramType, Element, LineLook, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
+import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, DiagramNode, Fragment, FragmentKind, Message, DiagramType, Element, LineLook, NoteStyle, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, lineKey, reduce } from './reducer'
 import type { Model } from './reducer'
@@ -351,11 +351,15 @@ export function renameDiagram(id: string, name: string) {
   run([{ t: 'diagram', diagram: { ...before, name } }], [{ t: 'diagram', diagram: before }])
 }
 
-// Only the layout is lost; the elements stay in the model.
+// Only the layout is lost; the elements stay in the model. The notes on the diagram go with it, because they belong to it alone.
 export function deleteDiagram(id: string) {
   const { nodes, ...diagram } = model.diagrams[id]
   const lines = Object.values(model.lines).filter((l) => l.diagramId === id)
-  run([{ t: 'diagramDelete', id }], [{ t: 'diagram', diagram }, ...nodes.map((n) => nodeOp(id, n)), ...lines.map((line): Op => ({ t: 'line', line }))])
+  const notes = nodes.map((n) => model.elements[n.elementId]).filter((e) => e && isNote(e))
+  run(
+    [...notes.map((e): Op => ({ t: 'elementDelete', id: e.id })), { t: 'diagramDelete', id }],
+    [{ t: 'diagram', diagram }, ...notes.map((element): Op => ({ t: 'element', element })), ...nodes.map((n) => nodeOp(id, n)), ...lines.map((line): Op => ({ t: 'line', line }))],
+  )
 }
 
 type Point = { x: number; y: number }
@@ -394,15 +398,48 @@ export function addElement(diagramId: string, type: ArchType | UseCaseType, at?:
   return id
 }
 
+// A new note or text box starts out this wide, and grows downwards by itself as the text needs room.
+const NOTE_WIDTH = 200
+
+// Creates a new note, or a text box, and places it in one diagram. A sequence diagram has none.
+export function addNote(diagramId: string, at?: Point, style: NoteStyle = 'note') {
+  if (!canPlaceInDiagram(model.diagrams[diagramId].type, 'note')) return ''
+  const id = uid()
+  const element: Element = { id, type: 'note', name: '', description: '', parentId: null, properties: { text: '', style } }
+  run([{ t: 'element', element }, nodeOp(diagramId, { ...nextNode(diagramId, id, at), width: NOTE_WIDTH })], [{ t: 'elementDelete', id }])
+  return id
+}
+
+const noteProps = (id: string) => {
+  const el = model.elements[id]
+  if (el?.type !== 'note') throw new Error('Only a note has text and a style')
+  return el.properties
+}
+
+// Each committed edit is one undo step. Nothing is written when the text is the same.
+export function setNoteText(id: string, text: string) {
+  const props = noteProps(id)
+  if (props.text !== text) updateElement(id, { properties: { ...props, text } })
+}
+
+// Switching keeps the text, the place and the size, because only the style changes.
+export function setNoteStyle(id: string, style: NoteStyle) {
+  const props = noteProps(id)
+  if (props.style !== style) updateElement(id, { properties: { ...props, style } })
+}
+
+// A note that was cut is no longer in the model, so the clipboard keeps what it was, and these are looked in after the model.
+const findElement = (id: string, kept: Element[]) => model.elements[id] ?? kept.find((e) => e.id === id)
+
 // Copies elements, and the connections between them, as new elements in one diagram. They are shifted so
 // they do not sit exactly on the originals, or with their top left corner at a point. Elements this kind of
 // diagram cannot hold are skipped. Returns the new ids.
 // The places the elements had when they were copied can be given, because the diagram they were on may have changed since, or
 // may no longer have them when they were cut.
-export function pasteElements(fromDiagramId: string, ids: string[], diagramId: string, shift: number, at?: Point, spots?: DiagramNode[]) {
+export function pasteElements(fromDiagramId: string, ids: string[], diagramId: string, shift: number, at?: Point, spots?: DiagramNode[], kept: Element[] = []) {
   const diagram = model.diagrams[diagramId]
   const source = { nodes: spots ?? model.diagrams[fromDiagramId]?.nodes ?? [] }
-  const copied = ids.filter((id) => model.elements[id] && canPlaceInDiagram(diagram.type, model.elements[id].type))
+  const copied = ids.filter((id) => findElement(id, kept) && canPlaceInDiagram(diagram.type, findElement(id, kept)!.type))
   if (copied.length === 0) return []
 
   const newId = new Map(copied.map((id) => [id, uid()]))
@@ -411,8 +448,8 @@ export function pasteElements(fromDiagramId: string, ids: string[], diagramId: s
   const dx = at ? at.x - Math.min(...copied.map((id) => spot(id).x)) : shift
   const dy = at ? at.y - Math.min(...copied.map((id) => spot(id).y)) : shift
   copied.forEach((id) => {
-    const original = model.elements[id]
-    ops.push({ t: 'element', element: { ...structuredClone(original), id: newId.get(id)!, name: `${original.name} copy` } })
+    const original = findElement(id, kept)!
+    ops.push({ t: 'element', element: { ...structuredClone(original), id: newId.get(id)!, name: isNote(original) ? original.name : `${original.name} copy` } })
     ops.push(nodeOp(diagramId, { elementId: newId.get(id)!, x: spot(id).x + dx, y: spot(id).y + dy, width: spot(id).width, height: spot(id).height }))
   })
   Object.values(model.relationships)
@@ -431,27 +468,37 @@ export function pasteElements(fromDiagramId: string, ids: string[], diagramId: s
 // Puts elements that are already in the model into a diagram, where they were in the diagram they came from, or at a place with
 // the same distances between them. It is the same element, not a copy. Ones that are already on the diagram are left out. The
 // lines between them are drawn there the way they were drawn in the diagram they came from.
-export function pasteAsReference(fromDiagramId: string, ids: string[], diagramId: string, shift: number, at?: Point, spots?: DiagramNode[]) {
+// A note is never shared, so a note that is pasted this way is a new note with the same text.
+export function pasteAsReference(fromDiagramId: string, ids: string[], diagramId: string, shift: number, at?: Point, spots?: DiagramNode[], kept: Element[] = []) {
   const diagram = model.diagrams[diagramId]
   const source = { nodes: spots ?? model.diagrams[fromDiagramId]?.nodes ?? [] }
-  const placed = ids.filter((id) => model.elements[id] && canPlaceInDiagram(diagram.type, model.elements[id].type) && !diagram.nodes.some((n) => n.elementId === id))
-  if (placed.length === 0) return []
+  const fits = (id: string) => canPlaceInDiagram(diagram.type, findElement(id, kept)!.type)
+  const noted = ids.filter((id) => findElement(id, kept) && isNote(findElement(id, kept)!) && fits(id))
+  const placed = ids.filter((id) => model.elements[id] && !isNote(model.elements[id]) && fits(id) && !diagram.nodes.some((n) => n.elementId === id))
+  if (placed.length + noted.length === 0) return []
   const spot = (id: string): DiagramNode => source?.nodes.find((n) => n.elementId === id) ?? { elementId: id, x: 60, y: 60 }
-  const dx = at ? at.x - Math.min(...placed.map((id) => spot(id).x)) : shift
-  const dy = at ? at.y - Math.min(...placed.map((id) => spot(id).y)) : shift
+  const all = [...placed, ...noted]
+  const dx = at ? at.x - Math.min(...all.map((id) => spot(id).x)) : shift
+  const dy = at ? at.y - Math.min(...all.map((id) => spot(id).y)) : shift
   const ops: Op[] = placed.map((id) => nodeOp(diagramId, { ...spot(id), x: spot(id).x + dx, y: spot(id).y + dy }))
+  const copies = noted.map((id) => ({ ...structuredClone(findElement(id, kept)!), id: uid() }))
+  copies.forEach((copy, i) => ops.push({ t: 'element', element: copy }, nodeOp(diagramId, { ...spot(noted[i]), elementId: copy.id, x: spot(noted[i]).x + dx, y: spot(noted[i]).y + dy })))
   for (const r of Object.values(model.relationships)) {
     const look = model.lines[lineKey(fromDiagramId, r.id)]
     if (look && placed.includes(r.from) && placed.includes(r.to) && !model.lines[lineKey(diagramId, r.id)]) ops.push({ t: 'line', line: { ...look, diagramId } })
   }
-  run(ops, [...placed.map((elementId): Op => ({ t: 'nodeDelete', diagramId, elementId })), ...ops.filter((o) => o.t === 'line').map((o): Op => ({ t: 'lineDelete', diagramId, relationshipId: (o as { line: DiagramLine }).line.relationshipId }))])
-  return placed
+  run(ops, [
+    ...copies.map((c): Op => ({ t: 'elementDelete', id: c.id })),
+    ...placed.map((elementId): Op => ({ t: 'nodeDelete', diagramId, elementId })),
+    ...ops.filter((o) => o.t === 'line').map((o): Op => ({ t: 'lineDelete', diagramId, relationshipId: (o as { line: DiagramLine }).line.relationshipId })),
+  ])
+  return [...placed, ...copies.map((c) => c.id)]
 }
 
 // Shows an existing element in another diagram.
 export function placeElement(diagramId: string, elementId: string, at?: Point) {
   const diagram = model.diagrams[diagramId]
-  if (!canPlaceInDiagram(diagram.type, model.elements[elementId].type)) return
+  if (!canPlaceInDiagram(diagram.type, model.elements[elementId].type) || isNote(model.elements[elementId])) return
   if (diagram.nodes.some((n) => n.elementId === elementId)) return
   run([nodeOp(diagramId, nextNode(diagramId, elementId, at))], [{ t: 'nodeDelete', diagramId, elementId }])
 }
@@ -537,11 +584,13 @@ function detach(diagram: Diagram, elementId: string): Omit<Diagram, 'nodes'> | n
   }
 }
 
-// Removes elements from one diagram only; the model keeps them. Several at once are one undo step.
-export function removeElementsFromDiagram(diagramId: string, elementIds: string[]) {
+// Removes elements from one diagram only; the model keeps them, and so does it keep the lines on them. Lines that were picked as well are
+// deleted for good, from every diagram. Everything is one undo step.
+export function removeElementsFromDiagram(diagramId: string, elementIds: string[], relationshipIds: string[] = []) {
   const { nodes, ...diagram } = model.diagrams[diagramId]
   const gone = nodes.filter((n) => elementIds.includes(n.elementId))
-  if (gone.length === 0) return
+  const lines = relationshipIds.map((id) => model.relationships[id]).filter(Boolean)
+  if (gone.length === 0 && lines.length === 0) return
   // The messages and bars of a lifeline that is taken off a sequence diagram stay where they were, joined to nothing.
   let working: Diagram = model.diagrams[diagramId]
   let changed = false
@@ -553,9 +602,22 @@ export function removeElementsFromDiagram(diagramId: string, elementIds: string[
     }
   }
   const { nodes: _nodes, ...detached } = working
+  // A note belongs to this diagram alone, so taking it off deletes it, and undo brings the element back before its place.
+  const notes = gone.map((n) => model.elements[n.elementId]).filter((e) => e && isNote(e))
+  const isNoteNode = (n: DiagramNode) => notes.some((e) => e.id === n.elementId)
   run(
-    [...gone.map((n): Op => ({ t: 'nodeDelete', diagramId, elementId: n.elementId })), ...(changed ? [{ t: 'diagram' as const, diagram: detached }] : [])],
-    [...gone.map((n) => nodeOp(diagramId, n)), ...(changed ? [{ t: 'diagram' as const, diagram }] : [])],
+    [
+      ...gone.map((n): Op => (isNoteNode(n) ? { t: 'elementDelete', id: n.elementId } : { t: 'nodeDelete', diagramId, elementId: n.elementId })),
+      ...lines.map((r): Op => ({ t: 'relationshipDelete', id: r.id })),
+      ...(changed ? [{ t: 'diagram' as const, diagram: detached }] : []),
+    ],
+    [
+      ...notes.map((element): Op => ({ t: 'element', element })),
+      ...gone.map((n) => nodeOp(diagramId, n)),
+      ...(changed ? [{ t: 'diagram' as const, diagram }] : []),
+      ...lines.map((relationship): Op => ({ t: 'relationship', relationship })),
+      ...lines.flatMap((r) => linesOf(r.id)).map((line): Op => ({ t: 'line', line })),
+    ],
   )
 }
 
