@@ -165,7 +165,7 @@ async function saveAs() {
 // True when it is safe to leave the current project: nothing to lose, saved, or discarded on purpose.
 async function leaveProject() {
   if (!untitled || !dirty) return true
-  const response = await ask({ title: 'Save changes to Untitled?', buttons: ['Save', "Don't Save", 'Cancel'], primary: 0, cancel: 2 })
+  const response = await ask({ title: 'Save changes to Untitled?', buttons: ['Save', "Don't Save", 'Cancel'], primary: 0, cancel: 2, danger: 1 })
   if (response === 2) return false
   return response === 0 ? save() : true
 }

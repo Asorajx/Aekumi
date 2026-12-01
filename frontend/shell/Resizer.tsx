@@ -1,15 +1,15 @@
 import { useState } from 'react'
-import { SIDEBAR } from '../core/viewSettings'
 
 
 /* =========================
    Resizer
    ========================= */
 
-type Props = { width: number; onChange: (width: number) => void }
+// A draggable edge. It sits at the right edge of the sidebar, or with edge left at the left edge of a panel at the right of the window, which is made
+// wider by dragging it to the left. Double-click resets it, and the arrow keys nudge it.
+type Props = { width: number; onChange: (width: number) => void; min: number; max: number; initial: number; label: string; edge?: 'right' | 'left' }
 
-// The draggable edge of the sidebar. Double-click resets it, and the arrow keys nudge it.
-export default function Resizer({ width, onChange }: Props) {
+export default function Resizer({ width, onChange, min, max, initial, label, edge = 'right' }: Props) {
   const [dragging, setDragging] = useState(false)
 
   return (
@@ -17,22 +17,28 @@ export default function Resizer({ width, onChange }: Props) {
       className={`resizer${dragging ? ' dragging' : ''}`}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize sidebar"
+      aria-label={label}
       aria-valuenow={width}
-      aria-valuemin={SIDEBAR.min}
-      aria-valuemax={SIDEBAR.max}
+      aria-valuemin={min}
+      aria-valuemax={max}
       tabIndex={0}
       onPointerDown={(e) => {
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
         setDragging(true)
       }}
-      onPointerMove={(e) => dragging && onChange(e.clientX - e.currentTarget.parentElement!.getBoundingClientRect().left)}
+      onPointerMove={(e) => {
+        if (!dragging) return
+        const box = e.currentTarget.parentElement!.getBoundingClientRect()
+        onChange(edge === 'right' ? e.clientX - box.left : box.right - e.clientX)
+      }}
       onPointerUp={() => setDragging(false)}
-      onDoubleClick={() => onChange(SIDEBAR.default)}
+      onDoubleClick={() => onChange(initial)}
       onKeyDown={(e) => {
-        if (e.key === 'ArrowLeft') onChange(width - 16)
-        else if (e.key === 'ArrowRight') onChange(width + 16)
+        const grow = edge === 'right' ? 'ArrowRight' : 'ArrowLeft'
+        const shrink = edge === 'right' ? 'ArrowLeft' : 'ArrowRight'
+        if (e.key === shrink) onChange(width - 16)
+        else if (e.key === grow) onChange(width + 16)
         else return
         e.preventDefault()
       }}

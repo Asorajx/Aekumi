@@ -23,6 +23,8 @@ const ENVIRONMENT_KEY = 'aekumi.environment'
 const ACCENT_KEY = 'aekumi.accent'
 const EARLIER_THEME_KEY = 'aekumi.theme' // Saved by an earlier version, as light or dark.
 const PANEL_KEY = 'aekumi.propertiesPanel'
+const PANEL_WIDTH_KEY = 'aekumi.panelWidth'
+const TEMPLATE_WIDTH_KEY = 'aekumi.templateWidth'
 
 // A switch that is on unless it was switched off.
 function useSwitch(key: string) {
@@ -50,6 +52,22 @@ export const useSnap = () => useSwitch(SNAP_KEY)
 export const SIDEBAR = { min: 160, max: 420, default: 216 }
 
 const clampSidebar = (width: number) => Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, width)))
+
+// The width of the properties panel, for its Properties view and for its wider Template view, each remembered on its own.
+export const PANEL = { properties: { min: 200, max: 480, default: 240 }, template: { min: 320, max: 720, default: 448 } }
+
+const clampPanel = (view: 'properties' | 'template', width: number) => Math.round(Math.min(PANEL[view].max, Math.max(PANEL[view].min, width)))
+
+// The width is kept within its limits, even if the saved value is odd.
+export function usePanelWidth(view: 'properties' | 'template') {
+  const key = view === 'template' ? TEMPLATE_WIDTH_KEY : PANEL_WIDTH_KEY
+  const width = useSyncExternalStore(subscribe, () => clampPanel(view, Number(localStorage.getItem(key)) || PANEL[view].default))
+  const setWidth = (next: number) => {
+    localStorage.setItem(key, String(clampPanel(view, next)))
+    listeners.forEach((l) => l())
+  }
+  return [width, setWidth] as const
+}
 
 // The width is kept within its limits, even if the saved value is odd.
 export function useSidebarWidth() {

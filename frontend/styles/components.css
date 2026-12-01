@@ -69,6 +69,17 @@
   background: var(--danger-soft);
 }
 
+.button-danger-solid {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+.button-danger-solid:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 88%, black);
+}
+
 .button-large {
   padding: 9px var(--space-5);
   font-size: var(--text-md);

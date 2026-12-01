@@ -37,7 +37,7 @@ export default function Home() {
                 <span className="recent-name">Untitled</span>
                 <span className="recent-folder">{new Date(r.savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
                 <button onClick={() => window.aekumi.restore(r.file)}>Restore</button>
-                <button onClick={() => discard(r.file)}>Discard</button>
+                <button className="button-danger" onClick={() => discard(r.file)}>Discard</button>
               </li>
             ))}
           </ul>

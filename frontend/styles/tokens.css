@@ -42,7 +42,6 @@
   --toolbar-height: 44px;
   --sidebar-width: 216px;
   --panel-width: 272px;
-  --panel-width-wide: 448px;
 
   /* Palette */
   --white: #ffffff;
@@ -99,6 +98,7 @@
 
   --danger: var(--crimson);
   --danger-soft: rgba(180, 35, 24, 0.08);
+  --on-danger: #ffffff;
 
   --grid: #f1f0ef;
   --hover: rgba(53, 56, 61, 0.05);
@@ -144,6 +144,7 @@
 
   --danger: #ff5c4d; /* A stronger red than the pastel accents, so a destructive action is never mistaken for one. */
   --danger-soft: rgba(255, 92, 77, 0.14);
+  --on-danger: #1b1c1e;
 
   --grid: #2a2c30;
   --hover: rgba(255, 255, 255, 0.06);

@@ -5,7 +5,7 @@ import TaskPanel from '../scrumban/TaskPanel'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { DIAGRAM_TYPES } from '../../shared/schema'
 import { addDiagram, useModel } from '../core/model'
-import { usePropertiesPanel, useSidebarWidth } from '../core/viewSettings'
+import { SIDEBAR, usePropertiesPanel, useSidebarWidth } from '../core/viewSettings'
 import PropertiesPanel from '../modeling/PropertiesPanel'
 import Resizer from './Resizer'
 import Sidebar from './Sidebar'
@@ -58,7 +58,7 @@ export default function Workspace({ view, onView, activeId, onOpenId }: Props) {
         onSelect={showElement}
         onOpenTask={openTask}
       />
-      <Resizer width={sidebarWidth} onChange={setSidebarWidth} />
+      <Resizer width={sidebarWidth} onChange={setSidebarWidth} min={SIDEBAR.min} max={SIDEBAR.max} initial={SIDEBAR.default} label="Resize sidebar" />
       <main className="main">
         {view === 'board'
           ? <Board selectedId={selectedTask} onSelect={setSelectedTask} />

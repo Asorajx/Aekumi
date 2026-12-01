@@ -123,6 +123,7 @@ const confirmDelete = async (button = 'Delete') => {
   const dialog = page.locator('.dialog')
   await dialog.waitFor()
   const text = await dialog.innerText()
+  if (button === 'Delete') assert.equal(await dialog.getByRole('button', { name: 'Delete', exact: true }).evaluate((el) => el.classList.contains('button-danger-solid')), true, 'the Delete button should be red')
   await dialog.getByRole('button', { name: button, exact: true }).click()
   await dialog.waitFor({ state: 'detached' })
   return text
@@ -2548,22 +2549,48 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
 
 // The sidebar edge drags wider, resets on double-click, and nudges with the arrow keys.
 const sidebarWidth = async () => Math.round((await page.locator('.sidebar').boundingBox()).width)
-const edge = await page.locator('.resizer').boundingBox()
+const edge = await page.getByRole('separator', { name: 'Resize sidebar' }).boundingBox()
 const edgePoint = { x: edge.x, y: edge.y + 300 }
 assert.equal(await sidebarWidth(), 216)
 await dragMouse(edgePoint, { x: edgePoint.x + 100, y: edgePoint.y })
 await eventually(async () => Math.abs((await sidebarWidth()) - 316) <= 2, 'sidebar should be about 100px wider')
 await page.mouse.dblclick(edge.x + 100, edgePoint.y)
 await eventually(async () => (await sidebarWidth()) === 216, 'double-click should reset the sidebar')
-await page.locator('.resizer').focus()
+await page.getByRole('separator', { name: 'Resize sidebar' }).focus()
 await page.keyboard.press('ArrowRight')
 await eventually(async () => (await sidebarWidth()) === 232, 'an arrow key should widen the sidebar by 16px')
+
+// The properties panel is the same at its left edge: it is made wider by dragging to the left, resets on double-click, and nudges with the arrow keys.
+const panelEdgeOf = () => page.getByRole('separator', { name: 'Resize panel' })
+const panelWidth = async () => Math.round((await page.locator('aside.properties').boundingBox()).width)
+assert.equal(await panelWidth(), 240)
+const panelEdge = await panelEdgeOf().boundingBox()
+await dragMouse({ x: panelEdge.x, y: panelEdge.y + 300 }, { x: panelEdge.x - 100, y: panelEdge.y + 300 })
+await eventually(async () => Math.abs((await panelWidth()) - 340) <= 2, 'the panel should be about 100px wider')
+await page.mouse.dblclick(panelEdge.x - 100, panelEdge.y + 300)
+await eventually(async () => (await panelWidth()) === 240, 'double-click should reset the panel')
+await panelEdgeOf().focus()
+await page.keyboard.press('ArrowLeft')
+await eventually(async () => (await panelWidth()) === 256, 'an arrow key to the left should widen the panel by 16px')
+await dragMouse({ x: (await panelEdgeOf().boundingBox()).x, y: panelEdge.y + 300 }, { x: panelEdge.x + 400, y: panelEdge.y + 300 })
+await eventually(async () => (await panelWidth()) === 200, 'the panel should not go narrower than its least width')
+await panelEdgeOf().focus()
+await page.keyboard.press('ArrowLeft')
+await page.keyboard.press('ArrowLeft')
+await eventually(async () => (await panelWidth()) === 232, 'the panel should widen from its least width')
+
+// The elements of a folder hang off a line down from it, and the line is traced to the one that is picked, through the ones before it.
+await page.locator('.sidebar li.tree-child .row-main').last().click()
+await eventually(async () => (await page.locator('.sidebar .branch.trace[data-trace="end"]').count()) === 1, 'the line should be traced to the element that is picked')
+assert.equal(await page.locator('.sidebar li.tree-child.active').count(), 1)
 await app.close()
 
 // The width is remembered.
 await launchCanvas()
 await page.locator('.sidebar').waitFor()
 await eventually(async () => (await sidebarWidth()) === 232, 'the width should be remembered')
+await page.locator('aside.properties').waitFor()
+assert.equal(Math.round((await page.locator('aside.properties').boundingBox()).width), 232, 'the width of the panel should be remembered')
 // The properties panel was left open, so it is open again. The View menu closes it.
 await page.locator('aside.properties[aria-label="Properties"]').waitFor()
 await openMenu('View')

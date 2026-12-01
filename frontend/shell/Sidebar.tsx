@@ -191,20 +191,29 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
       return next
     })
 
-  const elementRow = (folderId: string, elementId: string) => (
-    <li
-      key={`${folderId}-${elementId}`}
-      className={`tree-child${elementId === selected && (folderId === activeId || folderId === LOOSE) ? ' active' : ''}`}
-      onContextMenu={(ev) => {
-        ev.preventDefault()
-        setMenu({ x: ev.clientX, y: ev.clientY, id: elementId })
-      }}
-    >
-      <button className="row-main" onClick={() => onSelect(elementId, folderId || undefined)}>
-        <RowLabel icon={ELEMENT_ICONS[elements[elementId].type as keyof typeof ELEMENT_ICONS]} name={elements[elementId].name} />
-      </button>
-    </li>
-  )
+  // The elements of a folder hang off a line down from it, each on a branch. The line is traced in the accent colour to the one that is picked.
+  const elementRow = (folderId: string, elementId: string, at: number, ids: string[]) => {
+    const isPicked = (e: string) => e === selected && (folderId === activeId || folderId === LOOSE)
+    const picked = ids.findIndex(isPicked)
+    const place = ids.length === 1 ? 'only' : at === 0 ? 'first' : at === ids.length - 1 ? 'last' : 'middle'
+    const trace = picked < 0 || at > picked ? undefined : at === picked ? 'end' : 'through'
+    return (
+      <li
+        key={`${folderId}-${elementId}`}
+        className={`tree-child${isPicked(elementId) ? ' active' : ''}`}
+        onContextMenu={(ev) => {
+          ev.preventDefault()
+          setMenu({ x: ev.clientX, y: ev.clientY, id: elementId })
+        }}
+      >
+        <span className="branch" data-place={place} aria-hidden="true" />
+        <span className="branch trace" data-place={place} data-trace={trace} aria-hidden="true" />
+        <button className="row-main" onClick={() => onSelect(elementId, folderId || undefined)}>
+          <RowLabel icon={ELEMENT_ICONS[elements[elementId].type as keyof typeof ELEMENT_ICONS]} name={elements[elementId].name} />
+        </button>
+      </li>
+    )
+  }
 
   return (
     <aside className="sidebar">
@@ -250,7 +259,7 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
                   ) : (
                     <DiagramRow id={f.id} active={f.id === activeId} open={open} onToggle={() => toggle(f.id)} onOpen={() => onOpenDiagram(f.id)} onOpenId={onOpenDiagram} />
                   )}
-                  {open && f.shown.map((e) => elementRow(f.id, e))}
+                  {open && f.shown.map((e, i) => elementRow(f.id, e, i, f.shown))}
                 </Fragment>
               )
             })}

@@ -10,7 +10,8 @@ import { canReverse, reverseRelationship, setMessageKind, setMessageOperation, s
 import type { RelationshipText } from '../core/model'
 import { lineKey } from '../core/reducer'
 import { usePicked } from '../core/selection'
-import { usePropertiesPanel } from '../core/viewSettings'
+import { PANEL, usePanelWidth, usePropertiesPanel } from '../core/viewSettings'
+import Resizer from '../shell/Resizer'
 import { sourceOf } from '../core/templateImport'
 import { diagramsWith, tasksWith } from '../core/usage'
 import { formatOperation } from './attributeText'
@@ -323,6 +324,7 @@ export default function PropertiesPanel({ diagramId, onShowElement, onOpenTask }
   const { elements, relationships, diagrams } = model
   const [, setOpen] = usePropertiesPanel()
   const [view, setView] = useState<View>('properties')
+  const [width, setWidth] = usePanelWidth(view)
   const [chosen, setChosen] = useState<Level | null>(null)
   const [busy, setBusy] = useState<TemplateScope | null>(null) // The template that has text that was changed, which stays until that is dealt with.
   const one = picked.length === 1 ? picked[0] : null
@@ -337,39 +339,42 @@ export default function PropertiesPanel({ diagramId, onShowElement, onOpenTask }
 
   const shown = busy?.kind ?? level
   return (
-    <aside className={`properties${view === 'template' ? ' wide' : ''}`} aria-label="Properties">
-      <div className="panel-head">
-        <div className="segmented" role="tablist" aria-label="View">
-          <button role="tab" aria-selected={view === 'properties'} onClick={() => setView('properties')}>Properties</button>
-          <button role="tab" aria-selected={view === 'template'} onClick={() => setView('template')}>Template</button>
-        </div>
-        <button className="icon-button" aria-label="Close panel" onClick={() => setOpen(false)}><CloseIcon /></button>
-      </div>
-      {view === 'template' ? (
-        <>
-          <div className="segmented panel-tabs" role="group" aria-label="Level">
-            {LEVELS.map(([id, label]) => (
-              <button key={id} aria-pressed={shown === id} disabled={!!busy || (id === 'element' && !element)} onClick={() => setChosen(id)}>{label}</button>
-            ))}
+    <>
+      <Resizer width={width} onChange={setWidth} min={PANEL[view].min} max={PANEL[view].max} initial={PANEL[view].default} label="Resize panel" edge="left" />
+      <aside className={`properties${view === 'template' ? ' wide' : ''}`} style={{ width }} aria-label="Properties">
+        <div className="panel-head">
+          <div className="segmented" role="tablist" aria-label="View">
+            <button role="tab" aria-selected={view === 'properties'} onClick={() => setView('properties')}>Properties</button>
+            <button role="tab" aria-selected={view === 'template'} onClick={() => setView('template')}>Template</button>
           </div>
-          {shown !== 'element' && (shown === 'project' ? projectLines(sourceOf(model)) : diagramLines(sourceOf(model), diagramId)).map((line) => <p className="panel-note" key={line}>{line}</p>)}
-          <TemplateView key={JSON.stringify(busy ?? scope)} scope={busy ?? scope} onBusy={(on) => setBusy(on ? (busy ?? scope) : null)} />
-        </>
-      ) : picked.length > 1 ? (
-        <p className="panel-note">{`${picked.length} items selected`}</p>
-      ) : !one || !known ? (
-        <DiagramSection diagramId={diagramId} />
-      ) : one.kind === 'element' ? (
-        <ElementSection key={one.id} id={one.id} diagramId={diagramId} onShowElement={onShowElement} onOpenTask={onOpenTask} />
-      ) : one.kind === 'relationship' ? (
-        <RelationshipSection key={one.id} id={one.id} diagramId={diagramId} />
-      ) : one.kind === 'fragment' ? (
-        <FragmentSection key={one.id} id={one.id} diagramId={diagramId} />
-      ) : one.kind === 'message' ? (
-        <MessageSection key={one.id} id={one.id} diagramId={diagramId} />
-      ) : (
-        <div className="section-label">Activation bar</div>
-      )}
-    </aside>
+          <button className="icon-button" aria-label="Close panel" onClick={() => setOpen(false)}><CloseIcon /></button>
+        </div>
+        {view === 'template' ? (
+          <>
+            <div className="segmented panel-tabs" role="group" aria-label="Level">
+              {LEVELS.map(([id, label]) => (
+                <button key={id} aria-pressed={shown === id} disabled={!!busy || (id === 'element' && !element)} onClick={() => setChosen(id)}>{label}</button>
+              ))}
+            </div>
+            {shown !== 'element' && (shown === 'project' ? projectLines(sourceOf(model)) : diagramLines(sourceOf(model), diagramId)).map((line) => <p className="panel-note" key={line}>{line}</p>)}
+            <TemplateView key={JSON.stringify(busy ?? scope)} scope={busy ?? scope} onBusy={(on) => setBusy(on ? (busy ?? scope) : null)} />
+          </>
+        ) : picked.length > 1 ? (
+          <p className="panel-note">{`${picked.length} items selected`}</p>
+        ) : !one || !known ? (
+          <DiagramSection diagramId={diagramId} />
+        ) : one.kind === 'element' ? (
+          <ElementSection key={one.id} id={one.id} diagramId={diagramId} onShowElement={onShowElement} onOpenTask={onOpenTask} />
+        ) : one.kind === 'relationship' ? (
+          <RelationshipSection key={one.id} id={one.id} diagramId={diagramId} />
+        ) : one.kind === 'fragment' ? (
+          <FragmentSection key={one.id} id={one.id} diagramId={diagramId} />
+        ) : one.kind === 'message' ? (
+          <MessageSection key={one.id} id={one.id} diagramId={diagramId} />
+        ) : (
+          <div className="section-label">Activation bar</div>
+        )}
+      </aside>
+    </>
   )
 }

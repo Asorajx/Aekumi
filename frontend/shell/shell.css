@@ -312,9 +312,118 @@
   transform: rotate(90deg);
 }
 
-/* The elements in a folder are indented under it. */
+/* The elements in a folder are indented under it, each on a branch off a line down from the folder. The line is drawn in two parts: the
+   grey one that is always there, and the accent one that is traced to the element that is picked. */
 .sidebar li.tree-child {
-  margin-left: 28px;
+  --branch-x: -12px;
+  --branch-r: 7px;
+  --branch-w: 1.5px;
+  margin-left: 22px;
+}
+
+/* The rows of the tree are a little smaller and closer than the rest of the sidebar, so a long tree takes less room. */
+.sidebar li.tree-child > .row-main {
+  padding: 3px var(--space-2) 3px var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.sidebar li.tree-child > button.row-main {
+  gap: 6px;
+}
+
+.sidebar li.tree-child > button.row-main .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* The picked element is shown by its branch, so it has no bar at its edge. */
+.sidebar li.tree-child.active::before {
+  content: none;
+}
+
+.branch {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The line down the side, which reaches a little above to join the row before, and stops where the last branch turns off. */
+.branch::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: var(--branch-x);
+  border-left: var(--branch-w) solid var(--border-strong);
+}
+
+.branch[data-place="first"]::before,
+.branch[data-place="only"]::before {
+  top: -6px;
+}
+
+.branch[data-place="last"]::before,
+.branch[data-place="only"]::before {
+  bottom: calc(50% + var(--branch-r));
+}
+
+/* The branch: a curve off the line, and straight on to the name. */
+.branch::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - var(--branch-r));
+  left: var(--branch-x);
+  width: 10px;
+  height: var(--branch-r);
+  border-bottom: var(--branch-w) solid var(--border-strong);
+  border-left: var(--branch-w) solid var(--border-strong);
+  border-bottom-left-radius: var(--branch-r);
+}
+
+.branch.trace {
+  --branch-w: 2.5px; /* The traced line is thicker than the one under it, so the tracing can be seen. */
+}
+
+.branch.trace::before {
+  left: calc(var(--branch-x) - 0.5px);
+}
+
+.branch.trace::after {
+  top: calc(50% - var(--branch-r) - 0.5px);
+  left: calc(var(--branch-x) - 0.5px);
+}
+
+.branch.trace::before,
+.branch.trace::after {
+  border-color: var(--accent);
+}
+
+/* Nothing of the accent line shows until it is traced: down the side first, then along the branch. */
+.branch.trace::before {
+  clip-path: inset(0 0 100% 0);
+  transition: clip-path 260ms var(--ease);
+}
+
+.branch.trace::after {
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 200ms var(--ease) 120ms;
+}
+
+/* On the picked element the line stops where the branch turns off, and does not run on past it. */
+.branch.trace[data-trace="end"]::before {
+  bottom: calc(50% + var(--branch-r));
+}
+
+.branch.trace[data-trace]::before,
+.branch.trace[data-trace="end"]::after {
+  clip-path: inset(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .branch.trace::before,
+  .branch.trace::after {
+    transition: none;
+  }
 }
 
 .tree-label {
@@ -378,7 +487,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  flex-shrink: 0;
   width: var(--panel-width);
+  max-width: 60%; /* The width that was chosen, kept from taking the whole window when it is small. */
   padding: var(--space-4);
   border-left: 1px solid var(--border);
   background: var(--surface);
@@ -391,11 +502,6 @@
   gap: var(--space-1);
   color: var(--text-muted);
   font-size: var(--text-sm);
-}
-
-/* The template view is wider than the other, and goes back when the properties are shown again. */
-.properties.wide {
-  width: max(var(--panel-width), min(var(--panel-width-wide), 45vw));
 }
 
 /* The two views of the panel, and the button that closes it at the far right. */
@@ -546,6 +652,10 @@
 /* =========================
    Home
    ========================= */
+
+.recovered .button-danger {
+  color: var(--danger);
+}
 
 .welcome {
   display: flex;

@@ -47,7 +47,7 @@ export default function Dialog({ request, onAnswer }: Props) {
           {request.buttons.map((label, i) => (
             <button
               key={label}
-              className={`button${i === request.primary ? ' button-primary' : ''}`}
+              className={`button${i === request.primary ? ' button-primary' : ''}${i === request.danger ? ' button-danger-solid' : ''}`}
               data-primary={i === request.primary || undefined}
               onClick={() => onAnswer(i)}
             >
