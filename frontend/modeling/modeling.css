@@ -752,25 +752,48 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
 }
 
 /* An actor is a figure with its name under it, and only shows a frame when pointed at or selected. */
+/* The box of an actor is the figure and nothing else, so the lines start at the figure and level with its middle. The name hangs under it, in the middle,
+   and takes no width or height. The box is 64 high, the same as a use case, so a line between the two is straight when they are level on the grid. */
 .usecase-node.actor {
-  min-width: 88px;
-  gap: var(--space-1);
-  padding: var(--space-2);
+  padding: 3px var(--space-2);
   border-color: transparent;
   border-radius: var(--radius-node);
   color: var(--text-muted);
 }
 
 .usecase-node.actor .usecase-name {
+  align-items: flex-start;
+  width: 0;
+  height: 0;
+  min-height: 0;
+  overflow: visible;
   color: var(--text);
+  white-space: nowrap;
+  transform: translateY(var(--space-1));
 }
 
-.usecase-node.actor:hover {
+.usecase-node.actor > .actor-frame {
+  position: absolute;
+  inset: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-node);
+  pointer-events: none;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.usecase-node.actor:hover,
+.usecase-node.actor.selected {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.usecase-node.actor:hover > .actor-frame {
   border-color: var(--border-strong);
 }
 
-.usecase-node.actor.selected {
+.usecase-node.actor.selected > .actor-frame {
   border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 /* A system boundary is a frame with its name at the top. Only its title bar, its frame and its resize handles take the

@@ -3383,7 +3383,7 @@ await page.bringToFront()
   await eventually(async () => JSON.parse(await text.inputValue()).elements.length === 3)
   await panel.getByRole('button', { name: 'Copy', exact: true }).click()
   await eventually(async () => (await clipboardText()) === (await text.inputValue()), 'Copy should put the template on the clipboard')
-  await panel.getByRole('button', { name: 'Copy guide' }).click()
+  await panel.getByRole('button', { name: 'Copy AI guide' }).click()
   await eventually(async () => (await clipboardText()).startsWith('# Aekumi template guide'), 'Copy guide should put the guide on the clipboard')
   assert.ok(!(await clipboardText()).includes('$schema') && (await clipboardText()).length < 5000, 'the guide should be short, with no schema in it')
 

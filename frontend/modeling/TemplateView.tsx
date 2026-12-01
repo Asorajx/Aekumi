@@ -117,7 +117,8 @@ export default function TemplateView({ scope, onBusy }: { scope: TemplateScope; 
         {draft === null ? (
           <>
             <button className="button" onClick={() => copy('template', text)}>Copy</button>
-            <button className="button" onClick={() => copy('guide', templateGuide())}>Copy guide</button>
+            <button className="button" onClick={() => copy('guide', templateGuide())}>Copy AI guide</button>
+
           </>
         ) : (
           <>

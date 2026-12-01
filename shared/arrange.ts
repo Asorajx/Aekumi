@@ -210,7 +210,7 @@ export function estimateBox(e: Element): { width: number; height: number } {
       return { width: wide([e.name, ...attributes, ...operations], 160, 520), height: 40 + (p.stereotype ? 16 : 0) + 20 * rows + 16 }
     }
     case 'actor':
-      return { width: wide([e.name], 100, 240), height: 120 }
+      return { width: 54, height: 64 }
     case 'use_case':
       return { width: wide([e.name], 160, 320), height: 70 }
     case 'system_boundary':

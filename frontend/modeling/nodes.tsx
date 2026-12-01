@@ -482,7 +482,7 @@ export function UseCaseNode({ data, selected }: NodeProps) {
     <div ref={box} title={el.description || undefined} className={`usecase-node ${el.type}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
       {el.type !== 'system_boundary' && <Anchors oval={el.type === 'use_case'} />}
       {el.type !== 'actor' && <Resizer visible={selected} onResize={onResize} content={box} />}
-      {el.type === 'actor' && <ActorFigure />}
+      {el.type === 'actor' && <><span className="actor-frame" aria-hidden="true" /><ActorFigure /></>}
       {el.type === 'system_boundary' && <div className="boundary-frame" />}
       <div className="usecase-name" onDoubleClick={() => setEditing(true)} {...renameOnClick}>
         {editing || renaming ? (

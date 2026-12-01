@@ -511,8 +511,23 @@
   justify-content: space-between;
 }
 
+.panel-head {
+  gap: var(--space-2);
+}
+
+/* Both rows of tabs are as wide as each other: the panel, less the button that closes it. */
+.panel-head .segmented {
+  flex: 1;
+}
+
 .panel-tabs {
   align-self: flex-start;
+  width: calc(100% - 32px);
+}
+
+.panel-head .segmented button,
+.panel-tabs button {
+  flex: 1;
 }
 
 .template-text {
