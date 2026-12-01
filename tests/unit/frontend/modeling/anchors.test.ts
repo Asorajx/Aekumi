@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anchorFromHandle, centreOf, endpoints, facing, nearestOnEdge, pointOn, slideEnd, slotNear, spreadEnds } from '../../../../frontend/modeling/anchors'
+import { anchorAt, anchorFromHandle, centreOf, endpoints, facing, nearestOnEdge, pointOn, slideEnd, slotNear, spreadEnds } from '../../../../frontend/modeling/anchors'
 
 
 /* =========================
@@ -203,5 +203,23 @@ describe('slideEnd', () => {
 
   it('uses the height for a side on the left or right', () => {
     expect(slideEnd(node, 'right', at(100, 15), at(0, 30))).toEqual({ side: 'right', offset: 0.75 })
+  })
+})
+
+
+describe('anchorAt', () => {
+  it('goes to the nearest cross on the nearest edge', () => {
+    expect(anchorAt(node, at(40, 3), false)).toEqual({ side: 'top', offset: 0.5 })
+    expect(anchorAt(node, at(30, 3), false)).toEqual({ side: 'top', offset: 0.25 })
+    expect(anchorAt(node, at(97, 50), false)).toEqual({ side: 'right', offset: 0.75 })
+  })
+
+  it('goes exactly where the pointer is on the edge when free', () => {
+    expect(anchorAt(node, at(37, 3), true)).toEqual({ side: 'top', offset: 0.37 })
+    expect(anchorAt(node, at(97, 21), true).side).toBe('right')
+  })
+
+  it('treats a point inside the box as the nearest edge', () => {
+    expect(anchorAt(node, at(50, 50), false)).toEqual({ side: 'bottom', offset: 0.5 })
   })
 })

@@ -2054,6 +2054,56 @@ const thirdNow = await thirdClass.boundingBox()
   await menuClick('undo')
   await eventually(async () => (await pickedPath.getAttribute('d')) === pathBeforeMove, 'one Undo should put the line back')
 }
+// With Ctrl held, an end is drawn on the edge of the box exactly under the pointer, with nothing snapping to a cross. Ctrl can be pressed and let go
+// of while dragging, and the line follows at once. Let go with Ctrl held, the end stays where the preview was.
+{
+  // A point inside the third class, away from every cross, and a little way in from its edge.
+  const spot = await thirdClass.evaluate((node) => {
+    const el = node.closest('.react-flow__node')
+    const box = el.getBoundingClientRect()
+    const crosses = [...el.querySelectorAll('.react-flow__handle[data-handleid]')].map((h) => { const r = h.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+    for (let y = 10; y < box.height - 10; y += 4)
+      for (let x = 10; x < box.width - 10; x += 4) {
+        const p = { x: box.x + x, y: box.y + y }
+        const edge = Math.min(x, y, box.width - x, box.height - y)
+        if (edge >= 10 && crosses.every((c) => Math.hypot(c.x - p.x, c.y - p.y) > 32) && document.elementsFromPoint(p.x, p.y).find((e) => e.classList.contains('react-flow__node')) === el) return p
+      }
+    return null
+  })
+  assert.ok(spot, 'there should be a place on the class that is not near a cross')
+  // Without Ctrl, dropped on the class away from every cross, the end goes to the nearest cross, and the line is drawn there before it is let go.
+  {
+    const grip = await middleOf(page.locator('.line-end-handle').nth(1))
+    await page.mouse.move(grip.x, grip.y)
+    await page.mouse.down()
+    await page.mouse.move(spot.x, spot.y, { steps: 12 })
+    await page.waitForTimeout(150)
+    const preview = await pickedPath.getAttribute('d')
+    await page.mouse.up()
+    await eventually(async () => (await pickedPath.getAttribute('d')) !== pathBeforeMove, 'the end should be joined to the nearest cross')
+    assert.equal(await pickedPath.getAttribute('d'), preview, 'the line should be drawn where the end is placed before it is let go')
+    await menuClick('undo')
+    await eventually(async () => (await pickedPath.getAttribute('d')) === pathBeforeMove, 'one Undo should put the end back')
+  }
+  const grip = await middleOf(page.locator('.line-end-handle').nth(1))
+  await page.mouse.move(grip.x, grip.y)
+  await page.mouse.down()
+  await page.mouse.move(spot.x, spot.y, { steps: 12 })
+  await page.waitForTimeout(150)
+  const snapped = await pickedPath.getAttribute('d')
+  await page.keyboard.down('Control')
+  await eventually(async () => (await pickedPath.getAttribute('d')) !== snapped, 'pressing Ctrl in the middle of a drag should put the end on the edge')
+  const onEdge = await pickedPath.getAttribute('d')
+  await page.keyboard.up('Control')
+  await eventually(async () => (await pickedPath.getAttribute('d')) === snapped, 'letting go of Ctrl in the middle of a drag should bring back the normal end')
+  await page.keyboard.down('Control')
+  await eventually(async () => (await pickedPath.getAttribute('d')) === onEdge)
+  await page.mouse.up()
+  await page.keyboard.up('Control')
+  await eventually(async () => (await pickedPath.getAttribute('d')) !== pathBeforeMove, 'the end should be joined where it was let go')
+  await menuClick('undo')
+  await eventually(async () => (await pickedPath.getAttribute('d')) === pathBeforeMove, 'one Undo should put the end back')
+}
 await dragMouse(endGrip, { x: thirdNow.x + thirdNow.width / 2, y: thirdNow.y + thirdNow.height / 2 })
 await eventually(async () => (await pickedPath.getAttribute('d')) !== pathBeforeMove, 'dragging the end of a line onto another class should join it there')
 await menuClick('undo')

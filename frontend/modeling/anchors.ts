@@ -62,6 +62,13 @@ export function nearestOnEdge(r: Rect, p: Point): Anchor {
   return { side, offset: clamp(along, 0, 1) }
 }
 
+// Where an end goes when it is dropped at a point on a box: the cross nearest that point on the nearest edge, or with Ctrl held (free) the exact
+// place on that edge. Drawing a line and moving the end of one use this, and so does the preview of each, so what is shown is what is made.
+export function anchorAt(r: Rect, p: Point, free: boolean): Anchor {
+  const exact = nearestOnEdge(r, p)
+  return free ? exact : slotNear(r, exact.side, p)
+}
+
 // Both ends of a line. An end with an anchor of its own keeps it, and the other faces its partner.
 export function endpoints(from: Rect, to: Rect, fromAnchor: Anchor | null, toAnchor: Anchor | null) {
   const fromPoint = fromAnchor ? pointOn(from, fromAnchor) : centreOf(from)

@@ -3,7 +3,7 @@ import { useReactFlow } from '@xyflow/react'
 import type { Anchor } from '../../shared/schema'
 import { canReconnect, reconnectRefusal, reconnectRelationship } from '../core/model'
 import { sameCross } from './loop'
-import { anchorFromHandle, nearestOnEdge, pointOn } from './anchors'
+import { anchorAt, pointOn } from './anchors'
 import type { Point } from './anchors'
 import { rectOf } from './AnchoredEdge'
 import { whileDragging } from './canvasKeys'
@@ -18,55 +18,57 @@ import type { Drag } from './ElbowHandle'
 // For a line from a box to itself, the cross the other end is on, which this end cannot be moved to, or the line would be flat.
 type Props = { diagramId: string; id: string; end: 'from' | 'to'; at: Point; onDrag: (drag: Drag | null) => void; blocked?: { elementId: string; anchor: Anchor } }
 
-// How close, in pixels, the pointer has to be to a cross for the end to snap to it.
+// How close, in pixels, the pointer has to be to a cross to mark it when the end is refused there.
 const SNAP = 24
 
-// The handle on each end of a selected line. Drag it to another class to join the line to that class instead. An end
-// snaps to a cross that is near the pointer. Dropped on the class itself, it faces the other class, and with Ctrl held
-// it goes exactly where it is dropped on the edge. Dropping it anywhere else leaves the line as it was.
+// The handle on each end of a selected line. Drag it to another class to join the line to that class instead. Over a class, the
+// end goes to the nearest cross on the nearest edge, and with Ctrl held it goes exactly where the pointer is on that edge. Let go
+// anywhere else, or on a class the line cannot join, it leaves the line as it was.
 export default function EndHandle({ diagramId, id, end, at, onDrag, blocked }: Props) {
   const { screenToFlowPosition, getInternalNode } = useReactFlow()
   const setConnecting = useContext(ConnectingContext)
 
-  // The class under the pointer, and the cross of it that is near the pointer, if there is one. Only classes the
-  // end can be moved to count, so a cross on the wrong class does not take the place of a right one.
-  const targetAt = (x: number, y: number) => {
-    let near: { d: number; elementId: string; anchor: Anchor } | null = null
-    let blockedAt: number | null = null // How near the pointer is to the cross that the other end of a loop is on.
-    for (const handle of document.querySelectorAll<HTMLElement>('.react-flow__handle[data-handleid]')) {
-      const elementId = handle.closest('.react-flow__node')?.getAttribute('data-id')
-      const anchor = anchorFromHandle(handle.getAttribute('data-handleid'))
-      if (!elementId || !anchor || !canReconnect(id, end, elementId)) continue
-      const box = handle.getBoundingClientRect()
-      const d = Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y)
-      if (blocked && elementId === blocked.elementId && sameCross(anchor, blocked.anchor)) {
-        if (d <= SNAP) blockedAt = Math.min(blockedAt ?? d, d)
-        continue
-      }
-      if (d <= SNAP && (!near || d < near.d)) near = { d, elementId, anchor }
+  // The box under the pointer, whatever part of it is there, such as one of its crosses.
+  const nodeAt = (x: number, y: number) => {
+    for (const el of document.elementsFromPoint(x, y)) {
+      const node = el.closest('.react-flow__node')
+      if (node) return node
     }
-    // Over the cross that cannot be used, nothing is let go on, and not the box either.
-    if (blockedAt !== null && (!near || blockedAt <= near.d)) return null
-    if (near) return near
-    const node = document.elementsFromPoint(x, y).find((el) => el.classList.contains('react-flow__node'))
-    const elementId = node?.getAttribute('data-id')
-    return elementId && canReconnect(id, end, elementId) ? { elementId, anchor: null } : null
+    return null
   }
 
-  // Where the end is being refused: the cross that is near the pointer, or else the box under it, and why. The cross is marked,
-  // and the reason is shown, until the pointer moves on.
-  const refusedAt = (x: number, y: number) => {
+  // The place the end would go to, with Ctrl held (free) or not: the class under the pointer, if the end can be moved to it, and the cross or
+  // the exact place on its edge. The one cross that the other end of a loop is on is not a place the end can go to.
+  const targetAt = (x: number, y: number, free = false) => {
+    const elementId = nodeAt(x, y)?.getAttribute('data-id')
+    if (!elementId || !canReconnect(id, end, elementId)) return null
+    const box = getInternalNode(elementId)
+    const rect = box && rectOf(box)
+    if (!rect) return null
+    const anchor = anchorAt(rect, screenToFlowPosition({ x, y }), free)
+    if (blocked && elementId === blocked.elementId && (free ? anchor.side === blocked.anchor.side && anchor.offset === blocked.anchor.offset : sameCross(anchor, blocked.anchor))) return null
+    return { elementId, anchor, rect }
+  }
+
+  // Where the end is being refused: the box under the pointer, or the cross that the other end of a loop is on, and why. The cross is
+  // marked, and the reason is shown, until the pointer moves on.
+  const refusedAt = (x: number, y: number, free: boolean) => {
+    const node = nodeAt(x, y)
+    const elementId = node?.getAttribute('data-id')
+    const box = elementId ? getInternalNode(elementId) : undefined
+    const rect = box && rectOf(box)
+    if (elementId && rect && blocked && elementId === blocked.elementId && canReconnect(id, end, elementId)) {
+      const anchor = anchorAt(rect, screenToFlowPosition({ x, y }), free)
+      return { handle: node!.querySelector<HTMLElement>(`.react-flow__handle[data-handleid="${anchor.side}-${anchor.offset}"]`) ?? undefined, reason: 'Both ends cannot be on the same point' }
+    }
     let near: { d: number; handle: HTMLElement } | null = null
     for (const handle of document.querySelectorAll<HTMLElement>('.react-flow__handle[data-handleid]')) {
       const box = handle.getBoundingClientRect()
       const d = Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y)
       if (d <= SNAP && (!near || d < near.d)) near = { d, handle }
     }
-    const node = near?.handle.closest('.react-flow__node') ?? document.elementsFromPoint(x, y).find((el) => el.classList.contains('react-flow__node'))
-    const elementId = node?.getAttribute('data-id')
-    const anchor = anchorFromHandle(near?.handle.getAttribute('data-handleid') ?? null)
-    if (blocked && near && elementId === blocked.elementId && anchor && sameCross(anchor, blocked.anchor)) return { handle: near.handle, reason: 'Both ends cannot be on the same point' }
-    return { handle: near?.handle, reason: (elementId && reconnectRefusal(id, end, elementId)) || undefined }
+    const refusedId = near?.handle.closest('.react-flow__node')?.getAttribute('data-id') ?? elementId
+    return { handle: near?.handle, reason: (refusedId && reconnectRefusal(id, end, refusedId)) || undefined }
   }
   let marked: HTMLElement | undefined
   const mark = (handle?: HTMLElement) => {
@@ -78,41 +80,46 @@ export default function EndHandle({ diagramId, id, end, at, onDrag, blocked }: P
   const grab = (e: React.PointerEvent) => {
     e.stopPropagation()
     setConnecting(true)
-    const move = (event: PointerEvent) => {
-      const target = targetAt(event.clientX, event.clientY)
-      const box = target && getInternalNode(target.elementId)
-      const rect = box && rectOf(box)
-      // Over a cross, the end is drawn on it.
-      if (target?.anchor && rect) {
+    let last: PointerEvent | null = null
+    const move = (event: PointerEvent, free = event.ctrlKey) => {
+      last = event
+      const target = targetAt(event.clientX, event.clientY, free)
+      // Over a class the end can go to, it is drawn where it will be placed.
+      if (target) {
         mark()
-        onDrag({ moving: { end, point: pointOn(rect, target.anchor), side: target.anchor.side } })
+        onDrag({ moving: { end, point: pointOn(target.rect, target.anchor), side: target.anchor.side } })
         return
       }
-      const refused = target ? undefined : refusedAt(event.clientX, event.clientY)
-      mark(refused?.handle && refused.reason ? refused.handle : undefined)
-      onDrag({ moving: { end, point: screenToFlowPosition({ x: event.clientX, y: event.clientY }), refused: refused?.reason } })
+      const refused = refusedAt(event.clientX, event.clientY, free)
+      mark(refused.handle && refused.reason ? refused.handle : undefined)
+      onDrag({ moving: { end, point: screenToFlowPosition({ x: event.clientX, y: event.clientY }), refused: refused.reason } })
     }
+    // Pressing or letting go of Ctrl changes the preview straight away, without the pointer moving.
+    const ctrlChanged = (e: KeyboardEvent) => e.key === 'Control' && last && move(last, e.type === 'keydown')
+    window.addEventListener('keydown', ctrlChanged)
+    window.addEventListener('keyup', ctrlChanged)
     const stop = whileDragging(() => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', release)
+      window.removeEventListener('keydown', ctrlChanged)
+      window.removeEventListener('keyup', ctrlChanged)
       mark()
       setConnecting(false)
       onDrag(null)
     })
     const release = (event: PointerEvent) => {
       window.removeEventListener('pointermove', move)
+      window.removeEventListener('keydown', ctrlChanged)
+      window.removeEventListener('keyup', ctrlChanged)
       stop()
       mark()
       setConnecting(false)
       onDrag(null)
-      const target = targetAt(event.clientX, event.clientY)
+      const target = targetAt(event.clientX, event.clientY, event.ctrlKey)
       if (!target) return
-      const box = getInternalNode(target.elementId)
-      const rect = box && rectOf(box)
-      const exact = event.ctrlKey && !target.anchor && rect ? nearestOnEdge(rect, screenToFlowPosition({ x: event.clientX, y: event.clientY })) : null
-      const own = end === 'from' ? 'fromAnchor' : 'toAnchor'
-      const drawn = end === 'from' ? 'drawnFrom' : 'drawnTo'
-      reconnectRelationship(diagramId, id, end, target.elementId, exact ? { [own]: exact } : target.anchor ? { [drawn]: target.anchor } : {})
+      // With Ctrl the place is the end's own and stays where it was put. Without it, it is a cross that the line lets go of when boxes move.
+      const place = event.ctrlKey ? (end === 'from' ? 'fromAnchor' : 'toAnchor') : end === 'from' ? 'drawnFrom' : 'drawnTo'
+      reconnectRelationship(diagramId, id, end, target.elementId, { [place]: target.anchor })
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', release, { once: true })

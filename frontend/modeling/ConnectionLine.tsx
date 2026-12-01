@@ -1,10 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import type { ConnectionLineComponentProps } from '@xyflow/react'
 import { refusal } from '../../shared/relationshipRules'
 import { useModel } from '../core/model'
 import type { Anchor } from '../../shared/schema'
-import { anchorFromHandle, pointOn } from './anchors'
+import { anchorAt, anchorFromHandle, pointOn } from './anchors'
 import type { Rect } from './anchors'
 import { rectOf, EndMarker } from './AnchoredEdge'
 import { connection } from './connecting'
@@ -31,15 +31,25 @@ export default function ConnectionLine(props: ConnectionLineComponentProps) {
   return fromRect && fromAnchor ? <Line {...props} fromRect={fromRect} fromAnchor={fromAnchor} /> : null
 }
 
+// Whether Ctrl is down, so the line changes as soon as it is pressed or let go of, without the pointer moving.
+function useCtrlHeld() {
+  const [held, setHeld] = useState(() => document.documentElement.classList.contains('ctrl-held'))
+  useEffect(() => {
+    const track = (e: KeyboardEvent) => e.key === 'Control' && setHeld(e.type === 'keydown')
+    window.addEventListener('keydown', track)
+    window.addEventListener('keyup', track)
+    return () => {
+      window.removeEventListener('keydown', track)
+      window.removeEventListener('keyup', track)
+    }
+  }, [])
+  return held
+}
+
 function Line({ fromNode, fromRect, fromAnchor, toNode, toHandle, toX, toY }: ConnectionLineComponentProps & { fromRect: Rect; fromAnchor: Anchor }) {
   const { elements } = useModel()
-  const { flowToScreenPosition, getZoom } = useReactFlow()
+  const { flowToScreenPosition, getZoom, getInternalNode } = useReactFlow()
   const start = pointOn(fromRect, fromAnchor)
-  const toRect = toNode && toNode.id !== fromNode.id ? rectOf(toNode) : null
-  const toAnchor = toRect ? anchorFromHandle(toHandle?.id) : null
-  const end = toRect && toAnchor ? pointOn(toRect, toAnchor) : { x: toX, y: toY }
-  const trimmed = trimEnds([start, end], 0, SIZE / 2)
-
   // The box the pointer is over, or the one a cross near it belongs to.
   const screen = flowToScreenPosition({ x: toX, y: toY })
   const overId = toNode?.id ?? document.elementsFromPoint(screen.x, screen.y).find((el) => el.classList.contains('react-flow__node'))?.getAttribute('data-id')
@@ -47,6 +57,16 @@ function Line({ fromNode, fromRect, fromAnchor, toNode, toHandle, toX, toY }: Co
   const own = overId === fromNode.id && Math.hypot(toX - start.x, toY - start.y) * getZoom() > OWN_DISTANCE
   const reason = overId && elements[overId] && elements[fromNode.id] ? refusal(elements[fromNode.id].type, elements[overId].type, own) : null
   const refused = !!reason
+  // Over a box it may join, the line ends where it will be placed: on the cross it is over, or else on the nearest cross of the nearest edge,
+  // or with Ctrl held exactly under the pointer on the edge. Anywhere else it ends at the pointer.
+  const free = useCtrlHeld()
+  const overNode = overId && overId !== fromNode.id && !refused ? (toNode ?? getInternalNode(overId)) : null
+  const overRect = overNode && rectOf(overNode)
+  const handled = !free && overRect ? anchorFromHandle(toHandle?.id) : null
+  const placed = overRect ? (handled ?? anchorAt(overRect, { x: toX, y: toY }, free)) : null
+  const end = overRect && placed ? pointOn(overRect, placed) : { x: toX, y: toY }
+  const trimmed = trimEnds([start, end], 0, SIZE / 2)
+
   // Marks the box it comes from while it is refused, so its crosses can turn red too.
   useEffect(() => {
     const box = document.querySelector(`.react-flow__node[data-id="${fromNode.id}"]`)

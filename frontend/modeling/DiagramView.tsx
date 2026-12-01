@@ -25,7 +25,7 @@ import { describeUsage } from '../core/usage'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
 import { useArrangeDirection, useGrid, useSnap } from '../core/viewSettings'
-import { anchorFromHandle, nearestOnEdge, slotNear, spreadEnds } from './anchors'
+import { anchorAt, anchorFromHandle, spreadEnds } from './anchors'
 import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
 import ConnectionLine from './ConnectionLine'
@@ -499,7 +499,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     const rect = toNode && rectOf(toNode)
     if (!toId || !rect || toId === state.fromNode.id) return
     const dropPoint = screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    addRelationship(diagramId, state.fromNode.id, toId, { drawnFrom: anchorFromHandle(state.fromHandle?.id) ?? undefined, ...(ctrlRef.current ? { toAnchor: nearestOnEdge(rect, dropPoint) } : {}) })
+    addRelationship(diagramId, state.fromNode.id, toId, { drawnFrom: anchorFromHandle(state.fromHandle?.id) ?? undefined, ...(ctrlRef.current ? { toAnchor: anchorAt(rect, dropPoint, true) } : { drawnTo: anchorAt(rect, dropPoint, false) }) })
   }
 
   // A line that is dragged out of a class and let go on the same class, on one of its crosses or on the box, comes back to it. It has to be
@@ -518,8 +518,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     const drawnFrom = anchorFromHandle(state.fromHandle?.id) ?? undefined
     let toAnchor = onOwnDot ? anchorFromHandle(state.toHandle!.id) : null
     if (!toAnchor && rect) {
-      const exact = nearestOnEdge(rect, screenToFlowPosition({ x: event.clientX, y: event.clientY }))
-      toAnchor = ctrlRef.current ? exact : slotNear(rect, exact.side, screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+      toAnchor = anchorAt(rect, screenToFlowPosition({ x: event.clientX, y: event.clientY }), ctrlRef.current)
     }
     const same = toAnchor && drawnFrom && toAnchor.side === drawnFrom.side && toAnchor.offset === drawnFrom.offset
     addRelationship(diagramId, fromId, fromId, { drawnFrom, ...(toAnchor && !same ? (ctrlRef.current && !onOwnDot ? { toAnchor } : { drawnTo: toAnchor }) : {}) })
