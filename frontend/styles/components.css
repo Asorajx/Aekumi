@@ -33,6 +33,7 @@
 
 /* The button at the right end of a toolbar. */
 .toolbar-end {
+  flex-shrink: 0;
   margin-left: auto;
 }
 
@@ -213,7 +214,8 @@ textarea.field-plain {
 }
 
 /* The open tab is white, bolder, and has a copper bar under it. */
-.segmented button[aria-pressed="true"] {
+.segmented button[aria-pressed="true"],
+.segmented button[aria-selected="true"] {
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border-strong), inset 0 -2px 0 var(--accent);
   color: var(--text);

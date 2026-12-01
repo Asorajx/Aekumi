@@ -368,6 +368,58 @@
   font-size: var(--text-sm);
 }
 
+/* The template view is wider than the other, and goes back when the properties are shown again. */
+.properties.wide {
+  width: max(var(--panel-width), min(var(--panel-width-wide), 45vw));
+}
+
+/* The two views of the panel, and the button that closes it at the far right. */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel-tabs {
+  align-self: flex-start;
+}
+
+.template-text {
+  min-height: 260px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  white-space: pre;
+  resize: vertical;
+}
+
+.template-buttons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.template-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.template-list {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.template-list code {
+  font-family: var(--font-mono);
+}
+
+.template-impact {
+  color: var(--text-faint);
+}
+
 /* The diagram with the properties panel beside it. */
 .canvas-row {
   display: flex;

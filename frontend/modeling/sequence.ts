@@ -1,13 +1,13 @@
-import type { Message, Operation } from '../../shared/schema'
+import type { Message } from '../../shared/schema'
 import { ROW, TOP } from '../../shared/sequenceRows'
-import { formatOperation } from './attributeText'
+import { labelOf } from '../../shared/memberText'
 
 
 /* =========================
    Sequence diagram layout
    ========================= */
 
-export { ROW, TOP }
+export { labelOf, ROW, TOP }
 
 // How far a call to itself reaches out and down.
 export const SELF_WIDTH = 40
@@ -38,10 +38,3 @@ export function layoutSequence(lifelines: Lifeline[], messages: Item[]): { messa
 
 // The height of the loop that a call to itself makes.
 export const SELF_DROP = SELF_HEIGHT
-
-// What is written on a message. A call to an operation is the operation as it is now, so renaming it shows everywhere. Anything
-// else is the text that was typed.
-export function labelOf(message: { text: string; operationId?: string }, operations: Operation[]): string {
-  const operation = message.operationId ? operations.find((o) => o.id === message.operationId) : undefined
-  return operation ? formatOperation({ ...operation, visibility: undefined }) : message.text
-}

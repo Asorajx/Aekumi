@@ -392,15 +392,15 @@ assert.equal(await inProgress.locator('.chip').count(), 0)
 await menuClick('undo')
 await inProgress.locator('.chip', { hasText: 'Order' }).waitFor()
 
-// Export ModelSpec (the save dialog is replaced so the test can answer it).
-const specFile = file.replace('.aekumi', '.modelspec.json')
+// Export as template (the save dialog is replaced so the test can answer it).
+const specFile = file.replace('.aekumi', '.template.json')
 await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }) }, specFile)
 await menuClick('export')
 for (let i = 0; i < 50 && !fs.existsSync(specFile); i++) await new Promise((r) => setTimeout(r, 100))
 const spec = JSON.parse(fs.readFileSync(specFile, 'utf8'))
-assert.deepEqual([spec.format, spec.version, spec.elements.length], ['aekumi-modelspec', 1, 1])
+assert.deepEqual([spec.format, spec.version, spec.elements.length], ['aekumi-template', 1, 1])
 assert.equal(spec.elements[0].name, 'Order')
-assert.deepEqual(spec.diagrams.map((d) => [d.name, d.elementIds.length]), [['Diagram 1', 1], ['Orders', 1]])
+assert.deepEqual(spec.diagrams.map((d) => [d.name, d.elements.length]), [['Diagram 1', 1], ['Orders', 1]])
 fs.rmSync(specFile)
 
 // File > Close project returns to the welcome screen and frees the lock.
@@ -2409,7 +2409,7 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   await panel.waitFor()
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
   await clear()
-  await panel.getByText('Nothing selected').waitFor()
+  await panel.getByText('Diagram', { exact: true }).waitFor() // With nothing picked the panel is about the diagram.
 
   // An element: name, description and stereotype, and where it is used.
   const at = await freePoint(0)
@@ -2480,7 +2480,7 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
 
   // Several things picked, and nothing.
   await clear()
-  await panel.getByText('Nothing selected').waitFor()
+  await panel.getByText('Diagram', { exact: true }).waitFor()
   await page.keyboard.press('Control+a')
   await panel.getByText(/items selected$/).waitFor()
   await clear()
@@ -3222,6 +3222,192 @@ await page.bringToFront()
 }
 await app.close()
 fs.rmSync(arrangeFile, { force: true })
+
+// Templates: the Template view of the panel shows what is picked, the diagram or the project as text made from the model. It can be copied, and changed text
+// is reviewed before it is applied: changes to what is there are accepted one at a time, what is new is accepted as a whole, and what is applied is one step.
+// A template with a problem changes nothing. The Properties view shows the diagram and the project when nothing is picked.
+const templateFile = path.join(os.tmpdir(), `aekumi-template-${Date.now()}.aekumi`)
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', templateFile, settingsFlag] })
+page = await app.firstWindow()
+await page.bringToFront()
+{
+  const panel = page.locator('aside.properties[aria-label="Properties"]')
+  const text = page.getByLabel('Template', { exact: true })
+  // Windows keeps line breaks on the clipboard as two characters.
+  const clipboardText = async () => (await app.evaluate(({ clipboard }) => clipboard.readText())).replace(/\r\n/g, '\n')
+  const nodes = page.locator('.react-flow__node')
+  const clearPick = () => page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+  const namedClass = async (name) => {
+    await addFromMenu('Add class')
+    await page.getByLabel('Edit name').fill(name)
+    await page.keyboard.press('Enter')
+    await nodeOf(name).waitFor()
+  }
+  const widthOfPanel = async () => (await panel.boundingBox()).width
+  const change = async (edit) => {
+    const data = JSON.parse(await text.inputValue())
+    edit(data)
+    await text.fill(JSON.stringify(data, null, 2))
+  }
+  const undoOnce = () => page.getByRole('button', { name: 'Undo' }).click()
+
+  await namedClass('Alpha')
+  await namedClass('Beta')
+  await page.waitForTimeout(400)
+  await clearPick()
+
+  // With nothing picked, the Properties view is about the diagram and the project.
+  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  await panel.waitFor()
+  await panel.getByText('Diagram', { exact: true }).waitFor()
+  await panel.getByText('2 elements, 0 relationships').first().waitFor()
+  assert.equal(await panel.getByText('2 elements, 0 relationships, 1 diagram').count(), 1, 'the project should say how much is in it')
+  const narrow = await widthOfPanel()
+
+  // The Template view is wider, and the panel goes back to its width when the Properties view is shown again.
+  await panel.getByRole('tab', { name: 'Template' }).click()
+  await text.waitFor()
+  await eventually(async () => (await widthOfPanel()) > narrow + 100, 'the Template view should be wider')
+  await panel.getByRole('tab', { name: 'Properties' }).click()
+  await eventually(async () => Math.abs((await widthOfPanel()) - narrow) < 2, 'the panel should go back to its width')
+  await panel.getByRole('tab', { name: 'Template' }).click()
+
+  // It is the diagram when nothing is picked, and it can be the project. It is made from the model, so it is as the diagram is now.
+  const first = JSON.parse(await text.inputValue())
+  assert.deepEqual([first.format, first.version, first.elements.map((e) => e.name), first.diagrams.map((d) => d.elements.length)], ['aekumi-template', 1, ['Alpha', 'Beta'], [2]])
+  assert.ok(first.elements.every((e) => /^[0-9a-f]{8}$/.test(e.id) && e.key), 'every element should have its id and a key')
+  await panel.getByRole('button', { name: 'Project' }).click()
+  assert.equal(JSON.parse(await text.inputValue()).diagrams.length, 1)
+  await panel.getByRole('button', { name: 'Diagram', exact: true }).click()
+  await namedClass('Gamma')
+  await clearPick()
+  await eventually(async () => JSON.parse(await text.inputValue()).elements.length === 3, 'the template should follow the model')
+
+  // Picking an element makes it the element's template, with the lines that touch it.
+  await nodeOf('Alpha').click({ position: { x: 20, y: 10 } })
+  await eventually(async () => JSON.parse(await text.inputValue()).elements.map((e) => e.name).join() === 'Alpha', 'a picked element should be shown by itself')
+  await clearPick()
+
+  // Copy puts the text on the clipboard, and so does the guide.
+  await eventually(async () => JSON.parse(await text.inputValue()).elements.length === 3)
+  await panel.getByRole('button', { name: 'Copy', exact: true }).click()
+  await eventually(async () => (await clipboardText()) === (await text.inputValue()), 'Copy should put the template on the clipboard')
+  await panel.getByRole('button', { name: 'Copy guide' }).click()
+  await eventually(async () => (await clipboardText()).startsWith('# Aekumi template guide'), 'Copy guide should put the guide on the clipboard')
+  assert.ok(!(await clipboardText()).includes('$schema') && (await clipboardText()).length < 5000, 'the guide should be short, with no schema in it')
+
+  // Text that says nothing new is reviewed and found to change nothing.
+  await text.fill(JSON.stringify(JSON.parse(await text.inputValue())))
+  await panel.getByRole('button', { name: 'Review' }).click()
+  await page.locator('.toast', { hasText: 'No changes' }).waitFor()
+  await panel.getByRole('button', { name: 'Discard' }).click()
+
+  // A template with a problem changes nothing: an id that is not in the project, and a misspelt field.
+  const before = await nodes.count()
+  await change((d) => d.elements.push({ id: 'ffffffff', type: 'class', name: 'Ghost' }))
+  await panel.getByRole('button', { name: 'Review' }).click()
+  await panel.getByText('Problems', { exact: true }).waitFor()
+  assert.ok((await panel.locator('.template-list').innerText()).includes('ffffffff'), 'the problem should say which id')
+  assert.equal(await panel.getByRole('button', { name: /^Apply/ }).count(), 0, 'a template with a problem cannot be applied')
+  await text.fill('{ "format": "aekumi-template", "version": 1, "elements": [{ "type": "class", "name": "X", "colour": "red" }] }')
+  await panel.getByRole('button', { name: 'Review' }).click()
+  assert.ok((await panel.locator('.template-list').innerText()).includes('colour'), 'a field that is not known should be named')
+  await panel.getByRole('button', { name: 'Discard' }).click()
+  assert.equal(await nodes.count(), before, 'a template with a problem should change nothing')
+
+  // A change to an element that is there, and something new. Review lists both, Apply makes them in one step, and one Undo takes both back.
+  const rectsNow = () => nodes.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, text: el.innerText.split('\n')[0] } }))
+  const existing = Object.fromEntries((await rectsNow()).map((b) => [b.text, b]))
+  await change((d) => {
+    d.elements.find((e) => e.name === 'Alpha').name = 'Alpha two'
+    d.elements.find((e) => e.name === 'Alpha two').description = 'Changed by a template'
+    d.elements.push({ key: 'delta', type: 'class', name: 'Delta', properties: { attributes: [{ name: 'size', type: 'int' }], operations: [] } })
+    d.relationships.push({ type: 'association', from: d.elements[0].key, to: 'delta', label: 'is joined' })
+    d.diagrams[0].elements.push('delta')
+    d.diagrams[0].notes.push({ text: 'From a template', style: 'note' })
+  })
+  await panel.getByRole('button', { name: 'Review' }).click()
+  await panel.getByText('Changes', { exact: true }).waitFor()
+  const reviewText = await panel.innerText()
+  assert.ok(reviewText.includes('name: "Alpha" → "Alpha two"') && reviewText.includes('Used on'), 'the review should show the change and where the element is used')
+  assert.ok(reviewText.includes('class Delta') && reviewText.includes('association Alpha two → Delta'), 'the review should list what is new')
+  await panel.getByRole('button', { name: /^Apply 1 change and what is new/ }).click()
+  await page.locator('.toast', { hasText: /^Applied 1 change/ }).waitFor()
+  await nodeOf('Alpha two').waitFor()
+  await nodeOf('Delta').waitFor()
+  await page.locator('.note-node', { hasText: 'From a template' }).waitFor()
+  await page.locator('.react-flow__edge').first().waitFor({ state: 'attached' })
+  assert.equal(await nodes.count(), before + 2, 'the new class and the note should be on the diagram')
+  // What was there has not moved, and what is new is clear of all of it.
+  const after = await rectsNow()
+  for (const name of ['Alpha two', 'Beta', 'Gamma']) {
+    const was = existing[name === 'Alpha two' ? 'Alpha' : name]
+    const now = after.find((b) => b.text.startsWith(name))
+    assert.deepEqual([now.x, now.y], [was.x, was.y], `${name} should not have moved`)
+  }
+  const made = after.filter((b) => b.text.startsWith('Delta') || b.text.startsWith('From a template'))
+  assert.equal(made.length, 2)
+  for (const m of made) for (const old of after.filter((b) => !made.includes(b))) assert.equal(m.x < old.x + old.width && old.x < m.x + m.width && m.y < old.y + old.height && old.y < m.y + m.height, false, `${m.text} should be clear of ${old.text}`)
+  await undoOnce()
+  await eventually(async () => (await nodes.count()) === before && (await nodeOf('Alpha').count()) === 1, 'one Undo should take the whole template back')
+  await page.getByRole('button', { name: 'Redo' }).click()
+  await nodeOf('Alpha two').waitFor()
+  await undoOnce()
+  await nodeOf('Alpha').first().waitFor()
+
+  // Changes are accepted one at a time. A change that is turned down is not made, and what is new is accepted as a whole.
+  await change((d) => {
+    d.elements.find((e) => e.name === 'Alpha').name = 'Alpha three'
+    d.elements.find((e) => e.name === 'Beta').name = 'Beta three'
+    d.elements.push({ key: 'eps', type: 'class', name: 'Epsilon' })
+    d.diagrams[0].elements.push('eps')
+  })
+  await panel.getByRole('button', { name: 'Review' }).click()
+  await panel.getByText('Changes', { exact: true }).waitFor()
+  await panel.getByRole('checkbox').first().uncheck()
+  await panel.getByRole('button', { name: /^Apply 1 change and what is new/ }).click()
+  await nodeOf('Beta three').waitFor()
+  await nodeOf('Epsilon').waitFor()
+  assert.equal(await nodeOf('Alpha').count(), 1, 'the change that was turned down should not be made')
+  assert.equal(await nodeOf('Alpha three').count(), 0)
+  await undoOnce()
+  await eventually(async () => (await nodes.count()) === before && (await nodeOf('Beta').count()) === 1)
+
+  // A sequence diagram is made from lifelines and messages, with the operation a call needs, and one Undo takes it away.
+  await change((d) => {
+    const alpha = d.elements.find((e) => e.name === 'Alpha')
+    const beta = d.elements.find((e) => e.name === 'Beta')
+    d.diagrams.push({ type: 'sequence', name: 'Talk', lifelines: [alpha.key, beta.key], messages: [{ from: alpha.key, to: beta.key, kind: 'call', text: 'ping()' }, { from: beta.key, to: alpha.key, kind: 'return', text: 'pong' }] })
+  })
+  await panel.getByRole('button', { name: 'Review' }).click()
+  await panel.getByText('sequence diagram Talk (2 lifelines, 2 messages)').waitFor()
+  await panel.getByRole('button', { name: /^Apply/ }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Talk', exact: true }).waitFor()
+  await page.locator('.sidebar').getByRole('button', { name: 'Talk', exact: true }).click()
+  await eventually(async () => (await page.locator('.seq-message').count()) === 2 && (await page.locator('.seq-head').count()) === 2, 'the sequence diagram should have its lifelines and messages')
+  await undoOnce()
+  await page.locator('.sidebar').getByRole('button', { name: 'Talk', exact: true }).waitFor({ state: 'detached' })
+  await eventually(async () => (await nodes.count()) === before && (await nodeOf('Alpha').count()) === 1, 'Undo should take the sequence diagram away and show the class diagram again')
+  await clearPick()
+
+  // What was reviewed is not applied to a project that has changed since.
+  await change((d) => { d.elements.find((e) => e.name === 'Alpha').name = 'Alpha four' })
+  await panel.getByRole('button', { name: 'Review' }).click()
+  await panel.getByRole('button', { name: /^Apply/ }).waitFor()
+  await nodeOf('Beta').click({ position: { x: 20, y: 10 } })
+  await page.keyboard.press('F2')
+  await page.getByLabel('Edit name').fill('Beta renamed')
+  await page.keyboard.press('Enter')
+  await panel.getByText('The project has changed. Review again.').waitFor()
+  assert.equal(await panel.getByRole('button', { name: /^Apply/ }).isDisabled(), true, 'a review of a project that has changed cannot be applied')
+  await menuClick('undo')
+
+  // The panel closes from its own button, at the right of its tabs.
+  await panel.getByRole('button', { name: 'Close panel' }).click()
+  await panel.waitFor({ state: 'detached' })
+}
+await app.close()
+fs.rmSync(templateFile, { force: true })
 
 // Migration: a version 1 project (no task tables) opens, upgrades and keeps a backup.
 const legacy = path.join(os.tmpdir(), `aekumi-legacy-${Date.now()}.aekumi`)

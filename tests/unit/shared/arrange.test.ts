@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { directionOf, planArrange, releaseEnds } from '../../../shared/arrange'
+import { directionOf, estimateBox, planArrange, releaseEnds } from '../../../shared/arrange'
 import type { ArrangeBox, ArrangeLink, Placed } from '../../../shared/arrange'
-import type { ElementType } from '../../../shared/schema'
+import type { Element, ElementType } from '../../../shared/schema'
 
 
 /* =========================
@@ -282,5 +282,42 @@ describe('releaseEnds', () => {
   it('leaves out a line that has no placed ends, and a line whose boxes did not move', () => {
     expect(releaseEnds(relationships, looks, new Set(['d']))).toEqual({})
     expect(releaseEnds(relationships, looks, new Set())).toEqual({})
+  })
+})
+
+
+/* =========================
+   How big a box will be
+   ========================= */
+
+describe('estimateBox', () => {
+  const cls = (properties: Partial<Extract<Element, { type: 'class' }>['properties']> = {}, name = 'Customer'): Element => ({ id: 'a', type: 'class', name, description: '', parentId: null, properties: { attributes: [], operations: [], ...properties } })
+
+  it('is taller for a class with more members, and wider for a longer line in it', () => {
+    const small = estimateBox(cls())
+    const tall = estimateBox(cls({ attributes: [1, 2, 3, 4, 5].map((n) => ({ id: `${n}`, name: `a${n}`, type: 'int' })) }))
+    const wide = estimateBox(cls({ operations: [{ id: 'o', name: 'calculateTheWholeTotalOfTheOrder', params: 'items: Item[], discount: number', type: 'number' }] }))
+    expect(tall.height).toBeGreaterThan(small.height)
+    expect(wide.width).toBeGreaterThan(small.width)
+    expect(small.width).toBeGreaterThanOrEqual(160)
+  })
+
+  it('does not count a list that is hidden, and adds a line for a stereotype', () => {
+    const members = { attributes: [{ id: '1', name: 'a', type: 'int' }, { id: '2', name: 'b', type: 'int' }] }
+    expect(estimateBox(cls({ ...members, hideAttributes: true })).height).toBeLessThan(estimateBox(cls(members)).height)
+    expect(estimateBox(cls({ stereotype: 'entity' })).height).toBeGreaterThan(estimateBox(cls()).height)
+  })
+
+  it('has a size for every other kind of element, a taller note for more text, and a fixed boundary', () => {
+    const make = (type: Element['type'], name = 'X'): Element => ({ id: 'a', type, name, description: '', parentId: null, properties: type === 'container' ? { technology: 'React' } : {} } as Element)
+    for (const type of ['container', 'actor', 'use_case', 'system_boundary'] as const) {
+      const box = estimateBox(make(type))
+      expect(box.width).toBeGreaterThan(0)
+      expect(box.height).toBeGreaterThan(0)
+    }
+    const note = (text: string): Element => ({ id: 'n', type: 'note', name: '', description: '', parentId: null, properties: { text, style: 'note' } })
+    expect(estimateBox(note('one line\ntwo\nthree')).height).toBeGreaterThan(estimateBox(note('one')).height)
+    expect(estimateBox(note('x'.repeat(200))).height).toBeGreaterThan(estimateBox(note('x')).height)
+    expect(estimateBox(make('system_boundary'))).toEqual({ width: 380, height: 260 })
   })
 })

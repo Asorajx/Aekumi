@@ -5,6 +5,7 @@
 .diagram {
   display: flex;
   flex: 1;
+  min-width: 0; /* So the diagram gives way to a wide panel beside it, and never lies under it. */
   flex-direction: column;
   min-height: 0;
   animation: page-in 180ms ease-out;
@@ -18,6 +19,7 @@
   padding: 0 var(--space-4);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
+  overflow: hidden; /* What does not fit is cut off, and the button at the end stays. */
 }
 
 /* A thin line between groups of buttons in the toolbar. */

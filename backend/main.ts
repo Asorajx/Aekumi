@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import type Database from 'better-sqlite3'
 import * as project from './project'
-import { ModelSpec, toModelSpec } from '../shared/modelspec'
+import { TemplateSchema, toTemplate } from '../shared/template'
 import type { ActionId } from '../shared/actions'
 import type { DialogRequest } from '../shared/dialog'
 import { isStaleLock } from '../shared/lock'
@@ -252,15 +252,16 @@ async function closeProject() {
   send(null)
 }
 
-async function exportModelSpec() {
+// Saves the whole project as a template, the text form that can be pasted back into a project.
+async function exportTemplate() {
   if (!db || !currentFile) return
   const name = untitled ? 'Untitled' : path.basename(currentFile, '.aekumi')
   const { filePath } = await dialog.showSaveDialog(win!, {
-    defaultPath: `${name}.modelspec.json`,
+    defaultPath: `${name}.template.json`,
     filters: [{ name: 'JSON', extensions: ['json'] }],
   })
   if (!filePath) return
-  fs.writeFileSync(filePath, JSON.stringify(ModelSpec.parse(toModelSpec(project.load(db, currentFile, untitled))), null, 2))
+  fs.writeFileSync(filePath, JSON.stringify(TemplateSchema.parse(toTemplate(project.load(db, currentFile, untitled), { kind: 'project' })), null, 2))
 }
 
 
@@ -328,7 +329,7 @@ const actions: Record<ActionId, () => unknown> = {
   save,
   saveAs,
   close: closeProject,
-  export: exportModelSpec,
+  export: exportTemplate,
   quit: () => app.quit(),
   fullscreen: () => win?.setFullScreen(!win.isFullScreen()),
 }
@@ -368,7 +369,7 @@ const menu = Menu.buildFromTemplate([
       { id: 'saveAs', label: 'Save as', accelerator: 'CmdOrCtrl+Shift+S', click: saveAs, enabled: false },
       { id: 'close', label: 'Close project', accelerator: 'CmdOrCtrl+W', click: closeProject, enabled: false },
       { type: 'separator' },
-      { id: 'export', label: 'Export model as JSON', click: exportModelSpec, enabled: false },
+      { id: 'export', label: 'Export as template', click: exportTemplate, enabled: false },
       { type: 'separator' },
       { role: 'quit' },
     ],

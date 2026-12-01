@@ -44,7 +44,7 @@ export function useMenus(): MenuSpec[] {
             { label: 'SVG', onSelect: () => exportDiagram('svg') },
           ],
         },
-        { label: 'Export model as JSON', onSelect: act('export'), disabled: !open },
+        { label: 'Export as template', onSelect: act('export'), disabled: !open },
         'separator',
         { label: 'Exit', onSelect: act('quit') },
       ],

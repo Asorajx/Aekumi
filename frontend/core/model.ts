@@ -26,6 +26,7 @@ import { showToast } from './toast'
    ========================= */
 
 const uid = () => crypto.randomUUID().slice(0, 8)
+export const newId = uid
 
 let model = emptyModel
 let history = emptyHistory
@@ -37,7 +38,7 @@ function set(next: typeof model) {
   listeners.forEach((l) => l())
 }
 
-const subscribe = (cb: () => void) => (listeners.add(cb), () => listeners.delete(cb))
+export const subscribe = (cb: () => void) => (listeners.add(cb), () => listeners.delete(cb))
 
 export const getModel = () => model
 
@@ -84,7 +85,36 @@ function apply(ops: Op[]) {
   window.aekumi.write(ops).catch(console.error)
 }
 
+// A group of actions that is one step in the history and one write to the file. The actions run one after the other, and each sees what the ones
+// before it did, but nothing is shown or saved until they have all run. If one fails, everything is put back as it was and nothing is saved.
+let group: { forward: Op[]; inverse: Op[][] } | null = null
+
+export function batch(actions: () => void) {
+  if (group) return actions()
+  const before = model
+  group = { forward: [], inverse: [] }
+  try {
+    actions()
+  } catch (error) {
+    model = before
+    group = null
+    throw error
+  }
+  const { forward, inverse } = group
+  group = null
+  if (forward.length === 0) return
+  history = record(history, { time: Date.now(), forward, inverse: inverse.reverse().flat() })
+  set(model)
+  window.aekumi.write(forward).catch(console.error)
+}
+
 function run(forward: Op[], inverse: Op[], key?: string) {
+  if (group) {
+    group.forward.push(...forward)
+    group.inverse.push(inverse)
+    model = forward.reduce(reduce, model)
+    return
+  }
   // The history is updated first, so anything listening sees it along with the change.
   history = record(history, { key, time: Date.now(), forward, inverse })
   apply(forward)
@@ -406,6 +436,11 @@ export function addElement(diagramId: string, type: ArchType | UseCaseType, at?:
   const node = nextNode(diagramId, id, at)
   run([{ t: 'element', element }, nodeOp(diagramId, type === 'system_boundary' ? { ...node, ...BOUNDARY_SIZE } : node)], [{ t: 'elementDelete', id }])
   return id
+}
+
+// An element that is on no diagram yet, with everything it has: what a template makes. Its id is its own.
+export function createElement(element: Element) {
+  run([{ t: 'element', element }], [{ t: 'elementDelete', id: element.id }])
 }
 
 // A new note or text box starts out this wide, and grows downwards by itself as the text needs room.
@@ -1034,10 +1069,14 @@ export function reconnectRelationship(diagramId: string, id: string, end: 'from'
 
 // The rules pick the type; a connection they do not allow is ignored. The crosses it was drawn between are kept for the diagram
 // it was drawn in. Returns the id of the new relationship.
-export function addRelationship(diagramId: string, from: string, to: string, anchors: Pick<LineLook, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'> = {}) {
-  const type = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type, from === to)[0]
-  if (!type) return ''
-  const relationship: Relationship = { id: uid(), type, from, to }
+// A new line, drawn on a diagram, or on none (diagramId is null). Its kind is the first that is allowed unless one is given, and a kind that is not
+// allowed makes no line. The text on it can be given too. Returns its id, or nothing when it was not made.
+export function addRelationship(diagramId: string | null, from: string, to: string, anchors: Pick<LineLook, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'> = {}, spec: { type?: RelationshipType } & RelationshipText = {}) {
+  const allowed = allowedRelationshipTypes(model.elements[from].type, model.elements[to].type, from === to)
+  const type = spec.type ?? allowed[0]
+  if (!type || !allowed.includes(type)) return ''
+  const { type: _type, ...text } = spec
+  const relationship: Relationship = { id: uid(), type, from, to, ...Object.fromEntries(Object.entries(text).filter(([, v]) => v)) }
   // A plain association between an actor and a use case has no arrowhead, in every diagram that shows both.
   const plain = type === 'association' && [from, to].some((id) => (USE_CASE_TYPES as readonly string[]).includes(model.elements[id].type))
   const looks: Record<string, LineLook> = {}
@@ -1048,7 +1087,7 @@ export function addRelationship(diagramId: string, from: string, to: string, anc
     const second = anchors.toAnchor ?? anchors.drawnTo ?? LOOP_TO
     if (sameCross(first, second)) anchors = { ...anchors, ...(anchors.toAnchor ? { toAnchor: apartFrom(first, second) } : { drawnTo: apartFrom(first, second) }) }
   }
-  looks[diagramId] = { ...looks[diagramId], ...anchors }
+  if (diagramId) looks[diagramId] = { ...looks[diagramId], ...anchors }
   const lines = Object.entries(looks).flatMap(([d, look]) => {
     const line = tidyLine({ ...look, diagramId: d, relationshipId: relationship.id })
     return line ? [{ t: 'line', line } as Op] : []

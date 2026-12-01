@@ -69,8 +69,13 @@ export function useTheme() {
 }
 
 // The direction Arrange reads in, kept for each kind of diagram. It is left to right until it is changed.
+const arrangeKey = (diagram: DiagramType) => `aekumi.arrange.${diagram}`
+
+// The same, for code that is not a component, such as a template that makes a new diagram.
+export const arrangeDirection = (diagram: DiagramType): Direction => directionOf(typeof localStorage === 'undefined' ? null : localStorage.getItem(arrangeKey(diagram)))
+
 export function useArrangeDirection(diagram: DiagramType) {
-  const key = `aekumi.arrange.${diagram}`
+  const key = arrangeKey(diagram)
   const direction = useSyncExternalStore(subscribe, () => directionOf(localStorage.getItem(key)))
   const setDirection = (next: Direction) => {
     localStorage.setItem(key, next)

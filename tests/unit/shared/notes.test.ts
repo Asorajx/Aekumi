@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Element } from '../../../shared/schema'
 import type { Snapshot } from '../../../shared/schema'
-import { toModelSpec } from '../../../shared/modelspec'
+import { toTemplate } from '../../../shared/template'
 import { allowedRelationshipTypes, canPlaceInDiagram, refusal } from '../../../shared/relationshipRules'
 
 
@@ -43,7 +43,7 @@ describe('where notes can go', () => {
   })
 })
 
-describe('the ModelSpec export', () => {
+describe('the template of a project', () => {
   const snapshot: Snapshot = {
     file: 'x.aekumi',
     untitled: false,
@@ -56,9 +56,9 @@ describe('the ModelSpec export', () => {
     tasks: [],
   }
 
-  it('leaves notes out, and their place on a diagram', () => {
-    const spec = toModelSpec(snapshot)
+  it('has a note with its diagram, not among the elements', () => {
+    const spec = toTemplate(snapshot, { kind: 'project' })
     expect(spec.elements.map((e) => e.id)).toEqual(['a'])
-    expect(spec.diagrams[0].elementIds).toEqual(['a'])
+    expect(spec.diagrams[0]).toMatchObject({ elements: [spec.elements[0].key], notes: [{ id: 'n1' }] })
   })
 })

@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { allowedRelationshipTypes } from '../../shared/relationshipRules'
-import { ChevronRightIcon } from '../components/icons'
+import { ChevronRightIcon, CloseIcon } from '../components/icons'
+import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { NOTE_STYLES, STEREOTYPES } from '../../shared/schema'
+import type { TemplateScope } from '../../shared/template'
+import { diagramLines, projectLines } from '../../shared/templateStats'
 import type { NoteStyle } from '../../shared/schema'
 import { canReverse, reverseRelationship, setMessageKind, setMessageOperation, setNoteStyle, setNoteText, setRelationshipType, setStereotype, setTechnology, updateElement, updateFragment, updateLine, updateMessage, updateRelationship, useModel } from '../core/model'
 import type { RelationshipText } from '../core/model'
 import { lineKey } from '../core/reducer'
 import { usePicked } from '../core/selection'
+import { usePropertiesPanel } from '../core/viewSettings'
+import { sourceOf } from '../core/templateImport'
 import { diagramsWith, tasksWith } from '../core/usage'
 import { formatOperation } from './attributeText'
 import { KIND_LABELS } from './lineEnds'
@@ -14,6 +19,7 @@ import { lineOf } from './lineStyle'
 import type { DrawnLine } from './lineStyle'
 import { TYPE_LABELS, USE_CASE_LABELS } from './nodes'
 import { labelOf } from './sequence'
+import TemplateView from './TemplateView'
 
 
 /* =========================
@@ -279,21 +285,80 @@ function MessageSection({ id, diagramId }: { id: string; diagramId: string }) {
 
 
 /* =========================
+   The diagram and the project
+   ========================= */
+
+// With nothing picked, the panel is about the diagram, and the project it is in: what each is, and how much is in it.
+function DiagramSection({ diagramId }: { diagramId: string }) {
+  const model = useModel()
+  const source = sourceOf(model)
+  const diagram = model.diagrams[diagramId]
+  if (!diagram) return null
+  return (
+    <>
+      <div className="section-label">Diagram</div>
+      <p className="panel-ends">{diagram.name}</p>
+      {[DIAGRAM_KINDS[diagram.type].label, ...diagramLines(source, diagramId)].map((line) => <p className="panel-note" key={line}>{line}</p>)}
+      <div className="section-label">Project</div>
+      {projectLines(source).map((line) => <p className="panel-note" key={line}>{line}</p>)}
+    </>
+  )
+}
+
+
+/* =========================
    Properties panel
    ========================= */
 
-// The panel beside a diagram. It shows what is picked on the diagram: one element or one line, or what kind of thing a message or a
-// bar is. With nothing picked, or several things, it says so.
+type View = 'properties' | 'template'
+type Level = 'element' | 'diagram' | 'project'
+const LEVELS: [Level, string][] = [['element', 'Element'], ['diagram', 'Diagram'], ['project', 'Project']]
+
+// The panel beside a diagram, with two views of the same data. Properties is the forms: what is picked on the diagram, one element or one line, or what
+// kind of thing a message or a bar is, and with nothing picked the diagram and the project. Template is the same as text, for what is picked, the
+// diagram or the project. The template view is wider, so its text can be read.
 export default function PropertiesPanel({ diagramId, onShowElement, onOpenTask }: UseProps) {
   const picked = usePicked(diagramId)
-  const { elements, relationships, diagrams } = useModel()
+  const model = useModel()
+  const { elements, relationships, diagrams } = model
+  const [, setOpen] = usePropertiesPanel()
+  const [view, setView] = useState<View>('properties')
+  const [chosen, setChosen] = useState<Level | null>(null)
+  const [busy, setBusy] = useState<TemplateScope | null>(null) // The template that has text that was changed, which stays until that is dealt with.
   const one = picked.length === 1 ? picked[0] : null
   const known = one && (one.kind === 'element' ? elements[one.id] : one.kind === 'relationship' ? relationships[one.id] : one.kind === 'fragment' ? diagrams[diagramId]?.fragments?.some((f) => f.id === one.id) : true)
 
+  // The template is of the picked element when there is one, and of the diagram when there is not, unless a level was chosen.
+  const element = one?.kind === 'element' && elements[one.id] && elements[one.id].type !== 'note' ? one.id : null
+  // Picking another element, or nothing, goes back to the usual level, unless the project was chosen.
+  useEffect(() => setChosen((c) => (c === 'project' ? c : null)), [element])
+  const level: Level = chosen === 'element' && element ? 'element' : chosen === 'project' ? 'project' : chosen === 'diagram' ? 'diagram' : element ? 'element' : 'diagram'
+  const scope: TemplateScope = level === 'element' && element ? { kind: 'element', id: element } : level === 'project' ? { kind: 'project' } : { kind: 'diagram', id: diagramId }
+
+  const shown = busy?.kind ?? level
   return (
-    <aside className="properties" aria-label="Properties">
-      {!one || !known ? (
-        <p className="panel-note">{picked.length > 1 ? `${picked.length} items selected` : 'Nothing selected'}</p>
+    <aside className={`properties${view === 'template' ? ' wide' : ''}`} aria-label="Properties">
+      <div className="panel-head">
+        <div className="segmented" role="tablist" aria-label="View">
+          <button role="tab" aria-selected={view === 'properties'} onClick={() => setView('properties')}>Properties</button>
+          <button role="tab" aria-selected={view === 'template'} onClick={() => setView('template')}>Template</button>
+        </div>
+        <button className="icon-button" aria-label="Close panel" onClick={() => setOpen(false)}><CloseIcon /></button>
+      </div>
+      {view === 'template' ? (
+        <>
+          <div className="segmented panel-tabs" role="group" aria-label="Level">
+            {LEVELS.map(([id, label]) => (
+              <button key={id} aria-pressed={shown === id} disabled={!!busy || (id === 'element' && !element)} onClick={() => setChosen(id)}>{label}</button>
+            ))}
+          </div>
+          {shown !== 'element' && (shown === 'project' ? projectLines(sourceOf(model)) : diagramLines(sourceOf(model), diagramId)).map((line) => <p className="panel-note" key={line}>{line}</p>)}
+          <TemplateView key={JSON.stringify(busy ?? scope)} scope={busy ?? scope} onBusy={(on) => setBusy(on ? (busy ?? scope) : null)} />
+        </>
+      ) : picked.length > 1 ? (
+        <p className="panel-note">{`${picked.length} items selected`}</p>
+      ) : !one || !known ? (
+        <DiagramSection diagramId={diagramId} />
       ) : one.kind === 'element' ? (
         <ElementSection key={one.id} id={one.id} diagramId={diagramId} onShowElement={onShowElement} onOpenTask={onOpenTask} />
       ) : one.kind === 'relationship' ? (

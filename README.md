@@ -33,7 +33,7 @@ The board works on its own, so a project does not need any diagrams.
 - Scrumban board with tasks linked to diagram elements
 - Undo and redo for every change
 - Save, Save as and a list of recent projects
-- Export of the model as JSON
+- Templates: the project, a diagram or an element as text that can be copied, changed and pasted back
 
 ## Technology Stack
 

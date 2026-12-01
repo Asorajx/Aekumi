@@ -1,7 +1,8 @@
 import { onGrid, STEP } from './grid'
+import { formatAttribute, formatOperation } from './memberText'
 import { BOX_GAP, layoutBoxes } from './layout'
 import type { Direction, LayoutBox, LayoutEdge } from './layout'
-import type { DiagramType, ElementType, LineLook, RelationshipType } from './schema'
+import type { DiagramType, Element, ElementType, LineLook, RelationshipType } from './schema'
 
 
 /* =========================
@@ -183,4 +184,38 @@ export function releaseEnds(relationships: { id: string; from: string; to: strin
     if (Object.keys(letGo).length) released[r.id] = letGo
   }
   return released
+}
+
+
+/* =========================
+   How big a box will be
+   ========================= */
+
+// The size a box is likely to be drawn at, for boxes that are not on a screen yet, such as those a template makes. It is a little more than the box
+// needs, so what is arranged from it does not overlap. Arrange puts it right with the real sizes.
+const CHARACTER = 7.5
+
+export function estimateBox(e: Element): { width: number; height: number } {
+  const wide = (lines: string[], least: number, most: number) => Math.min(most, Math.max(least, Math.ceil(Math.max(0, ...lines.map((l) => l.length)) * CHARACTER) + 40))
+  switch (e.type) {
+    case 'note': {
+      const lines = e.properties.text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 26)), 0)
+      return { width: 200, height: 40 + 18 * lines }
+    }
+    case 'class': {
+      const p = e.properties
+      const attributes = p.hideAttributes ? [] : p.attributes.map(formatAttribute)
+      const operations = p.hideOperations ? [] : p.operations.map(formatOperation)
+      const rows = (p.hideAttributes ? 0 : Math.max(1, attributes.length)) + (p.hideOperations ? 0 : Math.max(1, operations.length))
+      return { width: wide([e.name, ...attributes, ...operations], 160, 520), height: 40 + (p.stereotype ? 16 : 0) + 20 * rows + 16 }
+    }
+    case 'actor':
+      return { width: wide([e.name], 100, 240), height: 120 }
+    case 'use_case':
+      return { width: wide([e.name], 160, 320), height: 70 }
+    case 'system_boundary':
+      return { width: 380, height: 260 }
+    default:
+      return { width: wide([e.name, e.properties.technology], 160, 320), height: 90 }
+  }
 }
