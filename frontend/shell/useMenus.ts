@@ -1,6 +1,7 @@
 import type { ActionId } from '../../shared/actions'
 import { redo, undo, useHistoryState, useModel } from '../core/model'
-import { useGrid, usePropertiesPanel, useSnap, useTheme } from '../core/viewSettings'
+import { openSettings } from '../core/settingsPage'
+import { useGrid, usePropertiesPanel, useSnap } from '../core/viewSettings'
 import { canExportDiagram, exportDiagram } from '../modeling/exportImage'
 import { runViewCommand } from '../modeling/viewCommands'
 import type { MenuSpec } from './MenuBar'
@@ -21,7 +22,6 @@ export function useMenus(): MenuSpec[] {
   const { canUndo, canRedo } = useHistoryState()
   const [grid, setGrid] = useGrid()
   const [snap, setSnap] = useSnap()
-  const [theme, setTheme] = useTheme()
   const [panel, setPanel] = usePropertiesPanel()
   const open = model.file !== null
 
@@ -61,7 +61,6 @@ export function useMenus(): MenuSpec[] {
       items: [
         { label: 'Grid', onSelect: () => setGrid(!grid), checked: grid, disabled: !open },
         { label: 'Snap to grid', onSelect: () => setSnap(!snap), checked: snap, disabled: !open },
-        { label: 'Dark theme', onSelect: () => setTheme(theme === 'dark' ? 'light' : 'dark'), checked: theme === 'dark' },
         { label: 'Properties panel', onSelect: () => setPanel(!panel), checked: panel, disabled: !open },
         'separator',
         { label: 'Zoom in', shortcut: `${mod}=`, onSelect: () => runViewCommand('zoomIn'), disabled: !open },
@@ -71,6 +70,8 @@ export function useMenus(): MenuSpec[] {
         { label: 'Zoom to selection', shortcut: `${mod}2`, onSelect: () => runViewCommand('zoomToSelection'), disabled: !open },
         'separator',
         { label: 'Full screen', shortcut: 'F11', onSelect: act('fullscreen') },
+        'separator',
+        { label: 'Settings', shortcut: `${mod},`, onSelect: openSettings },
       ],
     },
   ]

@@ -47,19 +47,23 @@ export function diagramToSvg(flow: HTMLElement, maxItems = EXPORT_LIMITS.maxItem
   const viewport = flow.querySelector<HTMLElement>('.react-flow__viewport')
   if (!viewport) return null
 
-  // The page is made plain while it is read, and put back as it was: the classes that show what is picked, the dark theme, and the
+  // The page is made plain while it is read, and put back as it was: the classes that show what is picked, the app's colours, and the
   // changes of style over time, which would be read half way.
   const marked = [...flow.querySelectorAll('.selected, .hovering, .chosen')].map((el) => [el, STATES.filter((s) => el.classList.contains(s))] as const)
   marked.forEach(([el, names]) => el.classList.remove(...names))
-  const theme = document.documentElement.dataset.theme
-  delete document.documentElement.dataset.theme
+  const root = document.documentElement
+  const theme = root.dataset.theme
+  const colours = root.style.cssText // The environment and accent that were picked in Settings.
+  delete root.dataset.theme
+  root.style.cssText = ''
   const still = document.head.appendChild(document.createElement('style'))
   still.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }'
   try {
     return draw(flow, viewport, maxItems)
   } finally {
     still.remove()
-    if (theme) document.documentElement.dataset.theme = theme
+    if (theme) root.dataset.theme = theme
+    root.style.cssText = colours
     marked.forEach(([el, names]) => el.classList.add(...names))
   }
 }

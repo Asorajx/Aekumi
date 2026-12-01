@@ -128,6 +128,13 @@ const confirmDelete = async (button = 'Delete') => {
   return text
 }
 const menuClick = (id) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id).click(), id)
+// Picks a mode in Settings (System, Light or Dark) and goes back to the project.
+const setMode = async (name) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name, exact: true }).click()
+  await page.getByRole('button', { name: 'Back to project' }).click()
+  await page.mouse.move(700, 500) // Away from the menus, which open under the pointer.
+}
 
 // The view commands: zoom in, zoom out, actual size, fit to window and zoom to selection. Each one is tried on its own, from a view
 // where it has something to do, by its keys and by its View menu item, so a command that does nothing is noticed.
@@ -1748,7 +1755,7 @@ const windowState = await app.evaluate(({ BrowserWindow, nativeTheme }) => ({
   theme: nativeTheme.themeSource,
   nativeMenuBarShown: BrowserWindow.getAllWindows()[0].isMenuBarVisible(),
 }))
-assert.deepEqual(windowState, { theme: 'light', nativeMenuBarShown: false })
+assert.deepEqual(windowState, { theme: 'system', nativeMenuBarShown: false })
 
 // The title bar uses the app's own grey.
 await page.locator('.titlebar').waitFor()
@@ -1793,12 +1800,15 @@ await page.locator('.page-grid').waitFor({ state: 'detached' })
 await openMenu('View')
 await page.getByRole('menuitemcheckbox', { name: 'Grid', exact: true }).click()
 await page.locator('.page-grid').waitFor()
-// The theme can be switched to dark and back, and the choice is a View menu item.
+// The mode can be switched to dark and back in Settings, which is a View menu item and has a button at the end of the title bar.
 await openMenu('View')
-await page.getByRole('menuitemcheckbox', { name: 'Dark theme', exact: true }).click()
+assert.equal(await page.getByRole('menuitemcheckbox', { name: 'Dark theme' }).count(), 0, 'the View menu should not have a Dark theme item any more')
+await page.getByRole('menuitem', { name: 'Settings' }).click()
+await page.getByRole('button', { name: 'Back to project' }).click()
+await page.mouse.move(700, 500)
+await setMode('Dark')
 await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
-await openMenu('View')
-await page.getByRole('menuitemcheckbox', { name: 'Dark theme', exact: true }).click()
+await setMode('Light')
 await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
 await page.getByRole('button', { name: 'Menu' }).focus()
 await page.keyboard.press('ArrowDown')
@@ -2931,7 +2941,7 @@ for (const [name, kind, words] of kinds) {
   assert.ok(Math.abs(jpg.ink - png.ink) / png.ink < 0.25, `the ${kind} JPEG should look like the PNG`)
 }
 
-// What is picked, or pointed at, or in the dark theme, is not in the export: the file is the same as when nothing is picked.
+// What is picked, or pointed at, or in the dark mode or any colours chosen in Settings, is not in the export: the file is the same as when nothing is picked.
 for (const [name, kind] of kinds) {
   await openDiagramNamed(name)
   await page.locator('.react-flow__pane').click({ position: { x: 3, y: 3 }, force: true })
@@ -2944,15 +2954,19 @@ for (const [name, kind] of kinds) {
   assert.ok((await page.locator('section.diagram .selected').count()) > 0, `what was picked should still be picked after the ${kind} export`)
   await page.locator('.react-flow__pane').click({ position: { x: 3, y: 3 }, force: true })
 }
-await openMenu('View')
-await page.getByRole('menuitemcheckbox', { name: 'Dark theme' }).click()
+await page.getByRole('button', { name: 'Settings', exact: true }).click()
+await page.getByRole('button', { name: 'Rose + Espresso', exact: true }).click()
+await page.getByRole('button', { name: 'Back to project' }).click()
+await setMode('Dark')
 await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
 await openDiagramNamed('Orders')
 assert.equal(fs.readFileSync(await exported('SVG', 'svg', 'class-dark'), 'utf8'), svgOf.class.svg, 'an export is light, whatever the theme')
 assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'the theme should stay as it was')
-await openMenu('View')
-await page.getByRole('menuitemcheckbox', { name: 'Dark theme' }).click()
-await page.waitForFunction(() => !document.documentElement.dataset.theme || document.documentElement.dataset.theme === 'light')
+await setMode('Light')
+await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+await page.getByRole('button', { name: 'Settings', exact: true }).click()
+await page.getByRole('button', { name: 'Neutral + Copper', exact: true }).click()
+await page.getByRole('button', { name: 'Back to project' }).click()
 
 // The labels in the menus are whole, in the normal weight, and the project name beside the logo is still bold.
 for (const name of ['File', 'Edit', 'View']) {
@@ -3458,6 +3472,182 @@ await page.bringToFront()
 }
 await app.close()
 fs.rmSync(templateFile, { force: true })
+
+// Settings: a page over the project with Appearance. It opens from the title bar, the View menu and Ctrl+, and goes back to the project exactly as it
+// was. Options are previewed when they are pointed at or have the focus, and only a click applies and saves them. The choice is for the whole app, is
+// kept when the app is started again, follows the system in System mode, and carries over what an earlier version saved.
+const appearanceFile = path.join(os.tmpdir(), `aekumi-appearance-${Date.now()}.aekumi`)
+const appearanceDir = path.join(os.tmpdir(), `aekumi-appearance-data-${Date.now()}`)
+const appearanceFlag = `--user-data-dir=${appearanceDir}`
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', appearanceFile, appearanceFlag] })
+page = await app.firstWindow()
+await page.bringToFront()
+{
+  const root = (name) => page.evaluate((n) => document.documentElement.style.getPropertyValue(n), name)
+  const preview = (name) => page.locator('.preview').evaluate((el, n) => el.style.getPropertyValue(n), name)
+  const settings = page.locator('.settings')
+  const gear = page.getByRole('button', { name: 'Settings', exact: true })
+  const option = (name, group) => (group ? page.getByRole('group', { name: group }) : page).getByRole('button', { name, exact: true })
+  const pressed = async (name, group) => (await option(name, group).getAttribute('aria-pressed')) === 'true'
+  const themeLabel = () => page.locator('.settings-options section').nth(1).locator('.section-label span').innerText()
+  const previewLabel = () => page.locator('.settings-preview .section-label span').innerText()
+  const closeSettings = () => page.getByRole('button', { name: 'Back to project' }).click()
+
+  await addFromMenu('Add class')
+  await page.waitForFunction(() => document.activeElement?.classList.contains('node-input'))
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  await page.locator('.react-flow__node').first().click({ position: { x: 20, y: 10 } })
+  await page.locator('.react-flow__node.selected').waitFor()
+  const before = {
+    title: await page.title(),
+    viewport: await page.locator('.react-flow__viewport').getAttribute('style'),
+    box: await page.locator('.react-flow__node').first().boundingBox(),
+    undo: await page.getByRole('button', { name: 'Undo' }).isDisabled(),
+  }
+
+  // It opens from the button, which shows that it is open, and from Ctrl+, and the View menu. The project underneath cannot be reached.
+  assert.equal(await settings.count(), 0)
+  await gear.click()
+  await settings.waitFor()
+  assert.equal(await gear.getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('.app-body[inert]').count(), 1, 'the project should be switched off while Settings is open')
+  await closeSettings()
+  await settings.waitFor({ state: 'detached' })
+  await page.keyboard.press('Control+,')
+  await settings.waitFor()
+  await page.keyboard.press('Escape')
+  await settings.waitFor({ state: 'detached' })
+  await openMenu('View')
+  await page.getByRole('menuitem', { name: 'Settings' }).click()
+  await settings.waitFor()
+  assert.ok(await page.getByText('Appearance', { exact: true }).first().isVisible())
+  assert.equal(await page.getByText('Settings', { exact: true }).count() > 0, true, 'the sidebar should be headed Settings')
+
+  // Neutral and Copper is where it starts, with every name showing, and the mode follows the system.
+  assert.equal(await pressed('Neutral + Copper'), true)
+  assert.equal(await pressed('Neutral', 'Environment'), true)
+  assert.equal(await pressed('Copper', 'Accent'), true)
+  assert.equal(await pressed('System'), true)
+  assert.equal(await themeLabel(), 'Neutral + Copper')
+  assert.equal(await page.locator('.option-grid.presets .option').count(), 12)
+  assert.equal(await page.getByRole('group', { name: 'Environment' }).locator('.option').count(), 10)
+  assert.equal(await page.getByRole('group', { name: 'Accent' }).locator('.option').count(), 9)
+  assert.equal(await root('--primary'), '#d49365')
+
+  // Pointing at an option changes the preview and nothing else, and moving away puts it back. The focus does the same.
+  await option('Lavender + Graphite').hover()
+  await eventually(async () => (await preview('--primary')) === '#2A2D34', 'pointing at a theme should preview it')
+  assert.equal(await previewLabel(), 'Lavender + Graphite')
+  assert.equal(await root('--primary'), '#d49365', 'the page should keep its colours while an option is pointed at')
+  assert.equal(await pressed('Neutral + Copper'), true, 'pointing at an option should not choose it')
+  assert.equal(await page.evaluate(() => localStorage.getItem('aekumi.accent')), null, 'pointing at an option should not save anything')
+  await page.mouse.move(700, 20)
+  await eventually(async () => (await preview('--primary')) === '#d49365', 'moving away should put the preview back')
+  assert.equal(await previewLabel(), 'Neutral + Copper')
+  await option('Ocean', 'Environment').hover()
+  assert.equal(await previewLabel(), 'Ocean + Copper', 'an environment is previewed with the accent that is chosen')
+  await option('Rose', 'Accent').hover()
+  assert.equal(await previewLabel(), 'Neutral + Rose', 'an accent is previewed with the environment that is chosen')
+  await option('Dark').hover()
+  await eventually(async () => (await preview('--bg')) === '#1b1c1e', 'pointing at a mode should preview it')
+  assert.notEqual(await root('--bg'), '#1b1c1e')
+  await page.mouse.move(700, 20)
+  await option('Sage + Copper').focus()
+  await eventually(async () => (await previewLabel()) === 'Sage + Copper', 'the focus should preview a theme')
+  await page.getByRole('button', { name: 'Back to project' }).focus()
+  await eventually(async () => (await previewLabel()) === 'Neutral + Copper', 'leaving the focus should put the preview back')
+
+  // A click applies and saves a theme, and sets the environment and the accent to match.
+  await option('Lavender + Graphite').click()
+  await eventually(async () => (await root('--primary')) === '#2A2D34', 'a click should apply the theme to the whole page')
+  assert.equal(await pressed('Lavender', 'Environment'), true)
+  assert.equal(await pressed('Graphite', 'Accent'), true)
+  assert.equal(await pressed('Lavender + Graphite'), true)
+  assert.equal(await pressed('Neutral + Copper'), false)
+  assert.equal(await themeLabel(), 'Lavender + Graphite')
+  assert.deepEqual(await page.evaluate(() => [localStorage.getItem('aekumi.environment'), localStorage.getItem('aekumi.accent')]), ['lavender', 'graphite'])
+
+  // A pair that is not a preset is Custom, and one that is a preset is named.
+  await option('Fog', 'Environment').click()
+  assert.equal(await themeLabel(), 'Custom')
+  assert.equal(await page.locator('.option-grid.presets .option[aria-pressed="true"]').count(), 0, 'no preset should be marked for a custom pair')
+  await option('Lavender', 'Accent').click()
+  assert.equal(await themeLabel(), 'Fog + Lavender')
+  assert.equal(await pressed('Fog + Lavender'), true)
+  await option('Ocean', 'Environment').click()
+  await option('Copper', 'Accent').click()
+  assert.equal(await themeLabel(), 'Ocean + Copper')
+  assert.equal(await pressed('Ocean + Copper'), true)
+
+  // The mode is saved too, and Dark has its own colours.
+  await option('Dark').click()
+  await eventually(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark')
+  assert.notEqual(await root('--bg'), '#1b1c1e', 'an environment has its own dark colours')
+  assert.equal(await page.evaluate(() => localStorage.getItem('aekumi.mode')), 'dark')
+
+  // The project is as it was: the same view, the same box picked in the same place, nothing to undo that was not before, and no change to the file.
+  await closeSettings()
+  await settings.waitFor({ state: 'detached' })
+  await page.locator('.react-flow__node.selected').waitFor()
+  assert.equal(await page.title(), before.title, 'changing the appearance should not mark the project as changed')
+  assert.equal(await page.locator('.react-flow__viewport').getAttribute('style'), before.viewport, 'the view should be as it was')
+  assert.deepEqual(await page.locator('.react-flow__node').first().boundingBox(), before.box, 'the box should be where it was')
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).isDisabled(), before.undo, 'changing the appearance should not add a step to undo')
+
+  // It does not run off the side in a small window, or at a larger display scale, and it scrolls when it is taller than the window.
+  await gear.click()
+  await settings.waitFor()
+  for (const [width, height, zoom] of [[900, 600, 1], [800, 560, 1.5], [1360, 800, 1]]) {
+    await app.evaluate(({ BrowserWindow }, [w, h, z]) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      win.setSize(w, h)
+      win.webContents.setZoomFactor(z)
+    }, [width, height, zoom])
+    await page.waitForTimeout(400)
+    const fit = await page.locator('.settings-main').evaluate((el) => ({ across: el.scrollWidth <= el.clientWidth + 1, tall: el.scrollHeight > el.clientHeight }))
+    assert.equal(fit.across, true, `Settings should not scroll sideways at ${width} by ${height} at ${zoom}`)
+    assert.equal(await option('Rose', 'Accent').isVisible(), true)
+    if (fit.tall) {
+      await option('Rose', 'Accent').scrollIntoViewIfNeeded()
+      assert.ok(await option('Rose', 'Accent').isVisible())
+    }
+  }
+  await closeSettings()
+  await app.close()
+
+  // It is kept when the app is started again.
+  app = await _electron.launch({ executablePath: String(electronPath), args: ['.', appearanceFile, appearanceFlag] })
+  page = await app.firstWindow()
+  await page.bringToFront()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  assert.equal(await root('--primary'), '#d49365', 'the accent should be kept')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  assert.equal(await pressed('Ocean + Copper'), true)
+  assert.equal(await pressed('Dark'), true)
+  await closeSettings()
+
+  // System follows the system as it changes. What an earlier version saved as light or dark is kept as the mode.
+  await page.evaluate(() => localStorage.removeItem('aekumi.mode'))
+  await page.evaluate(() => localStorage.removeItem('aekumi.theme'))
+  await page.reload()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light', null, { timeout: 5000 })
+  await page.evaluate(() => localStorage.setItem('aekumi.theme', 'dark'))
+  await page.reload()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  assert.equal(await pressed('Dark'), true, 'a saved dark theme should become the Dark mode')
+  await closeSettings()
+  await page.evaluate(() => localStorage.setItem('aekumi.theme', 'light'))
+  await page.reload()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+}
+await app.close()
+fs.rmSync(appearanceFile, { force: true })
+fs.rmSync(appearanceDir, { recursive: true, force: true })
 
 // Migration: a version 1 project (no task tables) opens, upgrades and keeps a backup.
 const legacy = path.join(os.tmpdir(), `aekumi-legacy-${Date.now()}.aekumi`)

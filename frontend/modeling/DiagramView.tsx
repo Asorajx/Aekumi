@@ -51,6 +51,7 @@ import { isInView } from './view'
 import { nextBox } from './tabOrder'
 import type { Rect } from './anchors'
 import './modeling.css'
+import { isSettingsOpen } from '../core/settingsPage'
 
 const nodeTypes = { class: ClassNode, arch: ArchNode, actor: UseCaseNode, usecase: UseCaseNode, boundary: UseCaseNode, note: NoteNode, suggested: SuggestedNode }
 
@@ -352,6 +353,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   // F2 renames the selected element, and Ctrl+C and Ctrl+V copy and paste.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isSettingsOpen()) return // The page over the diagram has the keys.
       // Tab on the canvas stays on the canvas. It goes to the next box instead of out to the buttons around it.
       const inCanvas = (e.target as HTMLElement).closest('.react-flow') && !(e.target as HTMLElement).closest('[contenteditable]')
       if (e.key === 'Tab' && inCanvas) {

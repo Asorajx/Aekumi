@@ -29,6 +29,7 @@ import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
 import { useViewCommands } from './viewCommands'
 import { isInView } from './view'
+import { isSettingsOpen } from '../core/settingsPage'
 
 
 /* =========================
@@ -596,6 +597,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   // on the lifeline nearest to it.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isSettingsOpen()) return // The page over the diagram has the keys.
       const typing = editing || (e.target as HTMLElement).closest('input, [contenteditable]')
       if ((e.ctrlKey || e.metaKey) && !typing) {
         const bar = diagram.bars?.find((b) => selected.includes(b.id))

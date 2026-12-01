@@ -130,7 +130,11 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
   - **Delete from model** removes it for good, from every diagram, with its connections and task links. The menu shows where it is used first. It asks first, and says what is removed and what stays. Deleting a diagram asks too. Undo brings either back.
   - If the element has tasks, they are listed at the bottom of the menu. Click one to open it on the board.
 - Click a line to select it, then press **Delete** or **Backspace** to remove it. Deleting a connection removes it from every diagram, and **Undo** brings it back.
-- **Dark theme** is in the View menu, and switches the whole app between light and dark. Aekumi remembers the choice.
+- **Settings** opens as a page over the project, from the gear at the right end of the title bar, from **View** > **Settings**, or with **Ctrl+,**. **Back to project** (or **Escape**) returns to it exactly as it was. Under **Appearance**:
+  - **Mode** is **System**, **Light** or **Dark**. System follows the operating system, and changes with it.
+  - **Theme** has ready-made combinations. **Environment** sets the page, panels, grid and neutral text, and **Accent** sets buttons, selection and other highlights. Choosing a theme sets both, and a pair that is not one of the themes is shown as **Custom**.
+  - Point at, or move the focus to, any option to see it in the preview first. Click it to use it. It applies at once, is remembered for the whole app and not for a project, and is not part of the project file.
+  - Exported diagrams are always in the standard light colours.
 - **Grid** and **Snap to grid** are in the View menu. Snap makes elements line up with a fine grid of 10 units as you move them. With Snap off, elements still move in steps of 10 from where they started, so dragging is never smooth or floating. Every place and size that is saved, including new, pasted and arranged boxes and the bends of lines, is a multiple of 10, whatever the zoom and whether or not the grid is shown.
 - The View menu also has **Zoom in** (Ctrl+=), **Zoom out** (Ctrl+-), **Actual size** (Ctrl+0), **Fit to window** (Ctrl+1) and **Zoom to selection** (Ctrl+2), in every kind of diagram. Zoom to selection with nothing picked fits the whole diagram, as Fit to window does. The zoom goes from 20% to 200%, so a diagram too large for the window stops fitting at 20%. The wheel zooms around the pointer. Each diagram remembers where you were looking, so coming back to it from another diagram shows the same view, until the app is closed.
 

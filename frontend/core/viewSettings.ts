@@ -2,8 +2,8 @@ import { useSyncExternalStore } from 'react'
 import { directionOf } from '../../shared/arrange'
 import type { Direction } from '../../shared/layout'
 import type { DiagramType } from '../../shared/schema'
-import { themeOf } from './theme'
-import type { Theme } from './theme'
+import { accentOf, environmentOf, modeOf } from '../../shared/appearance'
+import type { AccentId, EnvironmentId, Mode } from '../../shared/appearance'
 
 
 /* =========================
@@ -18,7 +18,10 @@ const subscribe = (cb: () => void) => (listeners.add(cb), () => listeners.delete
 const GRID_KEY = 'aekumi.grid'
 const SNAP_KEY = 'aekumi.snap'
 const SIDEBAR_KEY = 'aekumi.sidebarWidth'
-const THEME_KEY = 'aekumi.theme'
+const MODE_KEY = 'aekumi.mode'
+const ENVIRONMENT_KEY = 'aekumi.environment'
+const ACCENT_KEY = 'aekumi.accent'
+const EARLIER_THEME_KEY = 'aekumi.theme' // Saved by an earlier version, as light or dark.
 const PANEL_KEY = 'aekumi.propertiesPanel'
 
 // A switch that is on unless it was switched off.
@@ -58,14 +61,25 @@ export function useSidebarWidth() {
   return [width, setWidth] as const
 }
 
-// Whether the app is light or dark.
-export function useTheme() {
-  const theme = useSyncExternalStore(subscribe, () => themeOf(localStorage.getItem(THEME_KEY)))
-  const setTheme = (next: Theme) => {
-    localStorage.setItem(THEME_KEY, next)
+// How the app looks, for the whole app and not for a project: the mode, and the environment and accent colours. A pair of colours is set together,
+// so the page is redrawn once.
+export function useAppearance() {
+  const mode = useSyncExternalStore(subscribe, () => modeOf(localStorage.getItem(MODE_KEY), localStorage.getItem(EARLIER_THEME_KEY)))
+  const environment = useSyncExternalStore(subscribe, () => environmentOf(localStorage.getItem(ENVIRONMENT_KEY)))
+  const accent = useSyncExternalStore(subscribe, () => accentOf(localStorage.getItem(ACCENT_KEY)))
+  const save = (values: [string, string][]) => {
+    values.forEach(([key, value]) => localStorage.setItem(key, value))
     listeners.forEach((l) => l())
   }
-  return [theme, setTheme] as const
+  return {
+    mode,
+    environment,
+    accent,
+    setMode: (next: Mode) => save([[MODE_KEY, next]]),
+    setEnvironment: (next: EnvironmentId) => save([[ENVIRONMENT_KEY, next]]),
+    setAccent: (next: AccentId) => save([[ACCENT_KEY, next]]),
+    setPair: (nextEnvironment: EnvironmentId, nextAccent: AccentId) => save([[ENVIRONMENT_KEY, nextEnvironment], [ACCENT_KEY, nextAccent]]),
+  }
 }
 
 // The direction Arrange reads in, kept for each kind of diagram. It is left to right until it is changed.

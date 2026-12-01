@@ -396,8 +396,8 @@ const menu = Menu.buildFromTemplate([
 ])
 
 app.whenReady().then(() => {
-  // The title bar follows the app's light theme, not the system's.
-  nativeTheme.themeSource = 'light'
+  // The page asks the system whether it is dark, for the System mode. The title bar takes the colours the page sends it.
+  nativeTheme.themeSource = 'system'
   Menu.setApplicationMenu(menu)
   win = new BrowserWindow({
     width: 1360,

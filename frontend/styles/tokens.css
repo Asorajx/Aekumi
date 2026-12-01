@@ -142,8 +142,8 @@
 
   --complement: #e2c9b8;
 
-  --danger: #f0786d;
-  --danger-soft: rgba(240, 120, 109, 0.14);
+  --danger: #ff5c4d; /* A stronger red than the pastel accents, so a destructive action is never mistaken for one. */
+  --danger-soft: rgba(255, 92, 77, 0.14);
 
   --grid: #2a2c30;
   --hover: rgba(255, 255, 255, 0.06);

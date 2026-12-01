@@ -3,10 +3,12 @@ import Dialog from '../components/Dialog'
 import Toast from '../components/Toast'
 import { answerDialog, showDialog, useDialog } from '../core/dialogs'
 import { closeModel, loadModel, markSaved, redo, undo, useModel, windowTitle } from '../core/model'
+import { openSettings, useSettingsOpen } from '../core/settingsPage'
 import Home from './Home'
+import Settings from './Settings'
 import Titlebar from './Titlebar'
 import Workspace from './Workspace'
-import { useApplyTheme } from './useTheme'
+import { useApplyAppearance } from './useAppearance'
 import './shell.css'
 
 
@@ -17,6 +19,7 @@ import './shell.css'
 export default function App() {
   const model = useModel()
   const dialog = useDialog()
+  const settings = useSettingsOpen()
   const [ready, setReady] = useState(false)
   const [view, setView] = useState<'model' | 'board'>('model')
   const [openId, setOpenId] = useState('')
@@ -44,8 +47,20 @@ export default function App() {
     document.title = windowTitle(model)
   }, [model])
 
-  // The theme, and the window's title bar, which takes the app's own colours.
-  useApplyTheme()
+  // The appearance, and the window's title bar, which takes the app's own colours.
+  useApplyAppearance()
+
+  // Ctrl+, opens Settings, in the project and on the start page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === ',') {
+        e.preventDefault()
+        openSettings()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   if (!ready) return null
 
@@ -54,7 +69,13 @@ export default function App() {
       {/* Everything behind a question is switched off until it is answered. */}
       <div className="app" inert={dialog ? true : undefined}>
         <Titlebar />
-        {model.file ? <Workspace key={model.session} view={view} onView={setView} activeId={activeId} onOpenId={setOpenId} /> : <Home />}
+        {/* The workspace stays mounted while Settings is open, so the view, diagram, selection and zoom are as they were. */}
+        <div className="app-body">
+          <div className="app-body" inert={settings ? true : undefined}>
+            {model.file ? <Workspace key={model.session} view={view} onView={setView} activeId={activeId} onOpenId={setOpenId} /> : <Home />}
+          </div>
+          {settings && <Settings />}
+        </div>
       </div>
       <Toast />
       {dialog && <Dialog request={dialog} onAnswer={answerDialog} />}

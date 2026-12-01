@@ -8,6 +8,15 @@
   height: 100%;
 }
 
+/* Holds the workspace or the start page, with Settings laid over it. */
+.app-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .workspace {
   display: flex;
   flex: 1;
@@ -48,6 +57,22 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
+}
+
+/* The Settings button is at the right end, next to the system buttons. It is neutral until it is pointed at or Settings is open. */
+.titlebar-settings {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+}
+
+.titlebar-settings:hover,
+.titlebar-settings[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.titlebar-settings[aria-pressed="true"] {
+  background: var(--surface-raised);
 }
 
 .titlebar-left > span {

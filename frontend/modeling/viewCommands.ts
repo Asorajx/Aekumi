@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { isSettingsOpen } from '../core/settingsPage'
 
 
 /* =========================
@@ -27,7 +28,7 @@ export function useViewCommands(handle: (command: ViewCommand) => void) {
 // what is picked. Typing in a field is left alone.
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) return
+    if (isSettingsOpen() || !(e.ctrlKey || e.metaKey) || e.altKey || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) return
     const command = VIEW_KEYS[e.key]
     if (!command) return
     e.preventDefault()
