@@ -1,0 +1,234 @@
+import { describe, expect, it } from 'vitest'
+import { pointOn } from '../../../../frontend/modeling/anchors'
+import type { Anchor } from '../../../../shared/schema'
+import { planEnds } from '../../../../frontend/modeling/planEnds'
+import type { PlanLine } from '../../../../frontend/modeling/planEnds'
+
+
+/* =========================
+   Fixtures
+   ========================= */
+
+type Box = { x: number; y: number; width: number; height: number; ellipse?: boolean }
+const box = (x: number, y: number, width = 100, height = 60, ellipse = false): Box => ({ x, y, width, height, ...(ellipse && { ellipse }) })
+
+// A line between two boxes, with the anchors it was given, if any.
+const line = (id: string, fromId: string, toId: string, boxes: Record<string, Box>, extra: Partial<PlanLine> = {}): PlanLine => ({ id, fromId, toId, from: boxes[fromId], to: boxes[toId], ...extra })
+
+// Where each end of a line is, as planned.
+function endsOf(plan: ReturnType<typeof planEnds>, l: PlanLine, boxes: Record<string, Box>) {
+  const from = plan[l.id]?.from ?? l.fromAnchor
+  const to = plan[l.id]?.to ?? l.toAnchor
+  return { from: from && pointOn(boxes[l.fromId], from), to: to && pointOn(boxes[l.toId], to), fromAnchor: from, toAnchor: to }
+}
+const frames = new Set<string>()
+
+
+/* =========================
+   Straight lines
+   ========================= */
+
+describe('planEnds: straight lines', () => {
+  it('puts both ends level when the boxes overlap along the other axis, on a multiple of 10', () => {
+    const boxes = { a: box(0, 0), b: box(300, 10) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames), l, boxes)
+    expect(e.from!.y).toBe(e.to!.y)
+    expect(e.from!.y % 10).toBe(0)
+    expect(e.fromAnchor!.side).toBe('right')
+    expect(e.toAnchor!.side).toBe('left')
+  })
+
+  it('goes down between boxes that are one above the other', () => {
+    const boxes = { a: box(0, 0), b: box(20, 200) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames), l, boxes)
+    expect(e.from!.x).toBe(e.to!.x)
+    expect(e.fromAnchor!.side).toBe('bottom')
+    expect(e.toAnchor!.side).toBe('top')
+  })
+
+  it('uses the exact middle of the overlap when no multiple of 10 is in it', () => {
+    const boxes = { a: box(0, 0), b: box(300, 44) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames), l, boxes)
+    expect(e.from!.y).toBeCloseTo(e.to!.y, 6)
+    expect(e.from!.y).toBeGreaterThan(44)
+    expect(e.from!.y).toBeLessThan(60)
+  })
+
+  it('keeps a line that is already straight where it is', () => {
+    const boxes = { a: box(0, 0), b: box(300, 0) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames), l, boxes)
+    expect(e.from!.y).toBe(30)
+    expect(e.to!.y).toBe(30)
+  })
+
+  it('does not straighten a line between boxes that hardly overlap, where it would run along their corners', () => {
+    const boxes = { a: box(0, 0), b: box(300, 50) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames), l, boxes)
+    expect(e.from && e.to && e.from.y === e.to.y).toBeFalsy()
+  })
+
+  it('does not straighten a line between boxes that only meet diagonally', () => {
+    const boxes = { a: box(0, 0), b: box(300, 200) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames), l, boxes)
+    expect(e.from!.y === e.to!.y || e.from!.x === e.to!.x).toBe(false)
+  })
+
+  it('straightens a line to an oval, through the middle part of it', () => {
+    const boxes = { a: box(0, 0), b: box(300, 10, 160, 64, true) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames), l, boxes)
+    expect(e.from!.y).toBeCloseTo(e.to!.y, 6)
+    expect(e.toAnchor!.offset).toBeGreaterThanOrEqual(0.2)
+    expect(e.toAnchor!.offset).toBeLessThanOrEqual(0.8)
+  })
+})
+
+
+/* =========================
+   Anchors that were placed
+   ========================= */
+
+describe('planEnds: anchors that were placed', () => {
+  const fixed: Anchor = { side: 'right', offset: 0.5 }
+
+  it('never moves a fixed end, and brings the other end level with it', () => {
+    const boxes = { a: box(0, 0), b: box(300, 20) }
+    const l = line('l', 'a', 'b', boxes, { fromAnchor: fixed })
+    const plan = planEnds([l], boxes, frames)
+    expect(plan.l?.from).toBeUndefined()
+    const e = endsOf(plan, l, boxes)
+    expect(e.to!.y).toBe(30)
+  })
+
+  it('leaves the other end as it was when the fixed end cannot be reached', () => {
+    const boxes = { a: box(0, 0), b: box(300, 200) }
+    const l = line('l', 'a', 'b', boxes, { fromAnchor: fixed })
+    const plan = planEnds([l], boxes, frames)
+    expect(plan.l?.from).toBeUndefined()
+  })
+
+  it('does not touch a line whose bend was moved by hand', () => {
+    const boxes = { a: box(0, 0), b: box(300, 10) }
+    const l = line('l', 'a', 'b', boxes, { manual: true })
+    expect(planEnds([l], boxes, frames).l).toBeUndefined()
+  })
+})
+
+
+/* =========================
+   Boxes in the way
+   ========================= */
+
+describe('planEnds: boxes in the way', () => {
+  it('goes round a box that is in the way, level with the others', () => {
+    const boxes = { a: box(0, 0, 100, 100), b: box(300, 0, 100, 100), c: box(150, 30, 40, 40) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames), l, boxes)
+    expect(e.from!.y).toBe(e.to!.y)
+    expect(e.from!.y < 28 || e.from!.y > 72).toBe(true)
+  })
+
+  it('does not count a frame as in the way', () => {
+    const boxes = { a: box(0, 0), b: box(300, 0), f: box(100, -20, 200, 100) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, new Set(['f'])), l, boxes)
+    expect(e.from!.y).toBe(30)
+  })
+})
+
+
+/* =========================
+   Fewer bends
+   ========================= */
+
+describe('planEnds: a line drawn straight', () => {
+  it('is made level, but its sides are left as they are', () => {
+    const level = { a: box(0, 0), b: box(300, 10) }
+    const l = line('l', 'a', 'b', level, { plain: true })
+    const e = endsOf(planEnds([l], level, frames), l, level)
+    expect(e.from!.y).toBe(e.to!.y)
+    const diagonal = { a: box(0, 0), b: box(300, 200) }
+    const d = line('d', 'a', 'b', diagonal, { plain: true })
+    expect(planEnds([d], diagonal, frames).d).toBeUndefined()
+  })
+})
+
+
+describe('planEnds: a box being dragged', () => {
+  it('is not in the way of other lines while it is dragged', () => {
+    const boxes = { a: box(0, 0, 100, 100), b: box(300, 0, 100, 100), c: box(150, 30, 40, 40) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames, new Set(['c'])), l, boxes)
+    expect(e.from!.y).toBe(50)
+  })
+})
+
+
+describe('planEnds: names under boxes', () => {
+  it('does not leave an actor through its name', () => {
+    const boxes = { a: box(0, 0, 54, 64), b: box(20, 300, 160, 64) }
+    const l = line('l', 'a', 'b', boxes)
+    const name = { owner: 'a', rect: { x: -10, y: 64, width: 74, height: 24 } }
+    const without = endsOf(planEnds([l], boxes, frames), l, boxes)
+    expect(without.fromAnchor?.side ?? 'bottom').toBe('bottom')
+    const e = endsOf(planEnds([l], boxes, frames, new Set(), [name]), l, boxes)
+    expect(e.fromAnchor?.side).toBeDefined()
+    expect(e.fromAnchor?.side).not.toBe('bottom')
+  })
+})
+
+
+describe('planEnds: fewer bends', () => {
+  it('keeps lines that were moved to the same side apart', () => {
+    const boxes = { a: box(0, 200), b: box(300, 0), c: box(300, 60) , d: box(300, 400)}
+    const one = line('one', 'a', 'b', boxes)
+    const two = line('two', 'a', 'c', boxes)
+    const plan = planEnds([one, two], boxes, frames)
+    const e1 = endsOf(plan, one, boxes)
+    const e2 = endsOf(plan, two, boxes)
+    expect(e1.from && e2.from ? Math.hypot(e1.from.x - e2.from.x, e1.from.y - e2.from.y) : 99).toBeGreaterThan(6)
+  })
+
+  it('turns a line between diagonal boxes into one corner', () => {
+    const boxes = { a: box(0, 0), b: box(300, 200) }
+    const l = line('l', 'a', 'b', boxes)
+    const e = endsOf(planEnds([l], boxes, frames), l, boxes)
+    const sides = `${e.fromAnchor!.side}-${e.toAnchor!.side}`
+    expect(['right-top', 'bottom-left']).toContain(sides)
+  })
+})
+
+
+/* =========================
+   Several lines on one side
+   ========================= */
+
+describe('planEnds: several lines on one side', () => {
+  it('keeps each straight and apart', () => {
+    const boxes = { a: box(0, 0, 100, 200), b: box(300, 0), c: box(300, 120) }
+    const one = line('one', 'a', 'b', boxes)
+    const two = line('two', 'a', 'c', boxes)
+    const plan = planEnds([one, two], boxes, frames)
+    const e1 = endsOf(plan, one, boxes)
+    const e2 = endsOf(plan, two, boxes)
+    expect(e1.from!.y).toBe(e1.to!.y)
+    expect(e2.from!.y).toBe(e2.to!.y)
+    expect(Math.abs(e1.from!.y - e2.from!.y)).toBeGreaterThanOrEqual(12)
+  })
+
+  it('does not put two straight lines on top of each other', () => {
+    const boxes = { a: box(0, 0), b: box(300, 0), c: box(300, 20) }
+    const one = line('one', 'a', 'b', boxes)
+    const two = line('two', 'a', 'c', boxes)
+    const plan = planEnds([one, two], boxes, frames)
+    const e1 = endsOf(plan, one, boxes)
+    const e2 = endsOf(plan, two, boxes)
+    expect(Math.abs(e1.from!.y - e2.from!.y)).toBeGreaterThanOrEqual(4)
+  })
+})

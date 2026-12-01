@@ -753,9 +753,13 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
 
 /* An actor is a figure with its name under it, and only shows a frame when pointed at or selected. */
 /* The box of an actor is the figure and nothing else, so the lines start at the figure and level with its middle. The name hangs under it, in the middle,
-   and takes no width or height. The box is 64 high, the same as a use case, so a line between the two is straight when they are level on the grid. */
+   and takes no width or height. Its size is set on the node: 54 by 64 until it is resized, in proportion. */
 .usecase-node.actor {
-  padding: 3px var(--space-2);
+  box-sizing: border-box;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: inherit;
+  padding: 0;
   border-color: transparent;
   border-radius: var(--radius-node);
   color: var(--text-muted);
@@ -770,6 +774,13 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
   color: var(--text);
   white-space: nowrap;
   transform: translateY(var(--space-1));
+}
+
+.usecase-node.actor > .actor-figure {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .usecase-node.actor > .actor-frame {

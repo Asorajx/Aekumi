@@ -25,7 +25,14 @@ import { showToast } from './toast'
    Store
    ========================= */
 
-const uid = () => crypto.randomUUID().slice(0, 8)
+// A new id is eight characters of a random id. One that is only digits would be read as a number by an object that holds things by id, which then puts it first,
+// before the things that were made earlier, so a line made later could be drawn, and found, first. Such an id is never used.
+const uid = () => {
+  let id: string
+  do id = crypto.randomUUID().slice(0, 8)
+  while (/^\d+$/.test(id))
+  return id
+}
 export const newId = uid
 
 let model = emptyModel
@@ -140,11 +147,15 @@ export function redo() {
    ========================= */
 
 // Every place and size is on the grid, whatever made it: a drag, a paste, a new box or an arrangement.
-const nodeOp = (diagramId: string, node: DiagramNode): Op => ({
-  t: 'node',
-  diagramId,
-  node: { ...node, x: onGrid(node.x), y: onGrid(node.y), ...(node.width === undefined ? {} : { width: onGrid(node.width) }), ...(node.height === undefined ? {} : { height: onGrid(node.height) }) },
-})
+// The size of an actor is a whole number and not on the grid, so it keeps its shape: its own size, 54 by 64, is not on the grid either.
+const nodeOp = (diagramId: string, node: DiagramNode): Op => {
+  const sized = model.elements[node.elementId]?.type === 'actor' ? Math.round : onGrid
+  return {
+    t: 'node',
+    diagramId,
+    node: { ...node, x: onGrid(node.x), y: onGrid(node.y), ...(node.width === undefined ? {} : { width: sized(node.width) }), ...(node.height === undefined ? {} : { height: sized(node.height) }) },
+  }
+}
 
 // The changes that put boxes back on a diagram in the order they were drawn in. A box that is put back goes on top, so the ones that were
 // drawn after the first of them are put back after it, in their order.

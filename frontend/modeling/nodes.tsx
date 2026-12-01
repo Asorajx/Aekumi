@@ -204,16 +204,36 @@ function naturalHeight(box: HTMLElement) {
 
 // The handles to drag a selected box bigger or smaller, like the edges and corners of a window.
 // A box cannot be made smaller than it starts out, and it grows by itself when its content needs more room.
-function Resizer({ visible, onResize, content }: { visible: boolean; onResize?: NodeData['onResize']; content: React.RefObject<HTMLElement | null> }) {
+// An actor is made bigger or smaller with its shape kept, from three quarters of its size to three times it.
+export const ACTOR_SIZE = { width: 54, height: 64, least: 0.75, most: 3 }
+
+// The box an actor is given when a handle is let go: whole numbers, in the shape of an actor, with the corner that was not dragged where it was. The size of an
+// actor is kept as it is, and not put on the grid, which would round the width and the height on their own and spoil the shape.
+function actorBox(box: { x: number; y: number; width: number; height: number }, from: { x: number; y: number; width: number; height: number } | null) {
+  const width = Math.round(box.width)
+  const height = Math.round((width * ACTOR_SIZE.height) / ACTOR_SIZE.width)
+  const left = from && box.x !== from.x
+  const top = from && box.y !== from.y
+  return { x: from ? (left ? from.x + from.width - width : from.x) : box.x, y: from ? (top ? from.y + from.height - height : from.y) : box.y, width, height }
+}
+
+function Resizer({ visible, onResize, content, proportional = false }: { visible: boolean; onResize?: NodeData['onResize']; content: React.RefObject<HTMLElement | null>; proportional?: boolean }) {
   // The least height is what the content needs, measured when a handle is first pressed.
   const [minHeight, setMinHeight] = useState(40)
+  const start = useRef<{ x: number; y: number; width: number; height: number } | null>(null)
   return (
     <NodeResizer
       isVisible={visible}
-      minWidth={160}
-      minHeight={minHeight}
-      onResizeStart={() => content.current && setMinHeight(naturalHeight(content.current))}
-      onResizeEnd={(_, box) => onResize?.(box)}
+      minWidth={proportional ? Math.round(ACTOR_SIZE.width * ACTOR_SIZE.least) : 160}
+      minHeight={proportional ? Math.round(ACTOR_SIZE.height * ACTOR_SIZE.least) : minHeight}
+      maxWidth={proportional ? ACTOR_SIZE.width * ACTOR_SIZE.most : undefined}
+      maxHeight={proportional ? ACTOR_SIZE.height * ACTOR_SIZE.most : undefined}
+      keepAspectRatio={proportional}
+      onResizeStart={(_, box) => {
+        start.current = box
+        if (content.current) setMinHeight(naturalHeight(content.current))
+      }}
+      onResizeEnd={(_, box) => onResize?.(proportional ? actorBox(box, start.current) : box)}
       handleClassName="resize-handle"
       lineClassName="resize-line"
     />
@@ -449,12 +469,12 @@ export function ArchNode({ data, selected }: NodeProps) {
 
 export const USE_CASE_LABELS: Record<UseCaseType, string> = { actor: 'Actor', use_case: 'Use case', system_boundary: 'System boundary' }
 
-// A person or system outside the one being drawn, as a stick figure with its name under it.
+// A person or system outside the one being drawn, as a stick figure with its name under it. The picture fills the box of the actor, so it grows with it, and its arms reach nearly to the sides of the box, so the lines that end there start close to it.
 function ActorFigure() {
   return (
-    <svg className="actor-figure" width={36} height={56} viewBox="0 0 36 56" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="18" cy="9" r="7" />
-      <path d="M18 16v20M4 24h28M18 36L6 54M18 36l12 18" />
+    <svg className="actor-figure" viewBox="0 0 54 64" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="27" cy="10" r="7" />
+      <path d="M27 17v21M7 26h40M27 38L11 61M27 38l16 23" />
     </svg>
   )
 }
@@ -481,7 +501,7 @@ export function UseCaseNode({ data, selected }: NodeProps) {
   return (
     <div ref={box} title={el.description || undefined} className={`usecase-node ${el.type}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
       {el.type !== 'system_boundary' && <Anchors oval={el.type === 'use_case'} />}
-      {el.type !== 'actor' && <Resizer visible={selected} onResize={onResize} content={box} />}
+      <Resizer visible={selected} onResize={onResize} content={box} proportional={el.type === 'actor'} />
       {el.type === 'actor' && <><span className="actor-frame" aria-hidden="true" /><ActorFigure /></>}
       {el.type === 'system_boundary' && <div className="boundary-frame" />}
       <div className="usecase-name" onDoubleClick={() => setEditing(true)} {...renameOnClick}>

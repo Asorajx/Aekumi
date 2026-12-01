@@ -25,12 +25,14 @@ import { describeUsage } from '../core/usage'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
 import { useArrangeDirection, useGrid, useSnap } from '../core/viewSettings'
-import { anchorAt, anchorFromHandle, spreadEnds } from './anchors'
+import { anchorAt, anchorFromHandle } from './anchors'
+import { planEnds } from './planEnds'
+import type { Label } from './planEnds'
 import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
 import ConnectionLine from './ConnectionLine'
 import { ConnectingContext } from './connecting'
-import { ArchNode, ClassNode, NoteNode, SuggestedNode, TYPE_LABELS, USE_CASE_LABELS, UseCaseNode } from './nodes'
+import { ACTOR_SIZE, ArchNode, ClassNode, NoteNode, SuggestedNode, TYPE_LABELS, USE_CASE_LABELS, UseCaseNode } from './nodes'
 import { ghostSpots } from './ghosts'
 import { clipboard } from './clipboard'
 import { GRID, pageBounds } from './page'
@@ -151,7 +153,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
           // is dragged are cleared, because the model now holds them.
           width: undefined,
           height: undefined,
-          style: { width: n.width, minHeight: n.height },
+          // An actor has its own size until it is resized.
+          style: getModel().elements[n.elementId]?.type === 'actor' ? { width: n.width ?? ACTOR_SIZE.width, minHeight: n.height ?? ACTOR_SIZE.height } : { width: n.width, minHeight: n.height },
           data: {
             elementId: n.elementId,
             renaming: renameId === n.elementId,
@@ -213,12 +216,29 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   // An edge shows only when both ends are in this diagram. Lines that end on the same side of a box are spread out,
   // and they follow the boxes while these are dragged.
   useEffect(() => {
-    const boxes = new Map(nodes.map((n) => [n.id, { x: n.position.x, y: n.position.y, width: n.measured?.width ?? 0, height: n.measured?.height ?? 0 }]))
+    const boxes = new Map(nodes.map((n) => [n.id, { x: n.position.x, y: n.position.y, width: n.measured?.width ?? 0, height: n.measured?.height ?? 0, ...(elements[n.id]?.type === 'use_case' && { ellipse: true }) }]))
     const shown = Object.values(relationships).filter((r) => boxes.has(r.from) && boxes.has(r.to)).map(drawnAs)
-    const spread = spreadEnds(
+    // The ends that are not placed by hand are worked out for the boxes as they are now, so lines straighten while a box is dragged.
+    const measured = Object.fromEntries([...boxes].filter(([, b]) => b.width > 0 && b.height > 0))
+    const frames = new Set(nodes.filter((n) => elements[n.id]?.type === 'system_boundary').map((n) => n.id))
+    const spread = planEnds(
       shown
-        .filter((r) => r.from !== r.to && boxes.get(r.from)!.width > 0 && boxes.get(r.to)!.width > 0)
-        .map((r) => ({ id: r.id, fromId: r.from, toId: r.to, from: boxes.get(r.from)!, to: boxes.get(r.to)!, fromAnchor: r.fromAnchor ?? r.drawnFrom, toAnchor: r.toAnchor ?? r.drawnTo })),
+        .filter((r) => r.from !== r.to && measured[r.from] && measured[r.to])
+        .map((r) => ({
+          id: r.id, fromId: r.from, toId: r.to, from: boxes.get(r.from)!, to: boxes.get(r.to)!, fromAnchor: r.fromAnchor ?? r.drawnFrom, toAnchor: r.toAnchor ?? r.drawnTo,
+          manual: r.elbowAt !== undefined || r.elbowOut !== undefined, plain: r.elbow === false, at: r.elbowAt, out: r.elbowOut,
+        })),
+      measured,
+      frames,
+      new Set(dragStarts.current.keys()),
+      // The name of an actor hangs under it, about as wide as its letters, and lines keep clear of it.
+      nodes.flatMap((n): Label[] => {
+        const box = measured[n.id]
+        const el = elements[n.id]
+        if (!box || el?.type !== 'actor') return []
+        const width = Math.max(box.width, el.name.length * 7.5 + 8)
+        return [{ owner: n.id, rect: { x: box.x + box.width / 2 - width / 2, y: box.y + box.height, width, height: 24 } }]
+      }),
     )
     setEdges((previous) =>
       shown.map((r) => ({
@@ -230,7 +250,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         data: { diagramId, line: r, fromAnchor: r.fromAnchor ?? r.drawnFrom ?? null, toAnchor: r.toAnchor ?? r.drawnTo ?? null, spread: spread[r.id] },
       })),
     )
-  }, [nodes, relationships, lines, setEdges])
+  }, [nodes, relationships, lines, elements, setEdges])
 
   // The page grows when a node is dropped past its edge, not while it is being dragged.
   const page = pageBounds(

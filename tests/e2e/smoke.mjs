@@ -905,6 +905,37 @@ await page.waitForTimeout(300)
 assert.equal(await page.locator('.react-flow__edge').count(), 1)
 await assertSteppedDrag(nodeOf('New actor'), 'a use case diagram actor')
 
+// An actor is 54 by 64 and is resized with its shape kept: the figure grows with the box and the name stays under it at its own size. Undo and Redo
+// bring back the size, and it is kept in the file.
+{
+  const actorBox = () => nodeOf('New actor').locator('.usecase-node.actor').boundingBox()
+  const nameSize = () => nodeOf('New actor').locator('.usecase-name').evaluate((el) => getComputedStyle(el).fontSize)
+  const first = await actorBox()
+  assert.deepEqual([Math.round(first.width), Math.round(first.height)], [54, 64], 'an actor should start 54 by 64')
+  const fontBefore = await nameSize()
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+  await nodeOf('New actor').click({ position: { x: 20, y: 20 } })
+  const handle = await page.locator('.react-flow__node.selected .react-flow__resize-control.handle.bottom.right').boundingBox()
+  const grip = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 }
+  await page.mouse.move(grip.x, grip.y)
+  await page.mouse.down()
+  await page.mouse.move(grip.x + 50, grip.y + 20, { steps: 10 })
+  await page.mouse.up()
+  await eventually(async () => (await actorBox()).width > 80, 'dragging a corner should make the actor bigger')
+  const grown = await actorBox()
+  assert.ok(Math.abs(grown.width / grown.height - 54 / 64) < 0.03, 'an actor should keep its shape when it is resized')
+  assert.equal(await nameSize(), fontBefore, 'the name should keep its size')
+  const figure = await nodeOf('New actor').locator('.actor-figure').boundingBox()
+  assert.ok(figure.height > 100, 'the figure should grow with the box')
+  const nameTop = await nodeOf('New actor').locator('.usecase-name').boundingBox()
+  assert.ok(nameTop.y >= grown.y + grown.height - 2, 'the name should stay under the figure')
+  await menuClick('undo')
+  await eventually(async () => Math.round((await actorBox()).width) === 54, 'Undo should bring back the size')
+  await menuClick('redo')
+  await eventually(async () => (await actorBox()).width > 80, 'Redo should make it bigger again')
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+}
+
 // A class diagram can follow the use case diagram. It suggests a boundary class for the actor and a control class for
 // the use case, and accepting them draws the class diagram with the line between them.
 await page.locator('.sidebar').getByRole('button', { name: /^Use case \d+$/ }).click({ button: 'right' })
@@ -929,6 +960,8 @@ await eventually(async () => (await page.locator('.seq-message').count()) === 4,
 await app.close()
 
 const useCaseDb = new Database(useCaseFile, { readonly: true })
+const actorSize = useCaseDb.prepare("SELECT n.width, n.height FROM diagram_node n JOIN element e ON e.id = n.element_id WHERE e.type = 'actor' AND n.width IS NOT NULL").get()
+assert.ok(actorSize && actorSize.width > 80 && Math.abs(actorSize.width / actorSize.height - 54 / 64) < 0.03, 'the size of the actor should be saved')
 assert.deepEqual(useCaseDb.prepare('SELECT type FROM element ORDER BY type').all().map((r) => r.type), ['actor', 'class', 'class', 'system_boundary', 'use_case'])
 const followed = useCaseDb.prepare('SELECT id FROM diagram WHERE type = \'usecase\'').get().id
 assert.equal(useCaseDb.prepare('SELECT source_id FROM diagram WHERE type = \'class\' AND source_id IS NOT NULL').get().source_id, followed)
@@ -2507,9 +2540,16 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   await panel.getByRole('button', { name: 'Diagram 1' }).waitFor({ state: 'hidden' })
   await panel.locator('summary', { hasText: 'Usages' }).click()
 
-  // A line: its text is drawn on it, and reversing it is one step.
+  // A line: its text is drawn on it, and reversing it is one step. It is the line between two classes, whatever order the lines are listed in, and not
+  // the line from a class to itself, which cannot be reversed.
   await clear()
-  await page.locator('.react-flow__edge').first().focus()
+  const labels = await page.locator('.react-flow__edge').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
+  const between = labels.findIndex((label) => {
+    const ends = /^Edge from (.+) to (.+)$/.exec(label ?? '')
+    return ends !== null && ends[1] !== ends[2]
+  })
+  assert.notEqual(between, -1, 'there should be a line between two classes')
+  await page.locator('.react-flow__edge').nth(between).focus()
   await page.keyboard.press('Enter')
   const kind = panel.getByLabel('Kind')
   await kind.waitFor()
@@ -2980,6 +3020,26 @@ for (const [name, kind] of kinds) {
   assert.equal(picked, svgOf[kind].svg, `the ${kind} export should be the same with things picked`)
   assert.ok((await page.locator('section.diagram .selected').count()) > 0, `what was picked should still be picked after the ${kind} export`)
   await page.locator('.react-flow__pane').click({ position: { x: 3, y: 3 }, force: true })
+}
+// A resized actor is exported at its new size, with the name under it.
+await openDiagramNamed('Use cases')
+await page.locator('.react-flow__pane').click({ position: { x: 3, y: 3 }, force: true })
+await nodeOf('Buyer').click({ position: { x: 20, y: 20 }, force: true })
+{
+  const handle = await page.locator('.react-flow__node.selected .react-flow__resize-control.handle.bottom.right').boundingBox()
+  const grip = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 }
+  await page.mouse.move(grip.x, grip.y)
+  await page.mouse.down()
+  await page.mouse.move(grip.x + 50, grip.y + 60, { steps: 10 })
+  await page.mouse.up()
+  await eventually(async () => (await nodeOf('Buyer').locator('.usecase-node.actor').boundingBox()).width > 80, 'the actor should be resized')
+  await page.locator('.react-flow__pane').click({ position: { x: 3, y: 3 }, force: true })
+  const resized = fs.readFileSync(await exported('SVG', 'svg', 'actor-resized'), 'utf8')
+  assert.ok(resized.includes('>Buyer<'), 'the name of the actor should be in the export')
+  const figure = resized.match(/<svg x="[^"]+" y="[^"]+" width="([\d.]+)" height="([\d.]+)" viewBox="0 0 54 64"/)
+  assert.ok(figure && Number(figure[1]) > 80 && Math.abs(Number(figure[1]) / Number(figure[2]) - 54 / 64) < 0.03, 'the figure should be exported at its new size')
+  await menuClick('undo')
+  await eventually(async () => Math.round((await nodeOf('Buyer').locator('.usecase-node.actor').boundingBox()).width) === 54)
 }
 await page.getByRole('button', { name: 'Settings', exact: true }).click()
 await page.getByRole('button', { name: 'Rose + Espresso', exact: true }).click()

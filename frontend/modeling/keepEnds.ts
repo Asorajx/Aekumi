@@ -18,14 +18,13 @@ const TOUCH = 2
 
 type Ends = Pick<LineLook, 'drawnFrom' | 'drawnTo'>
 
-// The corners of a line, from one box to the other, with the ends each side has now.
-function routeOf(line: DrawnLine, boxes: Record<string, Rect>, fromAnchor?: Anchor | null, toAnchor?: Anchor | null): Point[] {
-  const from = boxes[line.from]
-  const to = boxes[line.to]
-  const ends = endpoints(from, to, fromAnchor ?? null, toAnchor ?? null)
+// The corners of an elbow line, or the two ends of a straight one, between two boxes, with the anchors it has. How far along the bend is, and how far out
+// the outer part goes, are the line's own, if it was given them.
+export function routeBetween(from: Rect, to: Rect, fromAnchor: Anchor | null, toAnchor: Anchor | null, elbow: boolean, at?: number, out?: number): Point[] {
+  const ends = endpoints(from, to, fromAnchor, toAnchor)
   const start = pointOn(from, ends.from)
   const end = pointOn(to, ends.to)
-  if (!lineOf(line).elbow) return [start, end]
+  if (!elbow) return [start, end]
   const [path] = getSmoothStepPath({
     sourceX: start.x,
     sourceY: start.y,
@@ -34,10 +33,15 @@ function routeOf(line: DrawnLine, boxes: Record<string, Rect>, fromAnchor?: Anch
     targetY: end.y,
     targetPosition: POSITION[ends.to.side],
     borderRadius: 3,
-    offset: line.elbowOut ?? OUTER,
-    stepPosition: line.elbowAt ?? 0.5,
+    offset: out ?? OUTER,
+    stepPosition: at ?? 0.5,
   })
   return [start, ...pathCorners(path), end]
+}
+
+// The corners of a line, from one box to the other, with the ends each side has now.
+function routeOf(line: DrawnLine, boxes: Record<string, Rect>, fromAnchor?: Anchor | null, toAnchor?: Anchor | null): Point[] {
+  return routeBetween(boxes[line.from], boxes[line.to], fromAnchor ?? null, toAnchor ?? null, lineOf(line).elbow, line.elbowAt, line.elbowOut)
 }
 
 const parts = (route: Point[]) => route.slice(1).map((p, i) => [route[i], p] as const)

@@ -38,9 +38,9 @@ export function rectOf(node: InternalNode): Rect | null {
   return { x: node.internals.positionAbsolute.x, y: node.internals.positionAbsolute.y, width, height, ...(node.type === 'usecase' && { ellipse: true }) }
 }
 
-// The spread holds a new place along the side for an end that shares it with other lines.
+// The spread holds the side and place worked out for an end that was not placed by hand: level with the other end, or apart from other lines.
 // The line is the relationship as this diagram draws it, and the diagram it is in.
-type EdgeData = { diagramId: string; line: DrawnLine; fromAnchor: Anchor | null; toAnchor: Anchor | null; spread?: { from?: number; to?: number } }
+type EdgeData = { diagramId: string; line: DrawnLine; fromAnchor: Anchor | null; toAnchor: Anchor | null; spread?: { from?: Anchor; to?: Anchor } }
 
 // The shape at one end of a line. It is drawn in the colour of the line, and it grows with the line's width. The line
 // stops partway into it, so a thick line never shows beside the narrow tip. The reach is how far the line stopped short.
@@ -82,8 +82,8 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
   const found = endpoints(from, to, fromAnchor, toAnchor)
   // An end that has a cross of its own keeps it. The others share the crosses on their side with other lines.
   const ends = {
-    from: fromAnchor || spread?.from === undefined ? found.from : { ...found.from, offset: spread.from },
-    to: toAnchor || spread?.to === undefined ? found.to : { ...found.to, offset: spread.to },
+    from: fromAnchor || !spread?.from ? found.from : spread.from,
+    to: toAnchor || !spread?.to ? found.to : spread.to,
   }
   // An end that is being dragged follows the pointer, and meets its class from the side that faces the other end.
   const sides = {

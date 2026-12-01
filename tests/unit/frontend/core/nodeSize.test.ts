@@ -9,12 +9,14 @@ import { getModel, loadModel, moveNodes, pasteElements, resizeNode, sizeNodes, u
 
 const order: Element = { id: 'a', type: 'class', name: 'Order', description: '', parentId: null, properties: { attributes: [], operations: [] } }
 
+const actor: Element = { id: 'p', type: 'actor', name: 'Shopper', description: '', parentId: null, properties: {} }
+
 const snapshot: Snapshot = {
   file: 'x.aekumi',
   untitled: false,
-  elements: [order],
+  elements: [order, actor],
   relationships: [],
-  diagrams: [{ id: 'd1', type: 'class', name: 'Diagram 1', nodes: [{ elementId: 'a', x: 10, y: 20 }] }],
+  diagrams: [{ id: 'd1', type: 'class', name: 'Diagram 1', nodes: [{ elementId: 'a', x: 10, y: 20 }, { elementId: 'p', x: 300, y: 20 }] }],
   tasks: [],
 }
 
@@ -110,5 +112,28 @@ describe('sizing several boxes at once', () => {
   it('writes nothing when no size changes, and skips boxes that are not on the diagram', () => {
     sizeNodes('d1', [{ elementId: 'a', width: 200, height: 100 }, { elementId: 'b', width: null }, { elementId: 'nowhere', width: 300 }])
     expect(write).not.toHaveBeenCalled()
+  })
+})
+
+
+/* =========================
+   Resizing an actor
+   ========================= */
+
+describe('resizing an actor on a diagram', () => {
+  it('keeps the size as it was given, so its shape is kept, and not on the grid', () => {
+    resizeNode('d1', 'p', { x: 300, y: 20, width: 108, height: 128 })
+    expect(node('p')).toMatchObject({ width: 108, height: 128 })
+  })
+
+  it('rounds to whole numbers', () => {
+    resizeNode('d1', 'p', { x: 300, y: 20, width: 81.4, height: 96.2 })
+    expect(node('p')).toMatchObject({ width: 81, height: 96 })
+  })
+
+  it('puts the size back with Undo', () => {
+    resizeNode('d1', 'p', { x: 300, y: 20, width: 108, height: 128 })
+    undo()
+    expect(node('p')?.width).toBeUndefined()
   })
 })
