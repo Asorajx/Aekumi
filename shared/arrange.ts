@@ -1,0 +1,186 @@
+import { onGrid, STEP } from './grid'
+import { BOX_GAP, layoutBoxes } from './layout'
+import type { Direction, LayoutBox, LayoutEdge } from './layout'
+import type { DiagramType, ElementType, LineLook, RelationshipType } from './schema'
+
+
+/* =========================
+   Arrange
+   ========================= */
+
+// Where boxes go when a diagram is arranged: the kind of diagram decides how. Class and architecture diagrams read from the left, or from the top
+// when that is asked for, so what a line leaves is before what it reaches, and a class that is inherited from or realised comes before the ones
+// that inherit it.
+// Use case diagrams put the actors in a column on the left and lay the use cases out inside the boundary they were in. Notes and text boxes
+// have no lines, so they go in rows below the rest. The group keeps its top left corner.
+
+export type ArrangeBox = { id: string; type: ElementType; x: number; y: number; width: number; height: number }
+export type ArrangeLink = { from: string; to: string; type: RelationshipType }
+// A place, and for a boundary the size it now needs. A box with no size here keeps the one it has.
+export type Placed = { id: string; x: number; y: number; width?: number; height?: number }
+
+const PARENT_FIRST: RelationshipType[] = ['generalisation', 'realisation']
+
+// The space a boundary keeps round the use cases in it, with more at the top for its name, and between the actors and the rest.
+const FRAME_SIDE = 40
+const FRAME_TOP = 60
+const FRAME_BOTTOM = 40
+const ACTOR_GAP = 80
+const NOTE_GAP = 60
+const NOTE_ROW = 800
+
+const up = (value: number) => Math.ceil(value / STEP) * STEP
+const finite = (b: ArrangeBox) => [b.x, b.y, b.width, b.height].every(Number.isFinite)
+
+// The line as an edge for the layout. What is inherited or realised comes first.
+const edgeOf = (l: ArrangeLink): LayoutEdge => (PARENT_FIRST.includes(l.type) ? { from: l.to, to: l.from } : { from: l.from, to: l.to })
+
+const sized = (b: ArrangeBox): LayoutBox => ({ id: b.id, width: b.width, height: b.height })
+
+type Block = { placed: Placed[]; left: ArrangeBox[] }
+
+// Boxes joined by lines, in layers.
+function flow(boxes: ArrangeBox[], links: ArrangeLink[], direction: Direction): Block | null {
+  const places = layoutBoxes(boxes.map(sized), links.map(edgeOf), direction)
+  return places && { placed: boxes.map((b) => ({ id: b.id, ...places[b.id] })), left: [] }
+}
+
+// The boundary a use case was in, which is the smallest one that has its middle inside it.
+const frameOf = (c: ArrangeBox, frames: ArrangeBox[]) => {
+  const mx = c.x + c.width / 2
+  const my = c.y + c.height / 2
+  return frames
+    .filter((f) => mx >= f.x && mx <= f.x + f.width && my >= f.y && my <= f.y + f.height)
+    .sort((a, b) => a.width * a.height - b.width * b.height)[0]
+}
+
+// Use cases are laid out inside the boundary they were in, which is made to fit them. Each boundary is then one box, with the use cases that were
+// in none, so a boundary never covers a use case that is not in it. The actors are in a column on the left, each beside the use cases it is
+// joined to. A boundary with nothing in it is left over.
+function useCases(boxes: ArrangeBox[], links: ArrangeLink[]): Block | null {
+  const actors = boxes.filter((b) => b.type === 'actor')
+  const cases = boxes.filter((b) => b.type === 'use_case')
+  const frames = boxes.filter((b) => b.type === 'system_boundary')
+  const inFrame = new Map(cases.map((c) => [c.id, frameOf(c, frames)?.id]))
+  const full = frames.filter((f) => cases.some((c) => inFrame.get(c.id) === f.id))
+  const empty = frames.filter((f) => !full.includes(f))
+  const caseLinks = links.filter((l) => cases.some((c) => c.id === l.from) && cases.some((c) => c.id === l.to))
+
+  const inner = new Map<string, { width: number; height: number; places: Record<string, { x: number; y: number }> }>()
+  for (const f of full) {
+    const members = cases.filter((c) => inFrame.get(c.id) === f.id)
+    const places = layoutBoxes(members.map(sized), caseLinks.map(edgeOf), 'LR')
+    if (!places) return null
+    const width = Math.max(...members.map((m) => places[m.id].x + m.width))
+    const height = Math.max(...members.map((m) => places[m.id].y + m.height))
+    inner.set(f.id, { width: up(width + 2 * FRAME_SIDE), height: up(height + FRAME_TOP + FRAME_BOTTOM), places })
+  }
+
+  // What is laid out next to each other: each boundary as one box, and the use cases that are in none.
+  const outer: LayoutBox[] = [
+    ...full.map((f) => ({ id: f.id, width: inner.get(f.id)!.width, height: inner.get(f.id)!.height })),
+    ...cases.filter((c) => !inFrame.get(c.id)).map(sized),
+  ]
+  const unit = (id: string) => inFrame.get(id) ?? id
+  const places = layoutBoxes(outer, caseLinks.map(edgeOf).map((e) => ({ from: unit(e.from), to: unit(e.to) })), 'LR')
+  if (!places) return null
+
+  const placed: Placed[] = []
+  for (const f of full) placed.push({ id: f.id, ...places[f.id], width: inner.get(f.id)!.width, height: inner.get(f.id)!.height })
+  for (const c of cases) {
+    const frame = inFrame.get(c.id)
+    if (!frame) placed.push({ id: c.id, ...places[c.id] })
+    else placed.push({ id: c.id, x: places[frame].x + FRAME_SIDE + inner.get(frame)!.places[c.id].x, y: places[frame].y + FRAME_TOP + inner.get(frame)!.places[c.id].y })
+  }
+
+  // Each actor goes level with the middle of the use cases it is joined to, and the column is pushed down where actors would meet.
+  if (actors.length) {
+    const middleOf = (id: string) => {
+      const c = cases.find((x) => x.id === id)!
+      return placed.find((p) => p.id === id)!.y + c.height / 2
+    }
+    const centre = cases.length ? (Math.max(...cases.map((c) => middleOf(c.id) + c.height / 2)) + Math.min(...cases.map((c) => middleOf(c.id) - c.height / 2))) / 2 : 0
+    const wide = Math.max(...actors.map((a) => a.width))
+    const wanted = actors.map((a) => {
+      const joined = links.flatMap((l) => (l.from === a.id ? [l.to] : l.to === a.id ? [l.from] : [])).filter((id) => cases.some((c) => c.id === id))
+      return { actor: a, y: joined.length ? joined.reduce((sum, id) => sum + middleOf(id), 0) / joined.length : centre }
+    })
+    wanted.sort((p, q) => p.y - q.y || p.actor.id.localeCompare(q.actor.id))
+    let next = -Infinity
+    for (const { actor, y } of wanted) {
+      const top = Math.max(next, y - actor.height / 2)
+      placed.push({ id: actor.id, x: -(ACTOR_GAP + wide / 2) - actor.width / 2, y: top })
+      next = top + actor.height + BOX_GAP
+    }
+  }
+
+  // The group starts at 0, 0 again, moved by whole steps so what is already on the grid stays on it.
+  const shiftX = up(-Math.min(0, ...placed.map((p) => p.x)))
+  const shiftY = up(-Math.min(0, ...placed.map((p) => p.y)))
+  return { placed: placed.map((p) => ({ ...p, x: onGrid(p.x + shiftX), y: onGrid(p.y + shiftY) })), left: empty }
+}
+
+// The direction that was kept, which is left to right when there is none or it is not one of the two.
+export const directionOf = (value: string | null): Direction => (value === 'TB' ? 'TB' : 'LR')
+
+// Where each box goes, or nothing at all when it cannot be worked out, so the diagram is left as it is. Fewer than two boxes have nothing to
+// arrange. Only the boxes given are looked at, and only the lines between them. A use case diagram always reads from the left.
+export function planArrange(diagram: DiagramType, boxes: ArrangeBox[], links: ArrangeLink[], direction: Direction = 'LR'): Placed[] | null {
+  if (boxes.length < 2) return []
+  if (!boxes.every(finite)) return null
+  const ids = new Set(boxes.map((b) => b.id))
+  const own = links.filter((l) => l.from !== l.to && ids.has(l.from) && ids.has(l.to))
+  const notes = boxes.filter((b) => b.type === 'note')
+  const main = boxes.filter((b) => b.type !== 'note')
+
+  const block: Block | null = main.length === 0 ? { placed: [], left: [] } : diagram === 'usecase' ? useCases(main, own) : flow(main, own, direction)
+  if (!block) return null
+
+  // What has no lines goes in rows under the rest, as wide as the rest, or wider where there is little.
+  const known = new Map(boxes.map((b) => [b.id, b]))
+  const rightOf = (p: Placed) => p.x + (p.width ?? known.get(p.id)!.width)
+  const bottomOf = (p: Placed) => p.y + (p.height ?? known.get(p.id)!.height)
+  const limit = Math.max(NOTE_ROW, ...block.placed.map(rightOf))
+  const spare = [...notes, ...block.left].sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id))
+  let x = 0
+  let y = block.placed.length ? up(Math.max(...block.placed.map(bottomOf)) + NOTE_GAP) : 0
+  let rowHeight = 0
+  const under: Placed[] = []
+  for (const s of spare) {
+    if (x > 0 && x + s.width > limit) {
+      x = 0
+      y += up(rowHeight + BOX_GAP)
+      rowHeight = 0
+    }
+    under.push({ id: s.id, x, y })
+    x += up(s.width + BOX_GAP)
+    rowHeight = Math.max(rowHeight, s.height)
+  }
+
+  // The group keeps the top left corner it had.
+  const ox = onGrid(Math.min(...boxes.map((b) => b.x)))
+  const oy = onGrid(Math.min(...boxes.map((b) => b.y)))
+  return [...block.placed, ...under].map((p) => ({ ...p, x: p.x + ox, y: p.y + oy }))
+}
+
+
+/* =========================
+   Lines that leave the boxes that moved
+   ========================= */
+
+type Placing = Pick<LineLook, 'fromAnchor' | 'toAnchor' | 'drawnFrom' | 'drawnTo'>
+
+// A line that was placed on a cross or an anchor at a box that has now moved lets go of it at that end, and meets the side that faces the other
+// box again. Looks that are not about where a line leaves a box are not touched, and neither are the ends at boxes that did not move.
+export function releaseEnds(relationships: { id: string; from: string; to: string }[], looks: Record<string, LineLook | undefined>, moved: Set<string>): Record<string, Placing> {
+  const released: Record<string, Placing> = {}
+  for (const r of relationships) {
+    const look = looks[r.id]
+    if (!look || !(look.fromAnchor || look.toAnchor || look.drawnFrom || look.drawnTo)) continue
+    const letGo: Placing = {}
+    if (moved.has(r.from)) Object.assign(letGo, { fromAnchor: null, drawnFrom: null })
+    if (moved.has(r.to)) Object.assign(letGo, { toAnchor: null, drawnTo: null })
+    if (Object.keys(letGo).length) released[r.id] = letGo
+  }
+  return released
+}

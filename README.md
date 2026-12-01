@@ -84,3 +84,7 @@ If PowerShell blocks npm, use `npm.cmd` instead of `npm`.
 ## Documentation
 
 User manual: [USER_MANUAL.md](docs/USER_MANUAL.md)
+
+## Third-party software
+
+Diagram arrangement uses [Dagre](https://github.com/dagrejs/dagre) and its Graphlib, which are MIT-licensed. Their licence and copyright notice is in [assets/licenses](assets/licenses/dagre-and-graphlib-MIT.txt). It is copied into the built app with the other static files, so it travels with the installer.

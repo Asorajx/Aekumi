@@ -1,4 +1,7 @@
 import { useSyncExternalStore } from 'react'
+import { directionOf } from '../../shared/arrange'
+import type { Direction } from '../../shared/layout'
+import type { DiagramType } from '../../shared/schema'
 import { themeOf } from './theme'
 import type { Theme } from './theme'
 
@@ -63,4 +66,15 @@ export function useTheme() {
     listeners.forEach((l) => l())
   }
   return [theme, setTheme] as const
+}
+
+// The direction Arrange reads in, kept for each kind of diagram. It is left to right until it is changed.
+export function useArrangeDirection(diagram: DiagramType) {
+  const key = `aekumi.arrange.${diagram}`
+  const direction = useSyncExternalStore(subscribe, () => directionOf(localStorage.getItem(key)))
+  const setDirection = (next: Direction) => {
+    localStorage.setItem(key, next)
+    listeners.forEach((l) => l())
+  }
+  return [direction, setDirection] as const
 }

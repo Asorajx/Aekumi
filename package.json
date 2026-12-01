@@ -19,6 +19,7 @@
     "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
+    "@dagrejs/dagre": "3.1.4",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",

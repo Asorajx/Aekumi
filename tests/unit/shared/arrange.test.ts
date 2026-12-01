@@ -1,0 +1,286 @@
+import { describe, expect, it } from 'vitest'
+import { directionOf, planArrange, releaseEnds } from '../../../shared/arrange'
+import type { ArrangeBox, ArrangeLink, Placed } from '../../../shared/arrange'
+import type { ElementType } from '../../../shared/schema'
+
+
+/* =========================
+   Helpers
+   ========================= */
+
+const box = (id: string, type: ElementType, x = 0, y = 0, width = 160, height = 80): ArrangeBox => ({ id, type, x, y, width, height })
+const link = (from: string, to: string, type: ArrangeLink['type']): ArrangeLink => ({ from, to, type })
+
+const at = (plan: Placed[] | null, id: string) => plan!.find((p) => p.id === id)!
+const sizeOf = (boxes: ArrangeBox[], plan: Placed[] | null, id: string) => {
+  const b = boxes.find((x) => x.id === id)!
+  const p = at(plan, id)
+  return { x: p.x, y: p.y, width: p.width ?? b.width, height: p.height ?? b.height }
+}
+type Rect = { x: number; y: number; width: number; height: number }
+const touching = (a: Rect, b: Rect) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+const inside = (inner: Rect, outer: Rect) =>
+  inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height
+
+
+/* =========================
+   Every kind of diagram
+   ========================= */
+
+describe('planArrange, in general', () => {
+  const boxes = [box('a', 'class', 300, 200), box('b', 'class', 900, 500), box('c', 'class', 100, 700)]
+  const links = [link('b', 'a', 'association')]
+
+  it('has nothing to do for fewer than two boxes', () => {
+    expect(planArrange('class', [], [])).toEqual([])
+    expect(planArrange('class', [box('a', 'class')], [])).toEqual([])
+  })
+
+  it('places every box it is given, on the grid, with the group keeping its top left corner', () => {
+    const plan = planArrange('class', boxes, links)!
+    expect(plan.map((p) => p.id).sort()).toEqual(['a', 'b', 'c'])
+    for (const p of plan) {
+      expect(p.x % 10).toBe(0)
+      expect(p.y % 10).toBe(0)
+    }
+    expect(Math.min(...plan.map((p) => p.x))).toBe(100)
+    expect(Math.min(...plan.map((p) => p.y))).toBe(200)
+  })
+
+  it('ignores a line to a box that was not given, so arranging a few boxes does not need the others', () => {
+    const plan = planArrange('class', boxes, [link('a', 'elsewhere', 'association'), link('elsewhere', 'b', 'association')])
+    expect(plan).not.toBeNull()
+    expect(plan!.map((p) => p.id).sort()).toEqual(['a', 'b', 'c'])
+  })
+
+  it('fails with nothing, so the diagram stays as it is, when a size cannot be used', () => {
+    expect(planArrange('class', [box('a', 'class', 0, 0, Number.NaN), box('b', 'class')], [])).toBeNull()
+  })
+
+  it('puts notes and text boxes below the others, in rows, without covering anything', () => {
+    const withNotes = [...boxes, box('n1', 'note', 0, 0, 200, 60), box('n2', 'note', 50, 50, 200, 120)]
+    const plan = planArrange('class', withNotes, links)!
+    const others = ['a', 'b', 'c'].map((id) => sizeOf(withNotes, plan, id))
+    const bottom = Math.max(...others.map((o) => o.y + o.height))
+    for (const id of ['n1', 'n2']) {
+      const n = sizeOf(withNotes, plan, id)
+      expect(n.y).toBeGreaterThanOrEqual(bottom + 30)
+      for (const o of others) expect(touching(n, o)).toBe(false)
+    }
+    expect(touching(sizeOf(withNotes, plan, 'n1'), sizeOf(withNotes, plan, 'n2'))).toBe(false)
+  })
+
+  it('arranges only notes below the first box when there is nothing else to arrange', () => {
+    const notes = [box('n1', 'note', 400, 400, 200, 60), box('n2', 'note', 0, 0, 200, 60)]
+    const plan = planArrange('class', notes, [])!
+    expect(plan).toHaveLength(2)
+    expect(touching(sizeOf(notes, plan, 'n1'), sizeOf(notes, plan, 'n2'))).toBe(false)
+  })
+})
+
+
+/* =========================
+   Class diagrams
+   ========================= */
+
+describe('planArrange, class diagram', () => {
+  it('puts a general class above the classes that inherit from it', () => {
+    const boxes = [box('animal', 'class'), box('dog', 'class'), box('cat', 'class')]
+    const plan = planArrange('class', boxes, [link('dog', 'animal', 'generalisation'), link('cat', 'animal', 'generalisation')], 'TB')!
+    expect(at(plan, 'animal').y).toBeLessThan(at(plan, 'dog').y)
+    expect(at(plan, 'animal').y).toBeLessThan(at(plan, 'cat').y)
+  })
+
+  it('puts a class that is realised above the classes that realise it', () => {
+    const boxes = [box('shape', 'class'), box('circle', 'class')]
+    const plan = planArrange('class', boxes, [link('circle', 'shape', 'realisation')], 'TB')!
+    expect(at(plan, 'shape').y).toBeLessThan(at(plan, 'circle').y)
+  })
+
+  it('leaves no two boxes overlapping, even for classes of different sizes in a circle of lines', () => {
+    const boxes = [box('a', 'class', 0, 0, 200, 220), box('b', 'class', 0, 0, 160, 60), box('c', 'class', 0, 0, 260, 140), box('d', 'class', 0, 0, 160, 80)]
+    const plan = planArrange('class', boxes, [link('a', 'b', 'association'), link('b', 'c', 'association'), link('c', 'a', 'dependency'), link('a', 'a', 'association')])!
+    const placed = boxes.map((b) => sizeOf(boxes, plan, b.id))
+    placed.forEach((p, i) => placed.slice(i + 1).forEach((q) => expect(touching(p, q)).toBe(false)))
+  })
+})
+
+
+describe('planArrange, direction', () => {
+  const boxes = [box('animal', 'class'), box('dog', 'class'), box('cat', 'class')]
+  const links = [link('dog', 'animal', 'generalisation'), link('cat', 'animal', 'generalisation')]
+
+  it('reads from the left when it is left to right, which is how it starts', () => {
+    for (const plan of [planArrange('class', boxes, links)!, planArrange('class', boxes, links, 'LR')!]) {
+      expect(at(plan, 'animal').x).toBeLessThan(at(plan, 'dog').x)
+      expect(at(plan, 'animal').x).toBeLessThan(at(plan, 'cat').x)
+    }
+  })
+
+  it('reads from the top when it is top to bottom', () => {
+    const plan = planArrange('class', boxes, links, 'TB')!
+    expect(at(plan, 'animal').y).toBeLessThan(at(plan, 'dog').y)
+  })
+
+  it('gives a wide diagram a wide shape and a tall one a tall shape, so a chain is not stretched the wrong way', () => {
+    const chain = [box('a', 'class'), box('b', 'class'), box('c', 'class'), box('d', 'class')]
+    const joins = [link('a', 'b', 'association'), link('b', 'c', 'association'), link('c', 'd', 'association')]
+    const spread = (plan: Placed[], key: 'x' | 'y') => Math.max(...plan.map((p) => p[key])) - Math.min(...plan.map((p) => p[key]))
+    const across = planArrange('class', chain, joins, 'LR')!
+    const down = planArrange('class', chain, joins, 'TB')!
+    expect(spread(across, 'x')).toBeGreaterThan(spread(across, 'y'))
+    expect(spread(down, 'y')).toBeGreaterThan(spread(down, 'x'))
+  })
+
+  it('does not change a use case diagram, which always has its actors on the left', () => {
+    const actors = [box('a', 'actor', 0, 0, 60, 100)]
+    const cases = [box('u', 'use_case'), box('v', 'use_case')]
+    const links2 = [link('a', 'u', 'association'), link('u', 'v', 'include')]
+    expect(planArrange('usecase', [...actors, ...cases], links2, 'TB')).toEqual(planArrange('usecase', [...actors, ...cases], links2, 'LR'))
+  })
+
+  it('knows which direction was kept, and starts left to right when there is none or it is odd', () => {
+    expect(directionOf('TB')).toBe('TB')
+    expect(directionOf('LR')).toBe('LR')
+    expect(directionOf(null)).toBe('LR')
+    expect(directionOf('diagonal')).toBe('LR')
+  })
+})
+
+
+/* =========================
+   Architecture diagrams
+   ========================= */
+
+describe('planArrange, architecture diagram', () => {
+  it('puts what uses something to the left of it, so the flow reads from left to right', () => {
+    const boxes = [box('web', 'container'), box('api', 'container'), box('db', 'datastore')]
+    const plan = planArrange('architecture', boxes, [link('web', 'api', 'uses'), link('api', 'db', 'uses')])!
+    expect(at(plan, 'web').x).toBeLessThan(at(plan, 'api').x)
+    expect(at(plan, 'api').x).toBeLessThan(at(plan, 'db').x)
+  })
+})
+
+
+/* =========================
+   Use case diagrams
+   ========================= */
+
+describe('planArrange, use case diagram', () => {
+  const actors = [box('customer', 'actor', 500, 40, 60, 100), box('clerk', 'actor', 500, 400, 60, 100)]
+  const cases = [box('order', 'use_case', 100, 60, 160, 60), box('pay', 'use_case', 100, 160, 160, 60), box('ship', 'use_case', 100, 260, 160, 60)]
+  const frame = box('shop', 'system_boundary', 60, 20, 300, 340)
+  const links = [
+    link('customer', 'order', 'association'),
+    link('customer', 'pay', 'association'),
+    link('clerk', 'ship', 'association'),
+    link('order', 'pay', 'include'),
+  ]
+  const all = [...actors, ...cases, frame]
+
+  it('puts the actors in a column to the left of the use cases and the boundary', () => {
+    const plan = planArrange('usecase', all, links)!
+    const actorRight = Math.max(...actors.map((a) => sizeOf(all, plan, a.id).x + sizeOf(all, plan, a.id).width))
+    const left = Math.min(...[...cases, frame].map((c) => sizeOf(all, plan, c.id).x))
+    expect(actorRight).toBeLessThan(left)
+  })
+
+  it('does not let the actors overlap each other', () => {
+    const plan = planArrange('usecase', all, links)!
+    expect(touching(sizeOf(all, plan, 'customer'), sizeOf(all, plan, 'clerk'))).toBe(false)
+  })
+
+  it('makes the boundary fit the use cases that were inside it, with room round them', () => {
+    const plan = planArrange('usecase', all, links)!
+    const shop = sizeOf(all, plan, 'shop')
+    for (const c of cases) {
+      const b = sizeOf(all, plan, c.id)
+      expect(inside(b, shop)).toBe(true)
+      expect(b.x - shop.x).toBeGreaterThanOrEqual(20)
+      expect(b.y - shop.y).toBeGreaterThanOrEqual(20)
+    }
+    expect(shop.width % 10).toBe(0)
+    expect(shop.height % 10).toBe(0)
+  })
+
+  it('keeps the use cases from overlapping each other, and the actors out of the boundary', () => {
+    const plan = planArrange('usecase', all, links)!
+    const placed = cases.map((c) => sizeOf(all, plan, c.id))
+    placed.forEach((p, i) => placed.slice(i + 1).forEach((q) => expect(touching(p, q)).toBe(false)))
+    for (const a of actors) expect(touching(sizeOf(all, plan, a.id), sizeOf(all, plan, 'shop'))).toBe(false)
+  })
+
+  it('keeps a use case that was outside the boundary outside it, and boundaries apart from each other', () => {
+    const outside = box('report', 'use_case', 700, 100, 160, 60)
+    const second = box('depot', 'system_boundary', 500, 300, 240, 200)
+    const inner = box('stock', 'use_case', 560, 360, 160, 60)
+    const boxes = [...all, outside, second, inner]
+    const plan = planArrange('usecase', boxes, [...links, link('clerk', 'stock', 'association'), link('ship', 'report', 'include')])!
+    const shop = sizeOf(boxes, plan, 'shop')
+    const depot = sizeOf(boxes, plan, 'depot')
+    expect(touching(sizeOf(boxes, plan, 'report'), shop)).toBe(false)
+    expect(touching(sizeOf(boxes, plan, 'report'), depot)).toBe(false)
+    expect(touching(shop, depot)).toBe(false)
+    expect(inside(sizeOf(boxes, plan, 'stock'), depot)).toBe(true)
+    expect(inside(sizeOf(boxes, plan, 'order'), shop)).toBe(true)
+  })
+
+  it('arranges use cases with no boundary and actors with no lines', () => {
+    const boxes = [box('lonely', 'actor', 0, 0, 60, 100), ...cases]
+    const plan = planArrange('usecase', boxes, [link('order', 'pay', 'include')])!
+    const placed = boxes.map((b) => sizeOf(boxes, plan, b.id))
+    placed.forEach((p, i) => placed.slice(i + 1).forEach((q) => expect(touching(p, q)).toBe(false)))
+  })
+
+  it('gives a size only to a boundary, because the other boxes keep the size they have', () => {
+    const plan = planArrange('usecase', [...actors, ...cases], links)!
+    expect(plan.every((p) => p.width === undefined && p.height === undefined)).toBe(true)
+  })
+
+  it('places a boundary with nothing in it below the rest, at the size it has', () => {
+    const empty = box('spare', 'system_boundary', 900, 900, 220, 140)
+    const boxes = [...actors, ...cases, empty]
+    const plan = planArrange('usecase', boxes, links)!
+    const spare = sizeOf(boxes, plan, 'spare')
+    expect(spare.width).toBe(220)
+    expect(spare.height).toBe(140)
+    for (const b of [...actors, ...cases]) expect(touching(spare, sizeOf(boxes, plan, b.id))).toBe(false)
+  })
+})
+
+
+/* =========================
+   Where lines leave the boxes that moved
+   ========================= */
+
+describe('releaseEnds', () => {
+  const relationships = [
+    { id: 'r1', from: 'a', to: 'b' },
+    { id: 'r2', from: 'b', to: 'c' },
+    { id: 'r3', from: 'c', to: 'd' },
+  ]
+  const looks = {
+    r1: { fromAnchor: { side: 'left' as const, offset: 0.5 }, drawnFrom: { side: 'left' as const, offset: 0.5 }, toAnchor: { side: 'top' as const, offset: 0.5 }, dashed: true },
+    r2: { drawnTo: { side: 'top' as const, offset: 0.5 } },
+    r3: { dashed: true },
+  }
+
+  it('lets go of the placed ends of a line only at the boxes that moved', () => {
+    const released = releaseEnds(relationships, looks, new Set(['a']))
+    expect(released).toEqual({ r1: { fromAnchor: null, drawnFrom: null } })
+  })
+
+  it('lets go of both ends of a line when both its boxes moved', () => {
+    const released = releaseEnds(relationships, looks, new Set(['a', 'b', 'c']))
+    expect(released).toEqual({
+      r1: { fromAnchor: null, drawnFrom: null, toAnchor: null, drawnTo: null },
+      r2: { fromAnchor: null, drawnFrom: null, toAnchor: null, drawnTo: null },
+    })
+  })
+
+  it('leaves out a line that has no placed ends, and a line whose boxes did not move', () => {
+    expect(releaseEnds(relationships, looks, new Set(['d']))).toEqual({})
+    expect(releaseEnds(relationships, looks, new Set())).toEqual({})
+  })
+})

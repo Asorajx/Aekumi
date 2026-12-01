@@ -7,7 +7,7 @@ import { useModel } from '../core/model'
 import { endpoints, nearestOnEdge, pointOn } from './anchors'
 import type { Point, Rect } from './anchors'
 import { elbowAxis, elbowSegments, OUTER, outerBend, outerSide, pathCorners } from './elbow'
-import { LOOP_FROM, LOOP_TO, loopLabelAt, loopRoute } from './loop'
+import { LOOP_FROM, LOOP_TO, loopLabelAt, loopLabelPlace, loopRoute } from './loop'
 import ElbowHandle from './ElbowHandle'
 import EndHandle from './EndHandle'
 import type { Drag } from './ElbowHandle'
@@ -154,6 +154,9 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
   // no inside, so its line goes to the tip.
   const reaches = (shape: LineEnd) => (shape === 'none' || shape === 'open' ? 0 : size / 2)
   const trimmed = trimEnds([start, ...corners, end], reaches(look.start), reaches(look.end))
+  // The name of a loop is beside the line, clear of the numbers at its ends. The name of any other line is on its middle.
+  const labelText = relationship.label || LINE_LABELS[relationship.type] || ''
+  const named = loop ? loopLabelPlace(loop, from, endTexts, { x: (labelText.length * END_TEXT_CHARACTER) / 2 + 4, y: END_TEXT_HEIGHT / 2 }) : { x: middleX, y: middleY }
   const startId = `${id}-start`
   const endId = `${id}-end`
 
@@ -174,7 +177,7 @@ export default function AnchoredEdge({ id, source, target, data, selected: picke
       {(relationship.label || LINE_LABELS[relationship.type] || endTexts.length > 0) && (
         <EdgeLabelRenderer>
           {(relationship.label || LINE_LABELS[relationship.type]) && (
-            <div className="line-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${middleX}px, ${middleY}px)` }}>
+            <div className="line-label nodrag nopan" style={{ transform: `translate(-50%, -50%) translate(${named.x}px, ${named.y}px)` }}>
               {relationship.label || LINE_LABELS[relationship.type]}
             </div>
           )}

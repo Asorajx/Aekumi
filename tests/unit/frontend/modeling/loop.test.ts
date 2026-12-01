@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Anchor } from '../../../../shared/schema'
-import { LOOP_FROM, LOOP_REACH, LOOP_TO, loopLabelAt, loopRoute } from '../../../../frontend/modeling/loop'
+import { LABEL_CLEAR, LABEL_GAP, LOOP_FROM, LOOP_REACH, LOOP_TO, loopLabelAt, loopLabelPlace, loopRoute } from '../../../../frontend/modeling/loop'
 import type { Point, Rect } from '../../../../frontend/modeling/anchors'
 
 
@@ -120,5 +120,71 @@ describe('loopLabelAt', () => {
     expect(loopLabelAt(loopRoute(box, LOOP_FROM, LOOP_TO))).toEqual({ x: 290, y: 70 })
     const u = loopRoute(box, { side: 'right', offset: 0.25 }, { side: 'right', offset: 0.75 })
     expect(loopLabelAt(u)).toEqual({ x: 330, y: 150 })
+  })
+})
+
+
+describe('loopLabelPlace', () => {
+  const half = { x: 20, y: 7 }
+
+  it('is the middle of the part that is furthest out, moved out by half its own size and a gap, so the name sits beside the line and not on it', () => {
+    const top = loopLabelPlace(loopRoute(box, LOOP_FROM, LOOP_TO), box, [], half)
+    expect(top).toEqual({ x: 290, y: 70 - (half.y + LABEL_GAP) })
+    const u = loopRoute(box, { side: 'right', offset: 0.25 }, { side: 'right', offset: 0.75 })
+    expect(loopLabelPlace(u, box, [], half)).toEqual({ x: 330 + half.x + LABEL_GAP, y: 150 })
+  })
+
+  it('is further from the box than the line is, and stays outside it, for every pair of crosses', () => {
+    for (const a of SIDES)
+      for (const b of SIDES) {
+        const route = loopRoute(box, { side: a, offset: 0.25 }, { side: b, offset: 0.75 })
+        const on = loopLabelAt(route)
+        const place = loopLabelPlace(route, box, [], half)
+        expect(inside(place), `${a} to ${b}`).toBe(false)
+        expect(Math.hypot(place.x - on.x, place.y - on.y), `${a} to ${b}`).toBeGreaterThanOrEqual(half.y + LABEL_GAP)
+        const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+        expect(Math.hypot(place.x - middle.x, place.y - middle.y), `${a} to ${b}`).toBeGreaterThan(Math.hypot(on.x - middle.x, on.y - middle.y))
+      }
+  })
+
+  it('keeps clear of the line beside a part that goes up and down, however wide the name is', () => {
+    const u = loopRoute(box, { side: 'right', offset: 0.25 }, { side: 'right', offset: 0.75 })
+    const wide = loopLabelPlace(u, box, [], { x: 50, y: 7 })
+    expect(wide.x - 330).toBeGreaterThanOrEqual(50 + LABEL_GAP)
+  })
+})
+
+describe('loopLabelPlace, with numbers at the ends', () => {
+  const half = { x: 20, y: 7 }
+  const route = loopRoute(box, LOOP_FROM, LOOP_TO)
+  const usual = loopLabelPlace(route, box, [], half)
+  const away = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y)
+
+  it('stays where it is when the numbers are clear of it', () => {
+    expect(loopLabelPlace(route, box, [{ x: 100, y: 100 }, { x: 300, y: 125 }], half)).toEqual(usual)
+  })
+
+  it('moves to a place that is clear of a number that is too near, beside its own line', () => {
+    const number = { x: usual.x + 5, y: usual.y + 8 }
+    const place = loopLabelPlace(route, box, [number], half)
+    expect(place).not.toEqual(usual)
+    expect(away(place, number)).toBeGreaterThanOrEqual(LABEL_CLEAR)
+    expect(inside(place)).toBe(false)
+    const reach = Math.max(half.x, half.y) + LABEL_GAP + 12 + 0.001
+    const near = route.slice(1).some((b, i) => {
+      const a = route[i]
+      const t = Math.max(0, Math.min(1, ((place.x - a.x) * (b.x - a.x) + (place.y - a.y) * (b.y - a.y)) / (Math.hypot(b.x - a.x, b.y - a.y) ** 2 || 1)))
+      return away(place, { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }) <= reach
+    })
+    expect(near).toBe(true)
+  })
+
+  it('is outside the box for every pair of crosses, with a number at each end', () => {
+    for (const a of SIDES)
+      for (const b of SIDES) {
+        const r = loopRoute(box, { side: a, offset: 0.25 }, { side: b, offset: 0.75 })
+        const place = loopLabelPlace(r, box, [r[0], r[r.length - 1]], half)
+        expect(inside(place), `${a} to ${b}`).toBe(false)
+      }
   })
 })

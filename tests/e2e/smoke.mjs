@@ -2087,7 +2087,7 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   assert.equal(await edges.count(), before, 'a press that slips onto the next cross should not make a line')
 
   // Dragged from a cross to another cross of the same class, it is made, and goes round the outside.
-  await hold('right-0.5', await centre(dot('top-0.75')))
+  await hold('right-0.25', await centre(dot('top-0.75')))
   assert.equal(await page.locator('.refusal-tip').count(), 0, 'a class can be joined to itself, so nothing should be refused')
   await page.mouse.up()
   await eventually(async () => (await edges.count()) === before + 1, 'a line from a class to itself should be made')
@@ -2127,11 +2127,24 @@ await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2) // Clears
   assert.deepEqual(await panel.getByLabel('Kind').locator('option').allTextContents(), ['Association', 'Aggregation', 'Composition', 'Dependency'], 'a class can join itself in four ways')
   assert.equal(await panel.getByLabel('Right angles').count(), 0)
   assert.equal(await panel.getByRole('button', { name: 'Reverse direction' }).isDisabled(), true, 'a line to itself has no other direction')
-  await panel.getByLabel('Label', { exact: true }).fill('recurs')
-  await eventually(async () => (await page.locator('.line-label:not(.line-end-text)').allInnerTexts()).includes('recurs'), 'the label should be drawn beside the loop')
-  const label = await page.locator('.line-label:not(.line-end-text)', { hasText: 'recurs' }).boundingBox()
+  await panel.getByLabel('Label', { exact: true }).fill('recurs here')
+  await eventually(async () => (await page.locator('.line-label:not(.line-end-text)').allInnerTexts()).includes('recurs here'), 'the label should be drawn beside the loop')
+  const label = await page.locator('.line-label:not(.line-end-text)', { hasText: 'recurs here' }).boundingBox()
   const box = await node.boundingBox()
   assert.ok(label.y + label.height / 2 < box.y || label.x > box.x + box.width, 'the label should be outside the box')
+  // The numbers at the ends do not run into the label.
+  await panel.getByLabel('Start multiplicity').fill('1')
+  await panel.getByLabel('End multiplicity').fill('0..*')
+  await eventually(async () => (await page.locator('.line-end-text', { hasText: '0..*' }).count()) >= 1, 'the numbers at the ends should be drawn')
+  {
+    const named = await page.locator('.line-label:not(.line-end-text)', { hasText: 'recurs here' }).boundingBox()
+    for (const text of await page.locator('.line-end-text').all()) {
+      const t = await text.boundingBox()
+      assert.equal(named.x < t.x + t.width && t.x < named.x + named.width && named.y < t.y + t.height && t.y < named.y + named.height, false, 'the label of a loop should not cover a number at its end')
+    }
+  }
+  await panel.getByLabel('Start multiplicity').fill('')
+  await panel.getByLabel('End multiplicity').fill('')
   await panel.getByLabel('Label', { exact: true }).fill('')
   await panel.getByLabel('Kind').selectOption({ label: 'Composition' })
   await eventually(async () => (await pathOf().getAttribute('marker-start')) !== null, 'a composition has a diamond at its start')
@@ -3046,6 +3059,169 @@ await eventually(async () => (await exportEntry()) === false, 'a failed export s
 await app.close()
 fs.rmSync(exportFile, { force: true })
 fs.rmSync(exportDir, { recursive: true, force: true })
+
+// Arrange: the boxes are put in order by their lines, on the grid, without overlapping, reading from the left until top to bottom is chosen for
+// that kind of diagram. Arranging leaves what is picked as it was. With one box picked the button is greyed out, with
+// several only those boxes move, and the others stay exactly where they were. Notes go below the rest, Undo puts back the places and the
+// ends of the lines, and a sequence diagram has no such button.
+const arrangeFile = path.join(os.tmpdir(), `aekumi-arrange-${Date.now()}.aekumi`)
+app = await _electron.launch({ executablePath: String(electronPath), args: ['.', arrangeFile, settingsFlag] })
+page = await app.firstWindow()
+await page.bringToFront()
+{
+  const arrangeButton = page.locator('header.toolbar').getByRole('button', { name: /^Arrange (Diagram|Selection)$/ })
+  const rects = () => page.locator('.react-flow__node').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { name: el.innerText.split('\n')[0], x: r.x, y: r.y, width: r.width, height: r.height } }))
+  const rectOf = async (name) => (await rects()).find((r) => r.name.includes(name))
+  const placeOf = (name) => nodeOf(name).evaluate((e) => (e.style.transform.match(/-?[\d.]+/g) ?? []).map(Number).slice(0, 2))
+  const touching = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  const noOverlap = async (message) => {
+    const all = await rects()
+    all.forEach((a, i) => all.slice(i + 1).forEach((b) => assert.equal(touching(a, b), false, `${message}: ${a.name} and ${b.name} overlap`)))
+  }
+  const edgePath = () => page.locator('.react-flow__edge-path').first().getAttribute('d')
+  const namedBox = async (add, name) => {
+    await addFromMenu(add)
+    await page.getByLabel('Edit name').fill(name)
+    await page.keyboard.press('Enter')
+    await nodeOf(name).waitFor()
+  }
+  const clearPick = () => page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+  const undoOnce = () => page.getByRole('button', { name: 'Undo' }).click()
+
+  // A class diagram. Four classes are added one after the other, so they lie on top of each other until they are arranged.
+  for (const name of ['Alpha', 'Beta', 'Gamma', 'Delta']) await namedBox('Add class', name)
+  await page.waitForTimeout(600) // Wait for the classes to be measured.
+  await clearPick()
+  assert.equal(await arrangeButton.innerText(), 'Arrange Diagram', 'with nothing picked the button arranges the diagram')
+  assert.equal(await arrangeButton.isDisabled(), false)
+  await arrangeButton.click()
+  await eventually(async () => {
+    const all = await rects()
+    return all.every((a, i) => all.slice(i + 1).every((b) => !touching(a, b)))
+  }, 'arranging should leave no two classes on top of each other')
+  for (const name of ['Alpha', 'Beta', 'Gamma', 'Delta']) for (const v of await placeOf(name)) assert.equal(v % 10, 0, `${name} should be on the grid`)
+  assert.equal(await page.locator('.react-flow__node.selected').count(), 0, 'arranging with nothing picked should leave nothing picked')
+  await page.locator('section.diagram[data-picked="0"]').waitFor()
+
+  // A line from Alpha to Beta, between crosses chosen by hand. Arranging puts Alpha above Beta and lets the line choose its own ends again.
+  await dragTo(nodeOf('Alpha').locator('.anchor[data-handleid="right-0.5"]'), nodeOf('Beta').locator('.anchor[data-handleid="left-0.5"]'))
+  await page.locator('.react-flow__edge').waitFor({ state: 'attached' })
+  await eventually(async () => ((await edgePath()) ?? '').length > 10, 'the line should be drawn')
+  const before = { alpha: await placeOf('Alpha'), beta: await placeOf('Beta'), gamma: await placeOf('Gamma'), delta: await placeOf('Delta'), line: await edgePath() }
+  await clearPick()
+  await arrangeButton.click()
+  await eventually(async () => (await placeOf('Alpha'))[0] < (await placeOf('Beta'))[0], 'the class a line leaves should be left of the class it reaches')
+  await noOverlap('after arranging with a line')
+  assert.notEqual(await edgePath(), before.line, 'the line should be drawn between the new places')
+
+  // One Undo puts every class back, and the line back on the crosses it was drawn between.
+  await undoOnce()
+  await eventually(async () => JSON.stringify([await placeOf('Alpha'), await placeOf('Beta'), await placeOf('Gamma'), await placeOf('Delta')]) === JSON.stringify([before.alpha, before.beta, before.gamma, before.delta]), 'one Undo should put every class back')
+  await eventually(async () => (await edgePath()) === before.line, 'Undo should put the line back on its crosses')
+
+  // With one class picked the button says what it would do and is greyed out. With two it arranges those two, and nothing else moves.
+  await nodeOf('Alpha').click({ position: { x: 20, y: 10 } })
+  assert.equal(await arrangeButton.innerText(), 'Arrange Selection')
+  assert.equal(await arrangeButton.isDisabled(), true, 'one picked class has nothing to be arranged with')
+  await page.keyboard.down('Shift')
+  await nodeOf('Beta').click({ position: { x: 20, y: 10 } })
+  await page.keyboard.up('Shift')
+  await page.locator('section.diagram[data-picked="2"]').waitFor()
+  assert.equal(await arrangeButton.isDisabled(), false, 'two picked classes can be arranged')
+  const cornerBefore = { x: Math.min(before.alpha[0], before.beta[0]), y: Math.min(before.alpha[1], before.beta[1]) }
+  await arrangeButton.click()
+  await eventually(async () => (await placeOf('Alpha'))[0] < (await placeOf('Beta'))[0], 'the picked classes should be arranged')
+  assert.equal(await page.locator('.react-flow__node.selected').count(), 2, 'arranging should leave the same two classes picked')
+  assert.equal(await nodeOf('Alpha').evaluate((e) => e.classList.contains('selected')) && await nodeOf('Beta').evaluate((e) => e.classList.contains('selected')), true)
+  assert.deepEqual(await placeOf('Gamma'), before.gamma, 'a class that is not picked should not move')
+  assert.deepEqual(await placeOf('Delta'), before.delta, 'a class that is not picked should not move')
+  const [ax, ay] = await placeOf('Alpha')
+  const [bx, by] = await placeOf('Beta')
+  assert.deepEqual({ x: Math.min(ax, bx), y: Math.min(ay, by) }, cornerBefore, 'the picked classes should keep their top left corner')
+  await undoOnce()
+  await eventually(async () => JSON.stringify(await placeOf('Alpha')) === JSON.stringify(before.alpha), 'Undo should put the picked classes back')
+
+  // The direction is chosen beside the button. It arranges at once, is ticked, and is kept for class diagrams only: an architecture diagram below
+  // still reads from the left.
+  await clearPick()
+  const directionButton = page.locator('header.toolbar').getByRole('button', { name: 'Arrange direction' })
+  await directionButton.click()
+  assert.equal(await page.getByRole('menuitemradio', { name: 'Left to right' }).getAttribute('aria-checked'), 'true', 'left to right should be ticked to begin with')
+  assert.equal(await page.getByRole('menuitemradio', { name: 'Top to bottom' }).getAttribute('aria-checked'), 'false')
+  await page.getByRole('menuitemradio', { name: 'Top to bottom' }).click()
+  await eventually(async () => (await placeOf('Alpha'))[1] < (await placeOf('Beta'))[1], 'top to bottom should put the class a line leaves above the class it reaches')
+  await noOverlap('top to bottom')
+  await directionButton.click()
+  assert.equal(await page.getByRole('menuitemradio', { name: 'Top to bottom' }).getAttribute('aria-checked'), 'true', 'the direction that was chosen should be ticked')
+  await page.keyboard.press('Escape')
+  await undoOnce()
+  await eventually(async () => JSON.stringify(await placeOf('Alpha')) === JSON.stringify(before.alpha), 'one Undo should put the classes back')
+  await arrangeButton.click()
+  await eventually(async () => (await placeOf('Alpha'))[1] < (await placeOf('Beta'))[1], 'the button should arrange in the direction that was chosen')
+
+  // A note goes below the classes, and does not cover any.
+  await clearPick()
+  await addFromMenu('Add note')
+  await page.waitForTimeout(300)
+  await page.keyboard.press('Escape')
+  await clearPick()
+  await arrangeButton.click()
+  await eventually(async () => {
+    const all = await rects()
+    const note = all.find((r) => !/Alpha|Beta|Gamma|Delta/.test(r.name))
+    const classes = all.filter((r) => r !== note)
+    return note && classes.every((c) => note.y >= c.y + c.height) && all.every((a, i) => all.slice(i + 1).every((b) => !touching(a, b)))
+  }, 'the note should go below the classes')
+
+  // An architecture diagram reads from the left: what uses something comes before it.
+  await addDiagramFromMenu('Architecture diagram')
+  await namedBox('Add container', 'Web')
+  await page.waitForTimeout(300)
+  assert.equal(await arrangeButton.isDisabled(), true, 'a diagram with one box has nothing to arrange')
+  await namedBox('Add datastore', 'Store')
+  const store = await centre(nodeOf('Store'))
+  await page.mouse.move(store.x, store.y)
+  await page.mouse.down()
+  await page.mouse.move(store.x + 120, store.y + 260, { steps: 15 })
+  await page.mouse.up()
+  await dragTo(nodeOf('Web').locator('.anchor[data-handleid="right-0.5"]'), nodeOf('Store').locator('.anchor[data-handleid="left-0.5"]'))
+  await page.locator('.react-flow__edge').waitFor({ state: 'attached' })
+  await clearPick()
+  await arrangeButton.click()
+  await eventually(async () => (await placeOf('Web'))[0] < (await placeOf('Store'))[0], 'what uses something should be to the left of it')
+  await noOverlap('architecture diagram')
+
+  // A use case diagram: the actor goes on the left, and the boundary is made to fit the use case that is in it, with room round it.
+  await addDiagramFromMenu('Use case diagram')
+  await namedBox('Add actor', 'Shopper')
+  await namedBox('Add use case', 'Order')
+  await addFromMenu('Add system boundary')
+  await page.waitForFunction(() => document.activeElement?.classList.contains('node-input'))
+  await page.keyboard.press('Escape')
+  await clearPick()
+  const inBoundary = await centre(page.locator('.usecase-node.system_boundary'))
+  const oval = await centre(nodeOf('Order'))
+  await page.mouse.move(oval.x, oval.y)
+  await page.mouse.down()
+  await page.mouse.move(inBoundary.x, inBoundary.y, { steps: 15 })
+  await page.mouse.up()
+  await clearPick()
+  await page.waitForTimeout(400)
+  await arrangeButton.click()
+  await eventually(async () => {
+    const actor = await rectOf('Shopper')
+    const useCase = await rectOf('Order')
+    const frame = (await rects()).find((r) => r.name.includes('System'))
+    return actor && useCase && frame && actor.x + actor.width < frame.x && useCase.x - frame.x >= 20 && useCase.y - frame.y >= 20 && frame.x + frame.width - (useCase.x + useCase.width) >= 20 && frame.y + frame.height - (useCase.y + useCase.height) >= 20
+  }, 'the actor should be left of the boundary, which should fit the use case with room round it')
+
+  // A sequence diagram lays itself out, and has no Arrange button.
+  await addDiagramFromMenu('Sequence diagram')
+  await page.locator('header.toolbar').waitFor()
+  assert.equal(await arrangeButton.count(), 0, 'a sequence diagram should have no Arrange button')
+}
+await app.close()
+fs.rmSync(arrangeFile, { force: true })
 
 // Migration: a version 1 project (no task tables) opens, upgrades and keeps a backup.
 const legacy = path.join(os.tmpdir(), `aekumi-legacy-${Date.now()}.aekumi`)

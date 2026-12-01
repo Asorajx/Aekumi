@@ -5,23 +5,26 @@ import {
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { align, distribute } from '../../shared/align'
+import { planArrange, releaseEnds } from '../../shared/arrange'
 import { matchSize } from '../../shared/sizing'
 import type { Alignment, Box, Move } from '../../shared/align'
+import type { Direction } from '../../shared/layout'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
 import { ARCH_TYPES, isNote, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
 import type { Relationship } from '../../shared/schema'
 import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
-  acceptSuggestions, addClass, addElement, addNote, addRelationship, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
+  acceptSuggestions, addClass, addElement, addNote, addRelationship, arrangeNodes, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
 import { ChevronDownIcon, PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import { askAndDeleteElement } from '../core/confirmDelete'
+import { showToast } from '../core/toast'
 import { describeUsage } from '../core/usage'
 import { clearPicked, setPicked, usePicked } from '../core/selection'
 import type { Picked } from '../core/selection'
-import { useGrid, useSnap } from '../core/viewSettings'
+import { useArrangeDirection, useGrid, useSnap } from '../core/viewSettings'
 import { anchorFromHandle, nearestOnEdge, slotNear, spreadEnds } from './anchors'
 import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
@@ -111,7 +114,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   const [snap] = useSnap()
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const [addMenu, setAddMenu] = useState<{ x: number; y: number } | null>(null)
-  const [arrangeMenu, setArrangeMenu] = useState<{ x: number; y: number; kind: 'align' | 'distribute' | 'size' } | null>(null)
+  const [arrangeMenu, setArrangeMenu] = useState<{ x: number; y: number; kind: 'align' | 'distribute' | 'size' | 'direction' } | null>(null)
   const [paneMenu, setPaneMenu] = useState<{ x: number; y: number; at: { x: number; y: number } } | null>(null)
   const [renameId, setRenameId] = useState<string | null>(null)
 
@@ -543,6 +546,25 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     { label: 'Vertically', onSelect: () => arrange((boxes) => distribute(boxes, 'vertical')) },
   ]
 
+  // Arrange puts the boxes in order by their lines: all of them, or only the picked ones when several are picked. The others stay where they are.
+  // Lines let go of the places they were put on at the boxes that moved. If the layout cannot be worked out, nothing changes.
+  const arrangeable = nodes.filter((n) => n.type !== 'suggested')
+  const [direction, setDirection] = useArrangeDirection(diagram.type)
+  const arrangeDiagram = (chosen?: Direction) => {
+    if (chosen) setDirection(chosen)
+    const used = pickedBoxes >= 2 ? arrangeable.filter((n) => n.selected) : arrangeable
+    const boxes = used.map((n) => ({ id: n.id, type: elements[n.id].type, x: n.position.x, y: n.position.y, width: n.measured?.width ?? Number.NaN, height: n.measured?.height ?? Number.NaN }))
+    const plan = planArrange(diagram.type, boxes, Object.values(relationships), chosen ?? direction)
+    if (!plan) return showToast('Could not arrange the diagram. Nothing was changed.')
+    const looks = Object.fromEntries(Object.values(lines).filter((l) => l.diagramId === diagramId).map((l) => [l.relationshipId, l]))
+    arrangeNodes(diagramId, plan, releaseEnds(Object.values(relationships), looks, new Set(plan.map((p) => p.id))))
+  }
+
+  const directionItems: ContextItem[] = [
+    { label: 'Top to bottom', checked: direction === 'TB', onSelect: () => arrangeDiagram('TB') },
+    { label: 'Left to right', checked: direction === 'LR', onSelect: () => arrangeDiagram('LR') },
+  ]
+
   // Match size gives the picked boxes the widest width or tallest height among them, and Reset size lets them fit their content again.
   // An actor is a fixed figure, so it has no size to match or reset.
   const sizable = nodes.filter((n) => n.selected && n.type !== 'suggested' && elements[n.id]?.type !== 'actor')
@@ -684,6 +706,14 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
           Size
           <ChevronDownIcon />
         </button>
+        <button className="button" disabled={pickedBoxes === 1 || arrangeable.length < 2} onClick={() => arrangeDiagram()}>
+          {pickedBoxes === 0 ? 'Arrange Diagram' : 'Arrange Selection'}
+        </button>
+        {diagram.type !== 'usecase' && (
+          <button className="icon-button" aria-label="Arrange direction" aria-haspopup="menu" disabled={pickedBoxes === 1 || arrangeable.length < 2} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'direction' })}>
+            <ChevronDownIcon />
+          </button>
+        )}
         <PanelToggle />
       </header>
       <ConnectingContext.Provider value={setConnecting}>
@@ -775,7 +805,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         <Sheet page={page} grid={grid} />
       </ReactFlow>
       </ConnectingContext.Provider>
-      {arrangeMenu && <ContextMenu x={arrangeMenu.x} y={arrangeMenu.y} items={arrangeMenu.kind === 'align' ? alignItems : arrangeMenu.kind === 'distribute' ? distributeItems : sizeItems} onClose={() => setArrangeMenu(null)} />}
+      {arrangeMenu && <ContextMenu x={arrangeMenu.x} y={arrangeMenu.y} items={arrangeMenu.kind === 'align' ? alignItems : arrangeMenu.kind === 'distribute' ? distributeItems : arrangeMenu.kind === 'direction' ? directionItems : sizeItems} onClose={() => setArrangeMenu(null)} />}
       {addMenu && <ContextMenu x={addMenu.x} y={addMenu.y} items={addItems()} onClose={() => setAddMenu(null)} />}
       {paneMenu && <ContextMenu x={paneMenu.x} y={paneMenu.y} items={paneItems(paneMenu.at)} onClose={() => setPaneMenu(null)} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.id)} onClose={() => setMenu(null)} />}

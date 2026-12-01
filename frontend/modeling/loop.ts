@@ -49,3 +49,28 @@ export function loopLabelAt(route: Point[]): Point {
   const b = route[Math.floor(parts / 2) + 1]
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
 }
+
+// The name of a loop is moved out from the line by half its own size and this much more, so it sits beside the line and not on it. When the numbers at
+// the ends are too near, it is moved this much further.
+export const LABEL_GAP = 5
+export const LABEL_MORE = 12
+
+// How near the name may be to the middle of a number or a role at an end before it is moved.
+export const LABEL_CLEAR = 36
+
+// Where the name of the line is written, given half its width and half its height: beside the part of the line that is furthest out, moved out
+// away from the box. When that is too near the numbers and roles at the ends, which are given as the places they are written at, it is moved
+// further out, and then to another part of its own line, and the place that is clear is used, or the one that is furthest from them all.
+export function loopLabelPlace(route: Point[], box: Rect, avoid: Point[] = [], half: Point = { x: 20, y: 7 }): Point {
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const beside = (a: Point, b: Point, more: number): Point => {
+    const on = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    return a.y === b.y ? { x: on.x, y: on.y + Math.sign(on.y - middle.y) * (half.y + LABEL_GAP + more) } : { x: on.x + Math.sign(on.x - middle.x) * (half.x + LABEL_GAP + more), y: on.y }
+  }
+  const nearest = (p: Point) => Math.min(Infinity, ...avoid.map((a) => Math.hypot(a.x - p.x, a.y - p.y)))
+  const parts = route.slice(0, -1).map((a, i) => ({ a, b: route[i + 1] })).filter(({ a, b }) => a.x !== b.x || a.y !== b.y)
+  const furthest = Math.floor((route.length - 1) / 2)
+  const ordered = [route[furthest], ...parts.map((p) => p.a).filter((a) => a !== route[furthest])].map((a) => parts.find((p) => p.a === a)!)
+  const candidates = [0, LABEL_MORE].flatMap((more) => ordered.map(({ a, b }) => beside(a, b, more)))
+  return candidates.find((p) => nearest(p) >= LABEL_CLEAR) ?? candidates.reduce((best, p) => (nearest(p) > nearest(best) ? p : best))
+}
