@@ -10,6 +10,7 @@
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "vitest run tests/unit",
     "test:e2e": "npm run build && node tests/e2e/smoke.mjs",
+    "test:e2e:quick": "npm run build && node tests/e2e/smoke.mjs --only quick",
     "dev:web": "vite --port 5180 --strictPort",
     "dist": "npm run build && electron-builder --win",
     "pack": "npm run build && electron-builder --win --dir"
