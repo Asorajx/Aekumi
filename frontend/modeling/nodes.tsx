@@ -354,7 +354,7 @@ export function ClassNode({ data, selected }: NodeProps) {
   )
 
   return (
-    <div ref={box} title={el.description || undefined} className={`class-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} onDoubleClick={editOnDoubleClick} {...editOnClick} {...hover}>
+    <div ref={box} data-tip={el.description || undefined} aria-description={el.description || undefined} className={`class-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} onDoubleClick={editOnDoubleClick} {...editOnClick} {...hover}>
       <Anchors />
       <Resizer visible={selected} onResize={onResize} content={box} />
       <div className="class-head">
@@ -414,7 +414,7 @@ export function ArchNode({ data, selected }: NodeProps) {
   }
 
   return (
-    <div ref={box} title={el.description || undefined} className={`arch-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
+    <div ref={box} data-tip={el.description || undefined} aria-description={el.description || undefined} className={`arch-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
       <Anchors />
       <Resizer visible={selected} onResize={onResize} content={box} />
       <div className="arch-type">{TYPE_LABELS[el.type]}</div>
@@ -499,7 +499,7 @@ export function UseCaseNode({ data, selected }: NodeProps) {
   }
 
   return (
-    <div ref={box} title={el.description || undefined} className={`usecase-node ${el.type}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
+    <div ref={box} data-tip={el.description || undefined} aria-description={el.description || undefined} className={`usecase-node ${el.type}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
       {el.type !== 'system_boundary' && <Anchors oval={el.type === 'use_case'} />}
       <Resizer visible={selected} onResize={onResize} content={box} proportional={el.type === 'actor'} />
       {el.type === 'actor' && <><span className="actor-frame" aria-hidden="true" /><ActorFigure /></>}

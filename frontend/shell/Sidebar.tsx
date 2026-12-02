@@ -1,14 +1,16 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import {
-  ActorIcon, BlockIcon, BoundaryIcon, ChevronRightIcon, ClassIcon, ComponentIcon, DatabaseIcon, ExternalIcon, PlusIcon,
-  ScreenIcon, SearchIcon, UseCaseIcon,
+  ActorIcon, BlockIcon, BoundaryIcon, ClassIcon, ComponentIcon, DatabaseIcon, ExternalIcon, PlusIcon,
+  ScreenIcon, SearchIcon, ToggleIcon, UnplacedIcon, UseCaseIcon,
 } from '../components/icons'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { DIAGRAM_TYPES, isNote } from '../../shared/schema'
 import type { ElementType } from '../../shared/schema'
 import { createFromItems } from '../modeling/derivedActions'
+import { TYPE_LABELS, USE_CASE_LABELS } from '../modeling/nodes'
 import { usageItem } from '../modeling/usageItems'
+import { matchesSearch, wordsOf } from './sidebarSearch'
 import { DIAGRAM_VIEWS } from '../modeling/diagramViews'
 import { addDiagram, createDerivedDiagram, renameDiagram, useModel } from '../core/model'
 import { askAndDeleteDiagram, askAndDeleteElement } from '../core/confirmDelete'
@@ -37,13 +39,16 @@ const ELEMENT_ICONS: Record<Exclude<ElementType, 'note'>, IconComponent> = {
   screen: ScreenIcon,
 }
 
-// The name of a row with its icon. A name that is too long for the sidebar is cut short with an ellipsis, and the
-// whole name is its title.
-function RowLabel({ icon: Icon, name }: { icon: IconComponent; name: string }) {
+// What each kind of element is called, in the tooltip of its row.
+const KIND_NAMES: Record<string, string> = { class: 'Class', ...TYPE_LABELS, ...USE_CASE_LABELS }
+
+// The name of a row with its icon. A name that is too long for the sidebar is cut short with an ellipsis, and the tooltip says what the row is,
+// and its whole name.
+function RowLabel({ icon: Icon, kind, name }: { icon: IconComponent; kind: string; name: string }) {
   return (
     <>
       <Icon />
-      <span className="row-text" title={name}>{name}</span>
+      <span className="row-text" data-tip={`${kind}: ${name}`}>{name}</span>
     </>
   )
 }
@@ -53,7 +58,8 @@ function RowLabel({ icon: Icon, name }: { icon: IconComponent; name: string }) {
    Diagram row
    ========================= */
 
-type RowProps = { id: string; active: boolean; open: boolean; onToggle: () => void; onOpen: () => void; onOpenId: (id: string) => void }
+// Branched is whether the folder has elements, which hang from a stem down from its sign, and traced is whether one of them is picked.
+type RowProps = { id: string; active: boolean; open: boolean; branched: boolean; traced: boolean; onToggle: () => void; onOpen: () => void; onOpenId: (id: string) => void }
 
 // The name of a row while it is renamed. It looks the same as before, with only a caret in it. Enter or clicking
 // away saves, and Escape puts the old name back.
@@ -96,7 +102,7 @@ function RowName({ name, onDone }: { name: string; onDone: (name: string | null)
 
 // A folder in the tree. The arrow shows or hides its elements, and a click opens the diagram.
 // Double-click renames the name where it is, and right-click opens a menu to create from it, rename or delete it.
-function DiagramRow({ id, active, open, onToggle, onOpen, onOpenId }: RowProps) {
+function DiagramRow({ id, active, open, branched, traced, onToggle, onOpen, onOpenId }: RowProps) {
   const { diagrams } = useModel()
   const [editing, setEditing] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
@@ -110,8 +116,10 @@ function DiagramRow({ id, active, open, onToggle, onOpen, onOpenId }: RowProps) 
         setMenu({ x: e.clientX, y: e.clientY })
       }}
     >
-      <button className="tree-arrow" aria-label={`${open ? 'Collapse' : 'Expand'} ${diagram.name}`} aria-expanded={open} onClick={onToggle}>
-        <ChevronRightIcon size={12} />
+      <button className="tree-arrow" data-traced={open && traced ? '' : undefined} aria-label={`${open ? 'Collapse' : 'Expand'} ${diagram.name}`} aria-expanded={open} onClick={onToggle}>
+        <ToggleIcon />
+        <span className="stem" data-open={open ? '' : undefined} data-branched={branched ? '' : undefined} aria-hidden="true" />
+        {branched && <span className="stem trace" data-open={open && traced ? '' : undefined} aria-hidden="true" />}
       </button>
       {editing ? (
         <RowName
@@ -123,7 +131,7 @@ function DiagramRow({ id, active, open, onToggle, onOpen, onOpenId }: RowProps) 
         />
       ) : (
         <button className="row-main" onClick={onOpen} onDoubleClick={() => setEditing(true)}>
-          <RowLabel icon={DIAGRAM_VIEWS[diagram.type].icon} name={diagram.name} />
+          <RowLabel icon={DIAGRAM_VIEWS[diagram.type].icon} kind={DIAGRAM_KINDS[diagram.type].label} name={diagram.name} />
         </button>
       )}
       {menu && (
@@ -146,17 +154,41 @@ function DiagramRow({ id, active, open, onToggle, onOpen, onOpenId }: RowProps) 
 
 
 /* =========================
+   Add diagram
+   ========================= */
+
+// The button that adds a diagram, with the list of kinds it opens.
+export function AddDiagram({ onOpenDiagram }: { onOpenDiagram: (id: string) => void }) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  return (
+    <>
+      <button className="icon-button" aria-label="Add diagram" aria-haspopup="menu" onClick={(e) => setMenu(below(e.currentTarget))}>
+        <PlusIcon />
+      </button>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={DIAGRAM_TYPES.map((type) => ({ label: DIAGRAM_KINDS[type].label, onSelect: () => onOpenDiagram(addDiagram(type)) }))}
+        />
+      )}
+    </>
+  )
+}
+
+
+/* =========================
    Sidebar
    ========================= */
 
 type Props = {
-  view: 'model' | 'board'
-  onView: (view: 'model' | 'board') => void
   activeId: string
   selected: string | null
   onOpenDiagram: (id: string) => void
   onOpenTask: (id: string) => void
   onSelect: (elementId: string, diagramId?: string) => void
+  docked?: boolean // In a dock, which has the heading and the add button of its own.
 }
 
 // Where an element is not on any diagram.
@@ -164,25 +196,25 @@ const LOOSE = ''
 
 // The model as a tree: each diagram is a folder holding the elements drawn on it. Elements that are not on any
 // diagram are listed at the end. An element on several diagrams appears in each.
-export default function Sidebar({ view, onView, activeId, selected, onOpenDiagram, onOpenTask, onSelect }: Props) {
+export default function Sidebar({ activeId, selected, onOpenDiagram, onOpenTask, onSelect, docked }: Props) {
   const { diagrams, elements, relationships, tasks } = useModel()
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const [query, setQuery] = useState('')
-  const [addMenu, setAddMenu] = useState<{ x: number; y: number } | null>(null)
   const [closed, setClosed] = useState<Set<string>>(new Set())
 
-  const q = query.trim().toLowerCase()
-  const matches = (name: string) => !q || name.toLowerCase().includes(q)
+  const words = wordsOf(query)
+  const searching = words.length > 0
+  const matches = (kind: string, name: string) => matchesSearch(words, kind, name)
 
   // The folders to show. A folder whose own name matches shows everything in it, and otherwise only the matches.
   const placed = new Set(Object.values(diagrams).flatMap((d) => d.nodes.map((n) => n.elementId)))
   const listed = (e: string) => elements[e] && !isNote(elements[e])
   const folders = [
-    ...Object.values(diagrams).map((d) => ({ id: d.id, ids: d.nodes.map((n) => n.elementId).filter(listed), own: matches(d.name) })),
+    ...Object.values(diagrams).map((d) => ({ id: d.id, ids: d.nodes.map((n) => n.elementId).filter(listed), own: matches(DIAGRAM_KINDS[d.type].label, d.name) })),
     { id: LOOSE, ids: Object.keys(elements).filter((e) => !placed.has(e) && listed(e)), own: false },
   ]
-    .map((f) => ({ ...f, shown: f.own ? f.ids : f.ids.filter((e) => matches(elements[e].name)) }))
-    .filter((f) => (f.id === LOOSE ? f.shown.length > 0 : !q || f.own || f.shown.length > 0))
+    .map((f) => ({ ...f, shown: f.own ? f.ids : f.ids.filter((e) => matches(KIND_NAMES[elements[e].type] ?? elements[e].type, elements[e].name)) }))
+    .filter((f) => (f.id === LOOSE ? f.shown.length > 0 : !searching || f.own || f.shown.length > 0))
 
   const toggle = (id: string) =>
     setClosed((prev) => {
@@ -209,19 +241,14 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
         <span className="branch" data-place={place} aria-hidden="true" />
         <span className="branch trace" data-place={place} data-trace={trace} aria-hidden="true" />
         <button className="row-main" onClick={() => onSelect(elementId, folderId || undefined)}>
-          <RowLabel icon={ELEMENT_ICONS[elements[elementId].type as keyof typeof ELEMENT_ICONS]} name={elements[elementId].name} />
+          <RowLabel icon={ELEMENT_ICONS[elements[elementId].type as keyof typeof ELEMENT_ICONS]} kind={KIND_NAMES[elements[elementId].type] ?? elements[elementId].type} name={elements[elementId].name} />
         </button>
       </li>
     )
   }
 
   return (
-    <aside className="sidebar">
-      <div className="segmented">
-        <button aria-pressed={view === 'model'} onClick={() => onView('model')}>Model</button>
-        <button aria-pressed={view === 'board'} onClick={() => onView('board')}>Board</button>
-      </div>
-
+    <aside className={`sidebar${docked ? ' in-dock' : ''}`}>
       <label className="sidebar-search">
         <SearchIcon />
         <input
@@ -234,30 +261,32 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
         />
       </label>
 
-      {q && folders.length === 0 && <p className="sidebar-empty">No results</p>}
+      {searching && folders.length === 0 && <p className="sidebar-empty">No results</p>}
 
-      {(!q || folders.length > 0) && (
+      {(!searching || folders.length > 0) && (
         <div>
-          <div className="section-label sidebar-title">
-            Diagrams
-            <button
-              className="icon-button"
-              aria-label="Add diagram"
-              aria-haspopup="menu"
-              onClick={(e) => setAddMenu(below(e.currentTarget))}
-            >
-              <PlusIcon />
-            </button>
-          </div>
+          {!docked && (
+            <div className="section-label sidebar-title">
+              Diagrams
+              <AddDiagram onOpenDiagram={onOpenDiagram} />
+            </div>
+          )}
           <ul>
             {folders.map((f) => {
-              const open = !!q || !closed.has(f.id)
+              const open = searching || !closed.has(f.id)
               return (
                 <Fragment key={f.id}>
                   {f.id === LOOSE ? (
-                    <li className="tree-label">Not on a diagram</li>
+                    <li>
+                      <button className="tree-arrow" data-traced={open && f.shown.includes(selected ?? '') ? '' : undefined} aria-label={`${open ? 'Collapse' : 'Expand'} Unplaced`} aria-expanded={open} onClick={() => toggle(f.id)}>
+                        <ToggleIcon />
+                        <span className="stem" data-open={open ? '' : undefined} data-branched="" aria-hidden="true" />
+                        <span className="stem trace" data-open={open && f.shown.includes(selected ?? '') ? '' : undefined} aria-hidden="true" />
+                      </button>
+                      <button className="row-main" onClick={() => toggle(f.id)}><UnplacedIcon /><span className="row-text" data-tip="Elements that are on no diagram">Unplaced</span></button>
+                    </li>
                   ) : (
-                    <DiagramRow id={f.id} active={f.id === activeId} open={open} onToggle={() => toggle(f.id)} onOpen={() => onOpenDiagram(f.id)} onOpenId={onOpenDiagram} />
+                    <DiagramRow id={f.id} active={f.id === activeId} open={open} branched={f.shown.length > 0} traced={f.shown.some((e) => e === selected && f.id === activeId)} onToggle={() => toggle(f.id)} onOpen={() => onOpenDiagram(f.id)} onOpenId={onOpenDiagram} />
                   )}
                   {open && f.shown.map((e, i) => elementRow(f.id, e, i, f.shown))}
                 </Fragment>
@@ -265,16 +294,6 @@ export default function Sidebar({ view, onView, activeId, selected, onOpenDiagra
             })}
           </ul>
         </div>
-      )}
-      {addMenu && (
-        <ContextMenu
-          x={addMenu.x}
-          y={addMenu.y}
-          onClose={() => setAddMenu(null)}
-          items={[
-            ...DIAGRAM_TYPES.map((type) => ({ label: DIAGRAM_KINDS[type].label, onSelect: () => onOpenDiagram(addDiagram(type)) })),
-          ]}
-        />
       )}
       {menu && (
         <ContextMenu

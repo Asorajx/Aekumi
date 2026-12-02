@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import Dialog from '../components/Dialog'
 import Toast from '../components/Toast'
+import Tooltip from '../components/Tooltip'
 import { answerDialog, showDialog, useDialog } from '../core/dialogs'
 import { closeModel, loadModel, markSaved, redo, undo, useModel, windowTitle } from '../core/model'
 import { openSettings, useSettingsOpen } from '../core/settingsPage'
@@ -50,6 +51,21 @@ export default function App() {
   // The appearance, and the window's title bar, which takes the app's own colours.
   useApplyAppearance()
 
+  // Undo and Redo by the keys are the app's own. Without this, once something was typed in a field, such as the search, the browser undoes that text first,
+  // also from the canvas, and the key never reaches the menu. A field that has the focus keeps its own undo.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase()
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || (key !== 'z' && key !== 'y')) return
+      if ((document.activeElement as HTMLElement | null)?.closest('input, textarea, select, [contenteditable]')) return
+      e.preventDefault()
+      if (key === 'y' || e.shiftKey) redo()
+      else undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // Ctrl+, opens Settings, in the project and on the start page.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -68,7 +84,7 @@ export default function App() {
     <>
       {/* Everything behind a question is switched off until it is answered. */}
       <div className="app" inert={dialog ? true : undefined}>
-        <Titlebar />
+        <Titlebar view={view} onView={setView} />
         {/* The workspace stays mounted while Settings is open, so the view, diagram, selection and zoom are as they were. */}
         <div className="app-body">
           <div className="app-body" inert={settings ? true : undefined}>
@@ -78,6 +94,7 @@ export default function App() {
         </div>
       </div>
       <Toast />
+      <Tooltip />
       {dialog && <Dialog request={dialog} onAnswer={answerDialog} />}
     </>
   )

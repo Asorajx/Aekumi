@@ -22,6 +22,9 @@ const MODE_KEY = 'aekumi.mode'
 const ENVIRONMENT_KEY = 'aekumi.environment'
 const ACCENT_KEY = 'aekumi.accent'
 const EARLIER_THEME_KEY = 'aekumi.theme' // Saved by an earlier version, as light or dark.
+const SIDEBAR_OPEN_KEY = 'aekumi.sidebarOpen'
+const BOARD_SIDEBAR_KEY = 'aekumi.boardSidebarOpen'
+const PALETTE_VIEW_KEY = 'aekumi.paletteView'
 const PANEL_KEY = 'aekumi.propertiesPanel'
 const PANEL_WIDTH_KEY = 'aekumi.panelWidth'
 const TEMPLATE_WIDTH_KEY = 'aekumi.templateWidth'
@@ -36,14 +39,38 @@ function useSwitch(key: string) {
   return [on, setOn] as const
 }
 
-// Whether the properties panel is open. It is closed until it is opened, and stays as it was left.
+// Whether the properties panel is open. It is open until it is closed, and stays as it was left.
 export function usePropertiesPanel() {
-  const open = useSyncExternalStore(subscribe, () => localStorage.getItem(PANEL_KEY) === 'on')
+  const open = useSyncExternalStore(subscribe, () => localStorage.getItem(PANEL_KEY) !== 'off')
   const setOpen = (next: boolean) => {
     localStorage.setItem(PANEL_KEY, next ? 'on' : 'off')
     listeners.forEach((l) => l())
   }
   return [open, setOpen] as const
+}
+
+// Whether the sidebar is shown. The model has it until it is hidden, and the board has it hidden until it is shown, each remembered on its own.
+export function useSidebarOpen(view: 'model' | 'board') {
+  const key = view === 'board' ? BOARD_SIDEBAR_KEY : SIDEBAR_OPEN_KEY
+  const open = useSyncExternalStore(subscribe, () => {
+    const saved = localStorage.getItem(key)
+    return saved === null ? view === 'model' : saved === 'on'
+  })
+  const setOpen = (next: boolean) => {
+    localStorage.setItem(key, next ? 'on' : 'off')
+    listeners.forEach((l) => l())
+  }
+  return [open, setOpen] as const
+}
+
+// How the Palette lists what can be added: as drawings in a grid, or as a list. It is a grid until it is changed.
+export function usePaletteView() {
+  const view = useSyncExternalStore(subscribe, () => (localStorage.getItem(PALETTE_VIEW_KEY) === 'list' ? 'list' : 'grid'))
+  const setView = (next: 'grid' | 'list') => {
+    localStorage.setItem(PALETTE_VIEW_KEY, next)
+    listeners.forEach((l) => l())
+  }
+  return [view, setView] as const
 }
 
 export const useGrid = () => useSwitch(GRID_KEY)

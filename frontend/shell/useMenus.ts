@@ -1,17 +1,19 @@
 import type { ActionId } from '../../shared/actions'
 import { redo, undo, useHistoryState, useModel } from '../core/model'
 import { openSettings } from '../core/settingsPage'
-import { useGrid, usePropertiesPanel, useSnap } from '../core/viewSettings'
+import { isEmpty } from '../../shared/dock'
+import { toggleSide, useLayout } from '../core/layout'
+import { useGrid, useSnap } from '../core/viewSettings'
 import { canExportDiagram, exportDiagram } from '../modeling/exportImage'
 import { runViewCommand } from '../modeling/viewCommands'
 import type { MenuSpec } from './MenuBar'
+import { mod } from '../core/shortcuts'
 
 
 /* =========================
    Menus
    ========================= */
 
-const mod = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 
 // Asks the main process to do something, such as open the file dialog.
 const act = (id: ActionId) => () => { window.aekumi.action(id) }
@@ -22,7 +24,7 @@ export function useMenus(): MenuSpec[] {
   const { canUndo, canRedo } = useHistoryState()
   const [grid, setGrid] = useGrid()
   const [snap, setSnap] = useSnap()
-  const [panel, setPanel] = usePropertiesPanel()
+  const layout = useLayout()
   const open = model.file !== null
 
   return [
@@ -61,7 +63,8 @@ export function useMenus(): MenuSpec[] {
       items: [
         { label: 'Grid', onSelect: () => setGrid(!grid), checked: grid, disabled: !open },
         { label: 'Snap to grid', onSelect: () => setSnap(!snap), checked: snap, disabled: !open },
-        { label: 'Properties panel', onSelect: () => setPanel(!panel), checked: panel, disabled: !open },
+        { label: 'Left panels', shortcut: `${mod}B`, onSelect: () => toggleSide('left'), checked: layout.sides.left.visible && !isEmpty(layout, 'left'), disabled: !open || isEmpty(layout, 'left') },
+        { label: 'Right panels', shortcut: `${mod}J`, onSelect: () => toggleSide('right'), checked: layout.sides.right.visible && !isEmpty(layout, 'right'), disabled: !open || isEmpty(layout, 'right') },
         'separator',
         { label: 'Zoom in', shortcut: `${mod}=`, onSelect: () => runViewCommand('zoomIn'), disabled: !open },
         { label: 'Zoom out', shortcut: `${mod}-`, onSelect: () => runViewCommand('zoomOut'), disabled: !open },

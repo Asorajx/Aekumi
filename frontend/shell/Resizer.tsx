@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 
 /* =========================
@@ -11,6 +11,13 @@ type Props = { width: number; onChange: (width: number) => void; min: number; ma
 
 export default function Resizer({ width, onChange, min, max, initial, label, edge = 'right' }: Props) {
   const [dragging, setDragging] = useState(false)
+  const grab = useRef(0) // How far from the edge the pointer was when it took hold, so the edge does not jump to it.
+
+  // The distance of the pointer from the far side. A panel at the right is measured from its own edge, so a gap around it does not count as part of its width.
+  const measure = (e: React.PointerEvent<HTMLElement>) => {
+    const box = (edge === 'left' ? e.currentTarget.nextElementSibling : null)?.getBoundingClientRect() ?? e.currentTarget.parentElement!.getBoundingClientRect()
+    return edge === 'right' ? e.clientX - box.left : box.right - e.clientX
+  }
 
   return (
     <div
@@ -25,12 +32,12 @@ export default function Resizer({ width, onChange, min, max, initial, label, edg
       onPointerDown={(e) => {
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
+        grab.current = measure(e) - width
         setDragging(true)
       }}
       onPointerMove={(e) => {
         if (!dragging) return
-        const box = e.currentTarget.parentElement!.getBoundingClientRect()
-        onChange(edge === 'right' ? e.clientX - box.left : box.right - e.clientX)
+        onChange(measure(e) - grab.current)
       }}
       onPointerUp={() => setDragging(false)}
       onDoubleClick={() => onChange(initial)}

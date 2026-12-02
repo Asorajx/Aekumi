@@ -67,18 +67,19 @@ textarea {
 
 /* Thin scrollbars, so panels do not show the heavy Windows default. */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 7px;
+  height: 7px;
 }
 
+/* The thumb is 5px wide inside its 1px edges, quiet until it is pointed at. */
 ::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: var(--border-strong) padding-box;
+  background: color-mix(in srgb, var(--text-faint) 40%, transparent) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-faint) padding-box;
+  background: color-mix(in srgb, var(--text-faint) 80%, transparent) padding-box;
 }
 
 ::-webkit-scrollbar-track {

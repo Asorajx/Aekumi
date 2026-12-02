@@ -30,9 +30,9 @@ _electron.launch = async (options) => {
   // closed and the board with its sidebar, so that is chosen first. The layout from nothing chosen is checked by the shell section.
   if (options.args.includes(settingsFlag)) {
     const first = await started.firstWindow()
-    if (await first.evaluate(() => localStorage.getItem('aekumi.propertiesPanel') === null)) {
+    if (await first.evaluate(() => localStorage.getItem('aekumi.layout') === null)) {
       await first.evaluate(() => {
-        localStorage.setItem('aekumi.propertiesPanel', 'off')
+        localStorage.setItem('aekumi.layout', JSON.stringify({ version: 1, sides: { left: { panels: ['diagrams'], width: 216, visible: true }, right: { panels: ['palette', 'properties'], width: 272, visible: false } } }))
         localStorage.setItem('aekumi.boardSidebarOpen', 'on')
       })
       await first.reload()
@@ -436,9 +436,9 @@ section('core', ['quick'], async () => {
 
   // The properties panel lists the tasks of the element too, and choosing one opens it on the board. It is closed again afterwards, since
   // it stays as it was left.
-  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  await page.getByRole('button', { name: 'Right panels', exact: true }).click()
   {
-    const taskLink = page.locator('aside.properties[aria-label="Properties"]').getByRole('button', { name: /Build checkout/ })
+    const taskLink = page.locator('section[data-panel="properties"]').getByRole('button', { name: /Build checkout/ })
     await taskLink.waitFor()
     assert.match(await taskLink.innerText(), /Task/, 'a linked task should be listed as a task')
     await taskLink.click()
@@ -446,8 +446,8 @@ section('core', ['quick'], async () => {
     assert.equal(await page.getByLabel('Title').inputValue(), 'Build checkout')
   }
   await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
-  await page.getByRole('button', { name: 'Properties', exact: true }).click()
-  await page.locator('aside.properties[aria-label="Properties"]').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Right panels', exact: true }).click()
+  await page.locator('section[data-panel="properties"]').waitFor({ state: 'detached' })
 
   // Deleting the element drops the link; undo brings it back.
   await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
@@ -1495,9 +1495,9 @@ section('sequence', [], async () => {
     await eventually(async () => (await fragments.count()) === 3, 'Undo should bring it back')
 
     // The properties panel has the condition, and the second condition for an alt.
-    await page.getByRole('button', { name: 'Properties', exact: true }).click()
+    await page.getByRole('button', { name: 'Right panels', exact: true }).click()
     {
-      const panel = page.locator('aside.properties[aria-label="Properties"]')
+      const panel = page.locator('section[data-panel="properties"]')
       await page.keyboard.press('Escape')
       await fragmentAt(0).locator('.seq-fragment-tab').click()
       await panel.getByText('Alt fragment', { exact: true }).waitFor()
@@ -1510,8 +1510,8 @@ section('sequence', [], async () => {
       await panel.getByText('Loop fragment', { exact: true }).waitFor()
       assert.equal(await panel.getByLabel('Else condition').count(), 0, 'a loop has no second condition')
     }
-    await page.getByRole('button', { name: 'Properties', exact: true }).click()
-    await page.locator('aside.properties[aria-label="Properties"]').waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Right panels', exact: true }).click()
+    await page.locator('section[data-panel="properties"]').waitFor({ state: 'detached' })
 
     // Only the alt is kept, and the file holds it.
     await page.keyboard.press('Escape')
@@ -1571,9 +1571,9 @@ section('sequence', [], async () => {
     }
   }
   // The properties panel says what kind of thing a picked message or bar is.
-  await page.getByRole('button', { name: 'Properties', exact: true }).click()
+  await page.getByRole('button', { name: 'Right panels', exact: true }).click()
   {
-    const panel = page.locator('aside.properties[aria-label="Properties"]')
+    const panel = page.locator('section[data-panel="properties"]')
     await page.keyboard.press('Escape')
     await page.locator('.seq-message').first().click({ force: true })
     await panel.getByText('Message', { exact: true }).waitFor()
@@ -1604,8 +1604,8 @@ section('sequence', [], async () => {
     await menuClick('undo')
     await page.keyboard.press('Escape')
   }
-  await page.getByRole('button', { name: 'Properties', exact: true }).click()
-  await page.locator('aside.properties[aria-label="Properties"]').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Right panels', exact: true }).click()
+  await page.locator('section[data-panel="properties"]').waitFor({ state: 'detached' })
   // Delete from model on the lifeline that receives the messages takes the lifeline, leaves the messages where they were, and one Undo
   // brings it all back. The checks of the project file below show that it was saved the same way.
   await page.keyboard.press('Escape')
@@ -1829,6 +1829,96 @@ section('toolbar', ['quick'], async () => {
     nativeMenuBarShown: BrowserWindow.getAllWindows()[0].isMenuBarVisible(),
   }))
   assert.deepEqual(windowState, { theme: 'system', nativeMenuBarShown: false })
+})
+
+section('tooltips', [], async () => {
+  const toolbarFile = path.join(os.tmpdir(), `aekumi-toolbar-${Date.now()}.aekumi`)
+  app = await _electron.launch({ executablePath: String(electronPath), args: ['.', toolbarFile, settingsFlag] })
+  page = await app.firstWindow()
+  await page.bringToFront()
+  await page.locator('.sidebar').waitFor() // The project is open when the sidebar is there.
+  // Tooltips: one themed tooltip, after a short wait for the pointer and at once for the keyboard. Buttons that are switched off have one too, with the shortcut
+  // next to the name. It goes away with Escape, while a button is pressed and while a menu is open, and there are no native ones beside it.
+  {
+    const tip = page.locator('.tooltip')
+    const away = () => page.mouse.move(600, 500)
+    const over = async (locator) => {
+      const b = await locator.boundingBox()
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 })
+    }
+    assert.equal(await page.locator('[title]').count(), 0, 'nothing should have a native tooltip')
+    const undo = page.getByRole('button', { name: 'Undo' })
+    assert.equal(await undo.isDisabled(), true)
+    await over(undo)
+    await page.waitForTimeout(80)
+    assert.equal(await tip.count(), 0, 'the tooltip should wait a little')
+    await tip.waitFor()
+    assert.equal(await tip.locator('.tooltip-shortcut').innerText(), 'Ctrl+Z', 'a button that is switched off should be described, with its shortcut')
+    assert.ok((await tip.innerText()).startsWith('Undo'))
+    // From one button to the next, the next is described at once, without the wait.
+    await over(page.getByRole('button', { name: 'Redo' }))
+    await page.locator('.tooltip', { hasText: 'Redo' }).waitFor({ timeout: 120 })
+    assert.equal(await tip.locator('.tooltip-shortcut').innerText(), 'Ctrl+Y')
+    await page.keyboard.press('Escape')
+    assert.equal(await tip.count(), 0, 'Escape should put the tooltip away')
+    await away()
+
+    // The button in the title bar is described in full, inside the window.
+    await over(page.getByRole('button', { name: 'Settings', exact: true }))
+    await tip.waitFor()
+    assert.ok((await tip.innerText()).includes('Ctrl+,'))
+    const shownAt = await tip.boundingBox()
+    const size = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    assert.ok(shownAt.x >= 0 && shownAt.y >= 0 && shownAt.x + shownAt.width <= size.width && shownAt.y + shownAt.height <= size.height, 'a tooltip in the title bar should not be cut off')
+    assert.equal(await page.getByRole('button', { name: 'Settings', exact: true }).getAttribute('title'), null)
+    await away()
+    await tip.waitFor({ state: 'detached' })
+
+    // A row in the sidebar says what it is and its whole name.
+    const row = page.locator('.sidebar .row-text').first()
+    await over(row)
+    await tip.waitFor()
+    assert.ok(/^(Class|Architecture|Use case|Sequence) diagram: /.test(await tip.innerText()), 'a diagram row should say what kind of diagram it is')
+    await away()
+    await tip.waitFor({ state: 'detached' })
+
+    // The search finds by the type as well as the name, in any order of the words.
+    const search = page.getByLabel('Search', { exact: true })
+    await search.fill('class')
+    assert.equal(await page.locator('.sidebar-empty').count(), 0, 'the search should find classes by their type')
+    await search.fill('diagram class')
+    assert.equal(await page.locator('.sidebar-empty').count(), 0, 'the words of a search can be in any order')
+    await search.fill('class zzzz')
+    await page.locator('.sidebar-empty').waitFor()
+    await search.fill('')
+    await page.locator('.sidebar-empty').waitFor({ state: 'detached' })
+
+    // A button that is pressed or has a menu open is not described.
+    await over(page.getByRole('button', { name: 'Board', exact: true }))
+    await page.waitForTimeout(700)
+    assert.equal(await tip.count(), 0, 'a button with words on it needs no tooltip')
+    await over(page.getByRole('button', { name: 'Align' }))
+    await tip.waitFor()
+    assert.equal(await tip.innerText(), 'Align', 'a button with only a picture should be described by its name')
+    await away()
+    await openMenu('View')
+    await over(page.getByRole('button', { name: 'Menu' }))
+    await page.waitForTimeout(700)
+    assert.equal(await tip.count(), 0, 'nothing should be described while a menu is open')
+    await page.keyboard.press('Escape')
+    await away()
+
+    // The keyboard describes at once.
+    // The Model and Board switch is between the menu and Settings, so the key is pressed from the switch.
+    await page.getByRole('button', { name: 'Board', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Settings')
+    await tip.waitFor({ timeout: 1000 })
+    assert.ok((await tip.innerText()).startsWith('Settings'), 'moving to a button with the keyboard should describe it at once')
+    await page.keyboard.press('Escape')
+    assert.equal(await tip.count(), 0)
+    await page.mouse.click(600, 500)
+  }
 
   // The title bar uses the app's own grey.
   await page.locator('.titlebar').waitFor()
@@ -2209,7 +2299,7 @@ section('canvas', [], async () => {
     const edges = page.locator('.react-flow__edge')
     const node = classNodes.nth(2)
     const dot = (id) => node.locator(`.anchor[data-handleid="${id}"]`)
-    const panel = page.locator('aside.properties[aria-label="Properties"]')
+    const panel = page.locator('section[data-panel="properties"]')
     const before = await edges.count()
     const nodeId = await node.getAttribute('data-id')
     const loop = page.locator(`.react-flow__edge[aria-label="Edge from ${nodeId} to ${nodeId}"]`)
@@ -2265,7 +2355,7 @@ section('canvas', [], async () => {
     await page.keyboard.press('Enter')
     await page.locator('.line-toolbar').waitFor()
     assert.equal(await page.getByRole('button', { name: 'Elbow', exact: true }).count() + (await page.getByRole('button', { name: 'Straight', exact: true }).count()), 0, 'a loop is always at right angles')
-    await page.getByRole('button', { name: 'Properties', exact: true }).click()
+    await page.getByRole('button', { name: 'Right panels', exact: true }).click()
     await panel.getByLabel('Kind').waitFor()
     assert.deepEqual(await panel.getByLabel('Kind').locator('option').allTextContents(), ['Association', 'Aggregation', 'Composition', 'Dependency'], 'a class can join itself in four ways')
     assert.equal(await panel.getByLabel('Right angles').count(), 0)
@@ -2293,7 +2383,7 @@ section('canvas', [], async () => {
     await eventually(async () => (await pathOf().getAttribute('marker-start')) !== null, 'a composition has a diamond at its start')
     await menuClick('undo')
     await eventually(async () => (await pathOf().getAttribute('marker-start')) === null, 'Undo should put the kind back')
-    await page.getByRole('button', { name: 'Properties', exact: true }).click()
+    await page.getByRole('button', { name: 'Right panels', exact: true }).click()
     await panel.waitFor({ state: 'detached' })
 
     // An end can be moved to another cross of the same class, and one Undo puts it back.
@@ -2343,7 +2433,7 @@ section('canvas', [], async () => {
     const lineId = await page.evaluate(() => [...document.querySelectorAll('.react-flow__edge')].find((e) => { const ends = e.getAttribute('aria-label').match(/Edge from (.+) to (.+)/); return ends && ends[1] !== ends[2] })?.getAttribute('data-id'))
     const edge = page.locator(`.react-flow__edge[data-id="${lineId}"]`)
     const path = edge.locator('.react-flow__edge-path')
-    const panel = page.locator('aside.properties[aria-label="Properties"]')
+    const panel = page.locator('section[data-panel="properties"]')
     const freePoint = (i) => classNodes.nth(i).evaluate((node) => {
       const box = node.getBoundingClientRect()
       for (let y = 8; y < box.height; y += 8)
@@ -2356,10 +2446,10 @@ section('canvas', [], async () => {
     await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
     await edge.focus()
     await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'Properties', exact: true }).click()
+    await page.getByRole('button', { name: 'Right panels', exact: true }).click()
     await panel.getByLabel('Kind').selectOption({ label: 'Generalisation' })
     await panel.getByLabel('Kind').waitFor()
-    await page.getByRole('button', { name: 'Properties', exact: true }).click()
+    await page.getByRole('button', { name: 'Right panels', exact: true }).click()
     await panel.waitFor({ state: 'detached' })
     const keep = await path.getAttribute('d')
     const grip = await middleOf(page.locator('.line-end-handle').nth(1))
@@ -2373,9 +2463,9 @@ section('canvas', [], async () => {
     await page.mouse.up()
     await page.waitForTimeout(300)
     assert.equal(await path.getAttribute('d'), keep, 'the line should be left as it was')
-    await page.getByRole('button', { name: 'Properties', exact: true }).click()
+    await page.getByRole('button', { name: 'Right panels', exact: true }).click()
     assert.equal(await panel.getByLabel('Kind').inputValue(), 'generalisation', 'it should still be a generalisation, and not an association')
-    await page.getByRole('button', { name: 'Properties', exact: true }).click()
+    await page.getByRole('button', { name: 'Right panels', exact: true }).click()
     await panel.waitFor({ state: 'detached' })
     await menuClick('undo') // The kind goes back to what it was.
     await page.mouse.click(paneBox.x + 10, paneBox.y + paneBox.height / 2)
@@ -2532,8 +2622,8 @@ section('canvas', [], async () => {
   // The properties panel is closed until it is opened. It shows the element or line that is picked, edits it as it is typed in, and the
   // text on a line is drawn on it. Reversing a line is one undo step, and the panel stays open the next time the app starts.
   {
-    const panel = page.locator('aside.properties[aria-label="Properties"]')
-    const toggle = page.getByRole('button', { name: 'Properties', exact: true })
+    const panel = page.locator('section[data-panel="properties"]')
+    const toggle = page.getByRole('button', { name: 'Right panels', exact: true })
     const lineText = (end) => page.locator(`.line-end-text[data-end="${end}"]`).innerText()
     const freePoint = (i) => classNodes.nth(i).evaluate((node) => {
       const box = node.getBoundingClientRect()
@@ -2569,9 +2659,10 @@ section('canvas', [], async () => {
     await panel.getByLabel('Description').fill('Who buys')
     // The description shows when the box is hovered, as its tooltip, and a box with none has no tooltip.
     const boxOf = classNodes.nth(0).locator('.class-node')
-    await eventually(async () => (await boxOf.getAttribute('title')) === 'Who buys', 'the description should be the tooltip of the box')
+    await eventually(async () => (await boxOf.getAttribute('data-tip')) === 'Who buys', 'the description should be the tooltip of the box')
+    assert.equal(await boxOf.getAttribute('aria-description'), 'Who buys', 'the description should also be read out')
     await panel.getByLabel('Description').fill('')
-    await eventually(async () => (await boxOf.getAttribute('title')) === null, 'a box with no description should have no tooltip')
+    await eventually(async () => (await boxOf.getAttribute('data-tip')) === null, 'a box with no description should have no tooltip')
     await panel.getByLabel('Description').fill('Who buys')
     const stereotype = panel.getByLabel('Stereotype')
     await stereotype.fill('value object')
@@ -2637,31 +2728,32 @@ section('canvas', [], async () => {
     await clear()
   }
 
-  // The sidebar edge drags wider, resets on double-click, and nudges with the arrow keys.
-  const sidebarWidth = async () => Math.round((await page.locator('.sidebar').boundingBox()).width)
-  const edge = await page.getByRole('separator', { name: 'Resize sidebar' }).boundingBox()
+  // The edge of the left panels drags wider, resets on double-click, and nudges with the arrow keys. The edge to drag is the edge of the surface, which is
+  // inside the room around the panels.
+  const sidebarWidth = async () => Math.round((await page.locator('[data-dock="left"]').boundingBox()).width)
+  const edge = await page.getByRole('separator', { name: 'Resize left panels' }).boundingBox()
   const edgePoint = { x: edge.x, y: edge.y + 300 }
   assert.equal(await sidebarWidth(), 216)
   await dragMouse(edgePoint, { x: edgePoint.x + 100, y: edgePoint.y })
   await eventually(async () => Math.abs((await sidebarWidth()) - 316) <= 2, 'sidebar should be about 100px wider')
   await page.mouse.dblclick(edge.x + 100, edgePoint.y)
   await eventually(async () => (await sidebarWidth()) === 216, 'double-click should reset the sidebar')
-  await page.getByRole('separator', { name: 'Resize sidebar' }).focus()
+  await page.getByRole('separator', { name: 'Resize left panels' }).focus()
   await page.keyboard.press('ArrowRight')
   await eventually(async () => (await sidebarWidth()) === 232, 'an arrow key should widen the sidebar by 16px')
 
-  // The properties panel is the same at its left edge: it is made wider by dragging to the left, resets on double-click, and nudges with the arrow keys.
-  const panelEdgeOf = () => page.getByRole('separator', { name: 'Resize panel' })
-  const panelWidth = async () => Math.round((await page.locator('aside.properties').boundingBox()).width)
-  assert.equal(await panelWidth(), 240)
+  // The right panels are the same at their left edge: they are made wider by dragging to the left, reset on double-click, and nudge with the arrow keys.
+  const panelEdgeOf = () => page.getByRole('separator', { name: 'Resize right panels' })
+  const panelWidth = async () => Math.round((await page.locator('[data-dock="right"]').boundingBox()).width)
+  assert.equal(await panelWidth(), 272)
   const panelEdge = await panelEdgeOf().boundingBox()
   await dragMouse({ x: panelEdge.x, y: panelEdge.y + 300 }, { x: panelEdge.x - 100, y: panelEdge.y + 300 })
-  await eventually(async () => Math.abs((await panelWidth()) - 340) <= 2, 'the panel should be about 100px wider')
+  await eventually(async () => Math.abs((await panelWidth()) - 372) <= 2, 'the panel should be about 100px wider')
   await page.mouse.dblclick(panelEdge.x - 100, panelEdge.y + 300)
-  await eventually(async () => (await panelWidth()) === 240, 'double-click should reset the panel')
+  await eventually(async () => (await panelWidth()) === 272, 'double-click should reset the panel')
   await panelEdgeOf().focus()
   await page.keyboard.press('ArrowLeft')
-  await eventually(async () => (await panelWidth()) === 256, 'an arrow key to the left should widen the panel by 16px')
+  await eventually(async () => (await panelWidth()) === 288, 'an arrow key to the left should widen the panel by 16px')
   await dragMouse({ x: (await panelEdgeOf().boundingBox()).x, y: panelEdge.y + 300 }, { x: panelEdge.x + 400, y: panelEdge.y + 300 })
   await eventually(async () => (await panelWidth()) === 200, 'the panel should not go narrower than its least width')
   await panelEdgeOf().focus()
@@ -2679,15 +2771,15 @@ section('canvas', [], async () => {
   await launchCanvas()
   await page.locator('.sidebar').waitFor()
   await eventually(async () => (await sidebarWidth()) === 232, 'the width should be remembered')
-  await page.locator('aside.properties').waitFor()
-  assert.equal(Math.round((await page.locator('aside.properties').boundingBox()).width), 232, 'the width of the panel should be remembered')
+  await page.locator('[data-dock="right"]').waitFor()
+  assert.equal(Math.round((await page.locator('[data-dock="right"]').boundingBox()).width), 232, 'the width of the panel should be remembered')
   // The properties panel was left open, so it is open again. The View menu closes it.
-  await page.locator('aside.properties[aria-label="Properties"]').waitFor()
+  await page.locator('section[data-panel="properties"]').waitFor()
   await openMenu('View')
-  const panelItem = page.getByRole('menuitemcheckbox', { name: 'Properties panel' })
+  const panelItem = page.getByRole('menuitemcheckbox', { name: 'Right panels' })
   assert.equal(await panelItem.getAttribute('aria-checked'), 'true')
   await panelItem.click()
-  await page.locator('aside.properties[aria-label="Properties"]').waitFor({ state: 'detached' })
+  await page.locator('section[data-panel="properties"]').waitFor({ state: 'detached' })
   await app.close()
 
   // The line placed with Ctrl was saved with its own anchor on the bottom edge, and a line that chose its own ends has none.
@@ -3301,7 +3393,7 @@ section('arrange', [], async () => {
     for (const name of ['Alpha', 'Beta', 'Gamma', 'Delta']) await namedBox('Add class', name)
     await page.waitForTimeout(600) // Wait for the classes to be measured.
     await clearPick()
-    assert.equal(await arrangeButton.innerText(), 'Arrange Diagram', 'with nothing picked the button arranges the diagram')
+    assert.equal(await arrangeButton.getAttribute('aria-label'), 'Arrange Diagram', 'with nothing picked the button arranges the diagram')
     assert.equal(await arrangeButton.isDisabled(), false)
     await arrangeButton.click()
     await eventually(async () => {
@@ -3330,7 +3422,7 @@ section('arrange', [], async () => {
 
     // With one class picked the button says what it would do and is greyed out. With two it arranges those two, and nothing else moves.
     await nodeOf('Alpha').click({ position: { x: 20, y: 10 } })
-    assert.equal(await arrangeButton.innerText(), 'Arrange Selection')
+    assert.equal(await arrangeButton.getAttribute('aria-label'), 'Arrange Selection')
     assert.equal(await arrangeButton.isDisabled(), true, 'one picked class has nothing to be arranged with')
     await page.keyboard.down('Shift')
     await nodeOf('Beta').click({ position: { x: 20, y: 10 } })
@@ -3442,8 +3534,10 @@ section('template', [], async () => {
   page = await app.firstWindow()
   await page.bringToFront()
   {
-    const panel = page.locator('aside.properties[aria-label="Properties"]')
-    const text = page.getByLabel('Template', { exact: true })
+    const props = page.locator('section[data-panel="properties"]')
+    const panel = page.locator('section[aria-label="Template"]')
+    const text = panel.getByRole('textbox', { name: 'Template', exact: true })
+    const templateButton = page.getByRole('button', { name: 'Template', exact: true })
     // Windows keeps line breaks on the clipboard as two characters.
     const clipboardText = async () => (await app.evaluate(({ clipboard }) => clipboard.readText())).replace(/\r\n/g, '\n')
     const nodes = page.locator('.react-flow__node')
@@ -3454,7 +3548,7 @@ section('template', [], async () => {
       await page.keyboard.press('Enter')
       await nodeOf(name).waitFor()
     }
-    const widthOfPanel = async () => (await panel.boundingBox()).width
+    const widthOfDock = async (side) => (await page.locator(`[data-dock="${side}"]`).boundingBox()).width
     const change = async (edit) => {
       const data = JSON.parse(await text.inputValue())
       edit(data)
@@ -3468,20 +3562,22 @@ section('template', [], async () => {
     await clearPick()
 
     // With nothing picked, the Properties view is about the diagram and the project.
-    await page.getByRole('button', { name: 'Properties', exact: true }).click()
-    await panel.waitFor()
-    await panel.getByText('Diagram', { exact: true }).waitFor()
-    await panel.getByText('2 elements, 0 relationships').first().waitFor()
-    assert.equal(await panel.getByText('2 elements, 0 relationships, 1 diagram').count(), 1, 'the project should say how much is in it')
-    const narrow = await widthOfPanel()
+    await page.getByRole('button', { name: 'Right panels', exact: true }).click()
+    await props.waitFor()
+    await props.getByText('Diagram', { exact: true }).waitFor()
+    await props.getByText('2 elements, 0 relationships').first().waitFor()
+    assert.equal(await props.getByText('2 elements, 0 relationships, 1 diagram').count(), 1, 'the project should say how much is in it')
+    const narrow = await widthOfDock('right')
 
-    // The Template view is wider, and the panel goes back to its width when the Properties view is shown again.
-    await panel.getByRole('tab', { name: 'Template' }).click()
+    // The template is wider and takes the place of the right panels, which come back at their width when it is closed.
+    await templateButton.click()
     await text.waitFor()
-    await eventually(async () => (await widthOfPanel()) > narrow + 100, 'the Template view should be wider')
-    await panel.getByRole('tab', { name: 'Properties' }).click()
-    await eventually(async () => Math.abs((await widthOfPanel()) - narrow) < 2, 'the panel should go back to its width')
-    await panel.getByRole('tab', { name: 'Template' }).click()
+    await eventually(async () => (await widthOfDock('template')) > narrow + 100, 'the template should be wider')
+    await props.waitFor({ state: 'detached' })
+    await panel.getByRole('button', { name: 'Close template' }).click()
+    await props.waitFor()
+    await eventually(async () => Math.abs((await widthOfDock('right')) - narrow) < 2, 'the panels should go back to their width')
+    await templateButton.click()
 
     // It is the diagram when nothing is picked, and it can be the project. It is made from the model, so it is as the diagram is now.
     const first = JSON.parse(await text.inputValue())
@@ -3613,8 +3709,8 @@ section('template', [], async () => {
     assert.equal(await panel.getByRole('button', { name: /^Apply/ }).isDisabled(), true, 'a review of a project that has changed cannot be applied')
     await menuClick('undo')
 
-    // The panel closes from its own button, at the right of its tabs.
-    await panel.getByRole('button', { name: 'Close panel' }).click()
+    // The template closes from its own button, at the right of its heading.
+    await panel.getByRole('button', { name: 'Close template' }).click()
     await panel.waitFor({ state: 'detached' })
   }
   await app.close()
@@ -3879,7 +3975,246 @@ section('migration', [], async () => {
   assert.equal(upgraded.prepare('SELECT COUNT(*) AS n FROM task').get().n, 1)
   upgraded.close()
   for (const f of [legacy, `${legacy}.v1.bak`]) fs.rmSync(f)
+})
+
+section('shell', ['quick'], async () => {
+  // With nothing chosen yet, the model shows the sidebar, the properties panel and a status bar, and the board shows neither sidebar nor panel. The two
+  // views are switched in the middle of the title bar, the sidebar and the panel have a key each, and a name on the board opens its element.
+  {
+    const freshDir = path.join(os.tmpdir(), `aekumi-settings-${Date.now()}-shell`)
+    const shellFile = path.join(os.tmpdir(), `aekumi-smoke-${Date.now()}-shell.aekumi`)
+    app = await _electron.launch({ executablePath: String(electronPath), args: ['.', shellFile, `--user-data-dir=${freshDir}`] })
+    page = await app.firstWindow()
+    await addDiagramFromMenu('Class diagram')
+    await addFromMenu('Add class')
+    await page.getByLabel('Edit name').fill('Order')
+    await page.keyboard.press('Enter')
+
+    const properties = page.locator('section[data-panel="properties"]')
+    const status = page.locator('footer.statusbar')
+    await properties.waitFor()
+    await page.locator('.sidebar').waitFor()
+    await status.locator('strong').getByText(/\d$/).waitFor()
+    await status.getByText('1 element · 0 relationships').waitFor()
+
+    // The switch is in the middle of the title bar.
+    const [bar, views] = await Promise.all([page.locator('.titlebar').boundingBox(), page.locator('.titlebar-views').boundingBox()])
+    assert.ok(Math.abs(bar.x + bar.width / 2 - (views.x + views.width / 2)) < 2, 'the Model and Board switch should be in the middle of the title bar')
+    const [windowWidth, gearBox, controls] = await Promise.all([page.evaluate(() => innerWidth), page.getByRole('button', { name: 'Settings', exact: true }).boundingBox(), page.evaluate(() => navigator.windowControlsOverlay.getTitlebarAreaRect().right)])
+    assert.ok(Math.abs(bar.width - windowWidth) < 2, 'the title bar should run the whole width of the window')
+    assert.ok(gearBox.x + gearBox.width <= controls + 1, 'the Settings button should stay clear of the system buttons')
+
+    // The toolbar and the status bar run the whole width, and the panels and the diagram are between them.
+    const [bar2, diagramBox, leftBox, rightBox, statusBox] = await Promise.all([page.locator('header.toolbar').boundingBox(), page.locator('section.diagram').boundingBox(), page.locator('[data-dock="left"]').boundingBox(), page.locator('[data-dock="right"]').boundingBox(), status.boundingBox()])
+    assert.ok(Math.abs(bar2.width - windowWidth) < 2 && Math.abs(statusBox.width - windowWidth) < 2, 'the toolbar and the status bar should run the whole width')
+    assert.ok(diagramBox.x >= leftBox.x + leftBox.width - 1 && diagramBox.x + diagramBox.width <= rightBox.x + 1, 'the diagram should be between the panels')
+    assert.ok(Math.abs(leftBox.y - (bar2.y + bar2.height)) < 2 && Math.abs(rightBox.y + rightBox.height - statusBox.y) < 2, 'the panels should reach from the toolbar to the status bar')
+
+    // Closing the right panels gives their room to the diagram.
+    await page.keyboard.press('Control+j')
+    await properties.waitFor({ state: 'detached' })
+    await eventually(async () => (await page.locator('section.diagram').boundingBox()).width > diagramBox.width + 200, 'the diagram should take the room of the panels that are closed')
+    await page.keyboard.press('Control+j')
+    await properties.waitFor()
+    await page.keyboard.press('Control+b')
+    await page.locator('.sidebar').waitFor({ state: 'detached' })
+    await page.keyboard.press('Control+b')
+    await page.locator('.sidebar').waitFor()
+
+    // The zoom buttons change the zoom, and the percentage goes back to actual size.
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+    await eventually(async () => (await status.getByRole('button', { name: 'Actual size' }).textContent()) !== '100%', 'zooming in should change the percentage')
+    await status.getByRole('button', { name: 'Actual size' }).click()
+    await eventually(async () => (await status.getByRole('button', { name: 'Actual size' }).textContent()) === '100%', 'the percentage should go back to 100%')
+
+    // The Palette adds what the Add menu does, and a box can be dragged from it onto the canvas.
+    await page.locator('.palette-grid').first().waitFor() // The Palette starts as a grid of drawings, and keeps the view that was chosen.
+    await page.getByRole('button', { name: 'List view' }).click()
+    await page.locator('.palette-list').first().waitFor()
+    assert.equal(await page.locator('.palette-grid').count(), 0)
+    assert.equal(await page.evaluate(() => localStorage.getItem('aekumi.paletteView')), 'list')
+    await page.getByRole('button', { name: 'Grid view' }).click()
+    await page.locator('.palette-grid').first().waitFor()
+    await page.getByLabel('Search palette').fill('zzz')
+    assert.equal(await page.locator('.palette-item').count(), 0, 'a search that matches nothing should list nothing')
+    await page.getByLabel('Search palette').fill('')
+    assert.deepEqual(await page.locator('.palette .section-label').allInnerTexts(), ['ELEMENTS', 'ANNOTATIONS'], 'the items should be under headings')
+    assert.equal(await page.locator('[data-panel="palette"] .dock-head').getByRole('button', { name: /view$/ }).count(), 2, 'the buttons for the view should be in the heading of the panel')
+    await page.locator('.palette-item', { hasText: /^Class$/ }).click()
+    await eventually(async () => (await page.locator('.class-node').count()) === 2, 'a click on the Palette should add a class')
+    await page.keyboard.press('Escape')
+    await page.locator('.palette-item', { hasText: /^Class$/ }).dragTo(page.locator('.react-flow__pane'), { targetPosition: { x: 400, y: 300 } })
+    await eventually(async () => (await page.locator('.class-node').count()) === 3, 'a class dragged from the Palette should be added')
+    await page.keyboard.press('Escape')
+
+    // On a sequence diagram, a lifeline dropped from the Palette goes where it was dropped, a bar goes on the lifeline nearest to the drop, and a fragment
+    // goes across the lifelines. The percentage follows the diagram on screen.
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+    await eventually(async () => (await status.getByRole('button', { name: 'Actual size' }).textContent()) !== '100%', 'the class diagram should be zoomed')
+    await addDiagramFromMenu('Sequence diagram')
+    await page.locator('section.diagram').waitFor()
+    await eventually(async () => (await status.getByRole('button', { name: 'Actual size' }).textContent()) === '100%', 'the percentage should be that of the diagram on screen')
+    const pane = page.locator('.react-flow__pane')
+    await page.locator('.palette-item', { hasText: /^Class$/ }).dragTo(pane, { targetPosition: { x: 300, y: 200 } })
+    await eventually(async () => (await page.locator('.seq-head').count()) === 1, 'a class dragged from the Palette should become a lifeline')
+    await page.keyboard.press('Escape')
+    const headX = () => page.locator('.seq-head rect').evaluateAll((els) => els.map((e) => Number(e.getAttribute('x'))))
+    assert.ok((await headX())[0] > 40, 'the lifeline should be where it was dropped, not at the start')
+    await page.locator('.palette-item', { hasText: /^Actor$/ }).dragTo(pane, { targetPosition: { x: 300, y: 200 } })
+    await eventually(async () => (await page.locator('.seq-head').count()) === 2, 'an actor dropped near a lifeline should still be added')
+    await page.keyboard.press('Escape')
+    const xs = await headX()
+    assert.ok(Math.abs(xs[0] - xs[1]) >= 100, 'a lifeline dropped on another one should go beside it')
+    await page.locator('.palette-item', { hasText: /^Activation bar$/ }).dragTo(pane, { targetPosition: { x: 300, y: 300 } })
+    await eventually(async () => (await page.locator('.seq-bar').count()) === 1, 'a bar dragged from the Palette should be added to a lifeline')
+    await page.locator('.palette-item', { hasText: /^Alt$/ }).dragTo(pane, { targetPosition: { x: 300, y: 350 } })
+    await eventually(async () => (await page.locator('.seq-fragment').count()) === 1, 'a fragment dragged from the Palette should be added')
+    await page.keyboard.press('Escape')
+    await page.locator('.sidebar').getByRole('button', { name: 'Diagram 1', exact: true }).click()
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+    await eventually(async () => {
+      const scale = await page.locator('.react-flow__viewport').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)
+      return (await status.getByRole('button', { name: 'Actual size' }).textContent()) === `${Math.round(scale * 100)}%`
+    }, 'the percentage should be the zoom of the diagram on screen after switching back')
+
+    // The board has no sidebar until it is asked for, and a name on a card opens its element in the model.
+    await page.getByRole('button', { name: 'Board', exact: true }).click()
+    await page.getByRole('button', { name: 'Add task to Backlog' }).click()
+    await page.getByLabel('Link element').selectOption({ label: 'Order' })
+    assert.equal(await page.locator('.sidebar').count(), 0, 'the board should start without the sidebar')
+    await page.getByRole('button', { name: 'Sidebar', exact: true }).click()
+    await page.locator('.sidebar').waitFor()
+    await page.getByRole('button', { name: 'Sidebar', exact: true }).click()
+    await page.locator('.sidebar').waitFor({ state: 'detached' })
+    await page.getByRole('region', { name: 'Backlog' }).getByRole('button', { name: 'Show Order' }).click()
+    await page.locator('section.diagram[data-picked="1"]').waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Model', exact: true }).getAttribute('aria-pressed'), 'true', 'a name on the board should open the model')
+    await app.close()
+    fs.rmSync(freshDir, { recursive: true, force: true })
+    fs.rmSync(shellFile, { force: true })
+  }
   fs.rmSync(settingsDir, { recursive: true, force: true }) // Windows opened after the first removal made it again.
+})
+
+
+section('dock', ['quick'], async () => {
+  // The panels of the model can be moved between the two sides, reordered, collapsed and resized, and the arrangement is remembered. Moving a panel keeps what is in
+  // it, the template takes the place of the right panels without changing the arrangement, and a small window never changes what is saved.
+  const freshDir = path.join(os.tmpdir(), `aekumi-settings-${Date.now()}-dock`)
+  const dockFile = path.join(os.tmpdir(), `aekumi-smoke-${Date.now()}-dock.aekumi`)
+  const open = async () => {
+    app = await _electron.launch({ executablePath: String(electronPath), args: ['.', dockFile, `--user-data-dir=${freshDir}`] })
+    page = await app.firstWindow()
+    await page.locator('section[data-panel="diagrams"]').waitFor()
+  }
+  const order = (side) => page.locator(`[data-dock="${side}"] [data-panel]`).evaluateAll((els) => els.map((el) => el.dataset.panel))
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('aekumi.layout')))
+  const panel = (id) => page.locator(`section[data-panel="${id}"]`)
+  const choose = async (id, item) => {
+    await panel(id).getByRole('button', { name: /options$/ }).click()
+    await page.getByRole('menuitem', { name: item, exact: true }).click()
+  }
+  const dragMouse = async (from, to, keep = false) => {
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 12 })
+    if (!keep) await page.mouse.up()
+  }
+  const headOf = async (id) => { const b = await panel(id).locator('.dock-head h2').boundingBox(); return { x: b.x + 4, y: b.y + b.height / 2 } }
+
+  await open()
+  await addDiagramFromMenu('Class diagram')
+  await addFromMenu('Add class')
+  await page.getByLabel('Edit name').fill('Order')
+  await page.keyboard.press('Enter')
+
+  // At first the diagrams are at the left, and the palette is above the properties at the right, in a third and two thirds.
+  assert.deepEqual([await order('left'), await order('right')], [['diagrams'], ['palette', 'properties']])
+  const [palette, properties] = await Promise.all([panel('palette').boundingBox(), panel('properties').boundingBox()])
+  assert.ok(Math.abs(palette.height / (palette.height + properties.height) - 0.35) < 0.06, 'the palette should be about a third of the right panels')
+
+  // A panel collapses to its heading, and opens again.
+  await page.getByRole('button', { name: 'Collapse Palette' }).click()
+  assert.equal(await panel('palette').locator('.dock-body').isHidden(), true)
+  assert.equal(await page.getByRole('button', { name: 'Expand Palette' }).getAttribute('aria-expanded'), 'false')
+  await page.getByRole('button', { name: 'Expand Palette' }).click()
+  await panel('palette').locator('.dock-body').waitFor()
+
+  // Moving a panel keeps what is in it, and the order on the page is the order on the screen.
+  await page.getByLabel('Search palette').fill('cla')
+  await choose('palette', 'Move to left')
+  assert.deepEqual([await order('left'), await order('right')], [['diagrams', 'palette'], ['properties']])
+  assert.equal(await page.getByLabel('Search palette').inputValue(), 'cla', 'a panel that is moved should keep its search')
+  await choose('palette', 'Move up')
+  assert.deepEqual(await order('left'), ['palette', 'diagrams'])
+  const ids = await page.locator('[data-panel]').evaluateAll((els) => els.map((el) => ({ id: el.dataset.panel, x: Math.round(el.getBoundingClientRect().x), y: Math.round(el.getBoundingClientRect().y) })))
+  assert.deepEqual(ids.map((p) => p.id), [...ids].sort((a, b) => a.x - b.x || a.y - b.y).map((p) => p.id), 'the order of the panels in the page should be the order on the screen')
+  await page.getByLabel('Search palette').fill('')
+
+  // A panel is moved by dragging its heading to where it should go. A line shows the place, and Escape leaves it where it was.
+  await dragMouse(await headOf('properties'), { x: 100, y: (await panel('palette').boundingBox()).y + 20 }, true)
+  await page.locator('.dock-line').waitFor()
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  assert.deepEqual([await order('left'), await order('right')], [['palette', 'diagrams'], ['properties']], 'Escape should leave the panel where it was')
+  assert.equal(await page.locator('.dock-line, .dock-ghost').count(), 0)
+  await dragMouse(await headOf('properties'), { x: 100, y: (await panel('palette').boundingBox()).y + 20 })
+  assert.deepEqual([await order('left'), await order('right')], [['properties', 'palette', 'diagrams'], []], 'a heading dragged to the top of the left panels should go there')
+  assert.equal(await page.getByRole('button', { name: 'Right panels' }).isDisabled(), true, 'a side with no panels cannot be shown')
+  assert.equal(await page.locator('[data-dock="right"]').count(), 0, 'a side with no panels is not drawn')
+
+  // While one is dragged, a side with none is a place to drop it, and it is shown again with the panel.
+  const windowWidth = await page.evaluate(() => innerWidth)
+  await dragMouse(await headOf('palette'), { x: windowWidth - 60, y: 300 }, true)
+  await page.locator('.dock-zone[data-active]').waitFor()
+  await page.mouse.up()
+  assert.deepEqual([await order('left'), await order('right')], [['properties', 'diagrams'], ['palette']])
+  assert.equal(await page.getByRole('button', { name: 'Right panels' }).isEnabled(), true)
+
+  // The arrangement is remembered, and the diagram is not moved by closing a side.
+  const saved1 = await saved()
+  assert.deepEqual([saved1.sides.left.panels, saved1.sides.right.panels], [['properties', 'diagrams'], ['palette']])
+  const nodeBox = async () => { const b = await page.locator('.react-flow__node').first().boundingBox(); return [Math.round(b.x), Math.round(b.y)] }
+  const placeBefore = await nodeBox()
+  await page.keyboard.press('Control+j')
+  await panel('palette').waitFor({ state: 'detached' })
+  await page.keyboard.press('Control+b')
+  await panel('diagrams').waitFor({ state: 'detached' })
+  await page.waitForTimeout(300)
+  assert.deepEqual(await nodeBox(), placeBefore, 'closing the panels should not move what is drawn on the screen')
+  await page.keyboard.press('Control+j')
+  await page.keyboard.press('Control+b')
+  await panel('diagrams').waitFor()
+  await page.waitForTimeout(300)
+  assert.deepEqual(await nodeBox(), placeBefore, 'opening the panels should not move what is drawn on the screen')
+
+  // The template takes the place of the right panels, which come back as they were. The arrangement that is saved does not change while it is open.
+  await page.getByRole('button', { name: 'Template', exact: true }).click()
+  await page.locator('[data-dock="template"]').waitFor()
+  await panel('palette').waitFor({ state: 'detached' })
+  assert.deepEqual(await saved(), saved1)
+  await page.getByRole('button', { name: 'Close template' }).click()
+  await panel('palette').waitFor()
+  assert.deepEqual(await order('right'), ['palette'])
+
+  // A window that is too small leaves out a side for the time it is small, and does not change what is saved.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(700, 600))
+  await eventually(async () => (await page.locator('section.diagram').boundingBox()).width >= 400, 'the diagram should keep room in a small window')
+  assert.deepEqual(await saved(), saved1)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800))
+  await eventually(async () => (await order('right')).length === 1 && (await order('left')).length === 2, 'the panels should come back when there is room')
+
+  // It is the same after the app is opened again, and Settings puts the panels back.
+  await app.close()
+  await open()
+  assert.deepEqual([await order('left'), await order('right')], [['properties', 'diagrams'], ['palette']])
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Reset workspace layout' }).click()
+  await page.getByRole('button', { name: 'Back to project' }).click()
+  assert.deepEqual([await order('left'), await order('right')], [['diagrams'], ['palette', 'properties']])
+  await app.close()
+  fs.rmSync(freshDir, { recursive: true, force: true })
+  fs.rmSync(dockFile, { force: true })
 })
 
 

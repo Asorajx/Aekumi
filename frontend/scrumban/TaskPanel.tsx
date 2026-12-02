@@ -17,7 +17,7 @@ function leave(e: React.KeyboardEvent<HTMLElement>, restore: () => void, multili
   else if (e.key === 'Enter' && (!multiline || e.ctrlKey)) { e.preventDefault(); e.currentTarget.blur() }
 }
 
-export default function TaskPanel({ taskId }: { taskId: string | null }) {
+export default function TaskPanel({ taskId, onShowElement }: { taskId: string | null; onShowElement: (elementId: string) => void }) {
   const { tasks, elements } = useModel()
   const before = useRef('') // What the field held when it was entered, for Escape.
   const task = taskId ? tasks[taskId] : null
@@ -59,7 +59,7 @@ export default function TaskPanel({ taskId }: { taskId: string | null }) {
       <div className="section-label">Elements</div>
       {task.elementIds.map((id) => (
         <div className="attribute-row link-row" key={id}>
-          <span>{elements[id].name}</span>
+          <button className="element-link" onClick={() => onShowElement(id)}>{elements[id].name}</button>
           <button className="icon-button" aria-label={`Unlink ${elements[id].name}`} onClick={() => updateTask(task.id, { elementIds: task.elementIds.filter((e) => e !== id) })}><CloseIcon /></button>
         </div>
       ))}

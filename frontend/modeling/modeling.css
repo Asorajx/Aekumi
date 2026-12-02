@@ -31,6 +31,62 @@
   background: var(--border);
 }
 
+/* A button of the toolbar is a picture, with an arrow after it when it opens a list. It has no border until it is pointed at. */
+.toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.toolbar-button:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.toolbar-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Every button of the toolbar is the same size and colour, and one that cannot be used now is clearly fainter. */
+.toolbar .icon-button {
+  width: 28px;
+  height: 28px;
+  color: var(--text-muted);
+}
+
+.toolbar .icon-button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.toolbar .icon-button:disabled:hover {
+  color: var(--text-muted);
+}
+
+.toolbar :disabled {
+  opacity: 0.35;
+}
+
+/* The arrow that opens a list is smaller than the picture before it. */
+.toolbar-button > .icon + .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* The arrow beside Arrange belongs to it, so it is drawn close to it. */
+.toolbar .icon-button[aria-haspopup] {
+  width: 20px;
+  margin-left: calc(-1 * var(--space-2));
+}
+
 /* A button that opens a list, with an arrow after its name. */
 .button-menu {
   display: inline-flex;

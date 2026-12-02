@@ -4,7 +4,7 @@ import type { NodeProps } from '@xyflow/react'
 import type { Element } from '../../shared/schema'
 import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
-import { PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
+import { ChevronDownIcon, PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
 import {
   addBar, addClass, addElement, addMessage, deleteMessage, addFragment, deleteSequenceItems, getModel, nudgeSequence, reconnectMessage, updateFragment, moveNodes, placeElement, redo, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateElement, updateMessage, useHistoryState, useModel,
 } from '../core/model'
@@ -25,11 +25,16 @@ import { describeUsage } from '../core/usage'
 import FragmentShape, { conditionX, elseX } from './FragmentShape'
 import type { FragmentHandle } from './FragmentShape'
 import PanelToggle from './PanelToggle'
+import { addFromPalette, PALETTE_TYPE, usePaletteSource } from './palette'
+import Toolbar from './Toolbar'
+import { ZoomReporter } from './zoom'
 import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
 import { useViewCommands } from './viewCommands'
+import useStayPut from './useStayPut'
 import { isInView } from './view'
 import { isSettingsOpen } from '../core/settingsPage'
+import { mod } from '../core/shortcuts'
 
 
 /* =========================
@@ -76,6 +81,7 @@ const isLifeline = (e?: Element) => e?.type === 'class' || e?.type === 'actor'
 function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProps, 'diagramId' | 'focus' | 'onShowElement' | 'onOpenTask'>) {
   const { diagrams, elements } = useModel()
   const { fitBounds, fitView, getViewport, getZoom, screenToFlowPosition, setCenter, zoomIn, zoomOut, zoomTo } = useReactFlow()
+  useStayPut()
   const frame = useRef<HTMLDivElement>(null)
   const [grid] = useGrid()
   const space = useSpaceHeld() // While Space is down, dragging moves the view.
@@ -463,8 +469,9 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
 
   // A new fragment wraps the messages and bars that are picked, a little way outside them. With none picked it goes in the middle of what is on
   // screen. Its condition is typed in at once.
-  const addFragmentOf = (kind: 'alt' | 'loop' | 'opt') => {
-    const { bars: pickedBars, messages: pickedMessages } = split(selected)
+  // Dropped from the Palette, it goes where it was dropped, across the lifelines, and does not wrap what is picked.
+  const addFragmentOf = (kind: 'alt' | 'loop' | 'opt', drop?: { x: number; y: number }) => {
+    const { bars: pickedBars, messages: pickedMessages } = drop ? { bars: [] as string[], messages: [] as string[] } : split(selected)
     const boxes = [
       ...layout.messages.filter((m) => pickedMessages.includes(m.id)).map((m) => ({ left: Math.min(m.fromX, m.toX), right: Math.max(m.fromX, m.toX) + (m.self ? SELF_WIDTH : 0), top: m.y - 20, bottom: m.y + (m.self ? SELF_DROP : 0) + 10 })),
       ...bars.filter((b) => pickedBars.includes(b.id)).map((b) => ({ left: centreOf(b)! - (b.width ?? BAR_WIDTH) / 2, right: centreOf(b)! + (b.width ?? BAR_WIDTH) / 2, top: b.top, bottom: b.bottom })),
@@ -473,8 +480,8 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     const middle = screen ? screenToFlowPosition({ x: (screen.left + screen.right) / 2, y: (screen.top + screen.bottom) / 2 }) : { x: 300, y: 300 }
     // With nothing picked it goes across the lifelines, at the middle of what is on screen. Fragments added one after the other step down, so
     // they do not lie exactly over each other.
-    const step = ((diagram.fragments?.length ?? 0) % 5) * 40
-    const top = Math.max(snap(middle.y - 70), 160) + step
+    const step = drop ? 0 : ((diagram.fragments?.length ?? 0) % 5) * 40
+    const top = Math.max(snap((drop ?? middle).y - 70), 160) + step
     const across = lifelines.length ? { left: Math.min(...lifelines.map((l) => l.x)) - 60, right: Math.max(...lifelines.map((l) => l.x)) + 60, top, bottom: top + 140 } : { x: Math.max(middle.x, 200), y: top + 70 }
     const id = addFragment(diagramId, kind, boxes.length ? wrapBox(boxes) : across)
     if (!id) return
@@ -734,7 +741,9 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
 
   // A new bar goes in the middle of what is on screen, on the lifeline that was picked, or the one nearest the middle. It can be
   // dragged anywhere from there, and snaps to a lifeline.
-  const addFreeBar = () => {
+  // Dropped from the Palette, it goes on the lifeline nearest to where it was dropped.
+  const addFreeBar = (drop?: { x: number; y: number }) => {
+    if (drop) return void pickBar(addBar(diagramId, lifelineAt(drop.x, Infinity)!.id, Math.max(snap(drop.y - BAR_LENGTH / 2), 100)))
     const screen = frame.current?.getBoundingClientRect()
     const middle = screen ? screenToFlowPosition({ x: (screen.left + screen.right) / 2, y: (screen.top + screen.bottom) / 2 }) : { x: 0, y: 200 }
     const nearest = lifelines.reduce((best, l) => (Math.abs(l.x - middle.x) < Math.abs(best.x - middle.x) ? l : best))
@@ -750,19 +759,24 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     setMenu({ x: event.clientX, y: event.clientY, items: grouped(addItems(), messages.length || diagram.bars?.length || diagram.fragments?.length ? [{ label: 'Select all', shortcut: 'Ctrl+A', onSelect: selectAll }] : []) })
   }
 
-  // What can be added: a new class or actor, and the ones that exist but are not on this diagram.
-  const addItems = (): ContextItem[] => {
-    const spot = { x: 40 + heads.length * GAP, y: HEAD_TOP }
+  // What can be added: a new class or actor, and the ones that exist but are not on this diagram. A lifeline dropped from the Palette goes where it was dropped,
+  // unless that is on top of another one, and then it goes after the last one.
+  const addItems = (drop?: { x: number; y: number }): ContextItem[] => {
+    const dropped = drop && { x: Math.max(0, snap(drop.x - HEAD_WIDTH / 2)), y: HEAD_TOP }
+    const end = { x: drop && heads.length ? heads[heads.length - 1].x + GAP : 40 + heads.length * GAP, y: HEAD_TOP }
+    const spot = dropped && heads.every((h) => Math.abs(h.x - dropped.x) >= HEAD_WIDTH) ? dropped : end
     const hidden = Object.values(elements).filter((e) => isLifeline(e) && !diagram.nodes.some((n) => n.elementId === e.id))
     return [
       { label: 'Add class', onSelect: () => addClass(diagramId, spot) },
       { label: 'Add actor', onSelect: () => addElement(diagramId, 'actor', spot) },
-      ...(heads.length ? [{ label: 'Add activation bar', onSelect: addFreeBar }] : []),
-      { label: 'Fragment', items: (['alt', 'loop', 'opt'] as const).map((kind) => ({ label: kind[0].toUpperCase() + kind.slice(1), onSelect: () => addFragmentOf(kind) })) },
+      ...(heads.length ? [{ label: 'Add activation bar', onSelect: () => addFreeBar(drop) }] : []),
+      { label: 'Fragment', items: (['alt', 'loop', 'opt'] as const).map((kind) => ({ label: kind[0].toUpperCase() + kind.slice(1), onSelect: () => addFragmentOf(kind, drop) })) },
       ...(hidden.length ? (['separator'] as const) : []),
       ...hidden.map((e): ContextItem => ({ label: `Add ${e.name}`, detail: 'Existing', onSelect: () => placeElement(diagramId, e.id, spot) })),
     ]
   }
+
+  usePaletteSource((screen) => addItems(screen && at({ clientX: screen.x, clientY: screen.y })))
 
   const ghost = hover
 
@@ -996,15 +1010,15 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
 
   return (
     <section className="diagram" data-picked={picked.length} data-diagram-id={diagramId}>
-      <header className="toolbar">
-        <button className="button button-add" aria-haspopup="menu" onClick={(e) => setMenu({ ...below(e.currentTarget), items: addItems() })}>
+      <Toolbar>
+        <button className="toolbar-button" aria-label="Add" aria-haspopup="menu" onClick={(e) => setMenu({ ...below(e.currentTarget), items: addItems() })}>
           <PlusIcon />
-          Add
+          <ChevronDownIcon />
         </button>
-        <button className="icon-button" aria-label="Undo" disabled={!canUndo} onClick={undo}><UndoIcon /></button>
-        <button className="icon-button" aria-label="Redo" disabled={!canRedo} onClick={redo}><RedoIcon /></button>
+        <button className="icon-button" aria-label="Undo" data-shortcut={`${mod}Z`} disabled={!canUndo} onClick={undo}><UndoIcon /></button>
+        <button className="icon-button" aria-label="Redo" data-shortcut={`${mod}Y`} disabled={!canRedo} onClick={redo}><RedoIcon /></button>
         <PanelToggle />
-      </header>
+      </Toolbar>
       <Picture.Provider value={canvas}>
         <ReactFlow
           ref={frame}
@@ -1015,6 +1029,17 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
           panOnDrag={space ? true : [1, 2]}
           panActivationKeyCode={PAN_KEYS}
           zoomOnDoubleClick={false}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes(PALETTE_TYPE)) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'copy'
+          }}
+          onDrop={(e) => {
+            const index = e.dataTransfer.getData(PALETTE_TYPE)
+            if (index === '') return
+            e.preventDefault()
+            addFromPalette(Number(index), { x: e.clientX, y: e.clientY })
+          }}
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
@@ -1024,6 +1049,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
           onMoveEnd={(_, view) => rememberView(diagramId, view)}
         >
           <Sheet page={pageBounds([{ x: 0, y: 0, width, height }])} grid={grid} />
+          <ZoomReporter />
         </ReactFlow>
       </Picture.Provider>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}

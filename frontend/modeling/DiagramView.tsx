@@ -18,7 +18,7 @@ import {
   acceptSuggestions, addClass, addElement, addNote, addRelationship, arrangeNodes, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
-import { ChevronDownIcon, PlusIcon, RedoIcon, UndoIcon } from '../components/icons'
+import { AlignIcon, ArrangeIcon, ArrangeSelectionIcon, ChevronDownIcon, DistributeIcon, PlusIcon, RedoIcon, SizeIcon, UndoIcon } from '../components/icons'
 import { askAndDeleteElement } from '../core/confirmDelete'
 import { showToast } from '../core/toast'
 import { describeUsage } from '../core/usage'
@@ -44,9 +44,13 @@ import { AXIS_LOCK_PX, drags, held, PAN_KEYS, useSpaceHeld } from './canvasKeys'
 import { connection } from './connecting'
 import { createFromItems } from './derivedActions'
 import PanelToggle from './PanelToggle'
+import { addFromPalette, PALETTE_TYPE, usePaletteSource } from './palette'
+import Toolbar from './Toolbar'
+import { ZoomReporter } from './zoom'
 import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
 import { useViewCommands } from './viewCommands'
+import useStayPut from './useStayPut'
 import type { ViewProps } from './diagramViews'
 import type { DrawnLine } from './lineStyle'
 import { isInView } from './view'
@@ -54,6 +58,7 @@ import { nextBox } from './tabOrder'
 import type { Rect } from './anchors'
 import './modeling.css'
 import { isSettingsOpen } from '../core/settingsPage'
+import { mod } from '../core/shortcuts'
 
 const nodeTypes = { class: ClassNode, arch: ArchNode, actor: UseCaseNode, usecase: UseCaseNode, boundary: UseCaseNode, note: NoteNode, suggested: SuggestedNode }
 
@@ -85,6 +90,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   const [startedWithNodes] = useState(diagram.nodes.length > 0)
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const { fitView, getInternalNode, getNodes, getViewport, getZoom, screenToFlowPosition, setCenter, zoomIn, zoomOut, zoomTo } = useReactFlow()
+  useStayPut()
   // Where this diagram was last looked at. Coming back to it shows that, and only one that was never opened is fitted to its boxes.
   const [savedView] = useState(() => recalledView(diagramId))
   const frame = useRef<HTMLDivElement>(null)
@@ -632,6 +638,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     return existing.length ? [...create, 'separator', ...notes, 'separator', ...existing] : [...create, 'separator', ...notes]
   }
 
+  usePaletteSource((screen) => addItems(screen && screenToFlowPosition(screen)))
+
   // The canvas menu also pastes at the click point when something was copied.
   const paneItems = (at: { x: number; y: number }): ContextItem[] => [
     ...addItems(at),
@@ -698,37 +706,38 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
 
   return (
     <section className={`diagram${several ? ' several' : ''}`} data-picked={picked.length} data-diagram-id={diagramId}>
-      <header className="toolbar">
+      <Toolbar>
         <button
-          className="button button-add"
+          className="toolbar-button"
+          aria-label="Add"
           aria-haspopup="menu"
           onClick={(e) => setAddMenu(below(e.currentTarget))}
         >
           <PlusIcon />
-          Add
+          <ChevronDownIcon />
         </button>
         {suggestions.length > 0 && (
           <button className="button" onClick={() => acceptSuggestions(diagramId, suggestions.map((c) => c.key), Object.fromEntries(suggestions.map((c, i) => [c.key, spots[i]])))}>
             Accept all
           </button>
         )}
-        <button className="icon-button" aria-label="Undo" disabled={!canUndo} onClick={undo}><UndoIcon /></button>
-        <button className="icon-button" aria-label="Redo" disabled={!canRedo} onClick={redo}><RedoIcon /></button>
+        <button className="icon-button" aria-label="Undo" data-shortcut={`${mod}Z`} disabled={!canUndo} onClick={undo}><UndoIcon /></button>
+        <button className="icon-button" aria-label="Redo" data-shortcut={`${mod}Y`} disabled={!canRedo} onClick={redo}><RedoIcon /></button>
         <span className="toolbar-divider" role="separator" aria-orientation="vertical" />
-        <button className="button button-menu" aria-haspopup="menu" disabled={pickedBoxes < 2} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'align' })}>
-          Align
+        <button className="toolbar-button" aria-label="Align" aria-haspopup="menu" disabled={pickedBoxes < 2} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'align' })}>
+          <AlignIcon />
           <ChevronDownIcon />
         </button>
-        <button className="button button-menu" aria-haspopup="menu" disabled={pickedBoxes < 3} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'distribute' })}>
-          Distribute
+        <button className="toolbar-button" aria-label="Distribute" aria-haspopup="menu" disabled={pickedBoxes < 3} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'distribute' })}>
+          <DistributeIcon />
           <ChevronDownIcon />
         </button>
-        <button className="button button-menu" aria-haspopup="menu" disabled={sizable.length < 1} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'size' })}>
-          Size
+        <button className="toolbar-button" aria-label="Size" aria-haspopup="menu" disabled={sizable.length < 1} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'size' })}>
+          <SizeIcon />
           <ChevronDownIcon />
         </button>
-        <button className="button" disabled={pickedBoxes === 1 || arrangeable.length < 2} onClick={() => arrangeDiagram()}>
-          {pickedBoxes === 0 ? 'Arrange Diagram' : 'Arrange Selection'}
+        <button className="toolbar-button" aria-label={pickedBoxes === 0 ? 'Arrange Diagram' : 'Arrange Selection'} disabled={pickedBoxes === 1 || arrangeable.length < 2} onClick={() => arrangeDiagram()}>
+          {pickedBoxes === 0 ? <ArrangeIcon /> : <ArrangeSelectionIcon />}
         </button>
         {diagram.type !== 'usecase' && (
           <button className="icon-button" aria-label="Arrange direction" aria-haspopup="menu" disabled={pickedBoxes === 1 || arrangeable.length < 2} onClick={(e) => setArrangeMenu({ ...below(e.currentTarget), kind: 'direction' })}>
@@ -736,7 +745,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
           </button>
         )}
         <PanelToggle />
-      </header>
+      </Toolbar>
       <ConnectingContext.Provider value={setConnecting}>
       <ReactFlow
         ref={frame}
@@ -816,6 +825,17 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         selectionKeyCode={null}
         multiSelectionKeyCode="Shift"
         zoomOnDoubleClick={false}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes(PALETTE_TYPE)) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+        }}
+        onDrop={(e) => {
+          const index = e.dataTransfer.getData(PALETTE_TYPE)
+          if (index === '') return
+          e.preventDefault()
+          addFromPalette(Number(index), { x: e.clientX, y: e.clientY })
+        }}
         snapToGrid={snap}
         snapGrid={[STEP, STEP]}
         minZoom={0.2}
@@ -825,6 +845,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         fitViewOptions={{ maxZoom: 1, padding: 0.4 }}
       >
         <Sheet page={page} grid={grid} />
+        <ZoomReporter />
       </ReactFlow>
       </ConnectingContext.Provider>
       {arrangeMenu && <ContextMenu x={arrangeMenu.x} y={arrangeMenu.y} items={arrangeMenu.kind === 'align' ? alignItems : arrangeMenu.kind === 'distribute' ? distributeItems : arrangeMenu.kind === 'direction' ? directionItems : sizeItems} onClose={() => setArrangeMenu(null)} />}

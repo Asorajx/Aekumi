@@ -25,6 +25,10 @@ export const MarkIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// The flat line of the plus and the minus of a folder. The upright line is the stem of the tree, drawn with the tree, so the sign and the tree are one
+// line. It is a border, like the lines of the tree, so both are drawn at the same width on every screen. An icon drawn as a picture is not.
+export const ToggleIcon = () => <span className="toggle" aria-hidden="true" />
+
 export const SettingsIcon = ({ size }: Props) => (
   <Icon size={size}>
     <circle cx="12" cy="12" r="3" />
@@ -78,12 +82,6 @@ export const ChevronDownIcon = ({ size }: Props) => (
   </Icon>
 )
 
-export const DocumentIcon = ({ size }: Props) => (
-  <Icon size={size}>
-    <path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5" />
-  </Icon>
-)
-
 export const DashedLineIcon = ({ size }: Props) => (
   <Icon size={size}>
     <path d="M3 12h4M10 12h4M17 12h4" />
@@ -106,6 +104,121 @@ export const PanelIcon = ({ size }: Props) => (
   <Icon size={size}>
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <path d="M15 4v16" />
+    <path className="pane-fill" d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4z" fill="currentColor" stroke="none" />
+  </Icon>
+)
+
+export const AlignIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4 4v16M8 8h12M8 12h7M8 16h10" />
+  </Icon>
+)
+
+export const DistributeIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4 4v16M20 4v16" />
+    <rect x="9" y="8" width="6" height="8" rx="1.5" />
+  </Icon>
+)
+
+export const SizeIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="4" y="4" width="16" height="16" rx="2" />
+    <path d="M9 15l6-6M11 9h4v4" />
+  </Icon>
+)
+
+// Arrange the whole diagram, and Arrange Selection, which is the same picture inside a dashed frame.
+export const ArrangeIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3" y="3" width="8" height="6" rx="1.5" />
+    <rect x="14" y="3" width="7" height="6" rx="1.5" />
+    <rect x="14" y="15" width="7" height="6" rx="1.5" />
+    <path d="M11 6h3M7 9v6a3 3 0 0 0 3 3h4" />
+  </Icon>
+)
+
+export const ArrangeSelectionIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="2.5" y="2.5" width="19" height="19" rx="2" strokeDasharray="2 3" />
+    <rect x="6" y="6" width="5" height="4" rx="1" />
+    <rect x="13" y="14" width="5" height="4" rx="1" />
+    <path d="M11 8h2a1 1 0 0 1 1 1v5" />
+  </Icon>
+)
+
+// Elements that are on no diagram: a tray that holds them until they are placed.
+export const UnplacedIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
+    <path d="M4 13h4.5l1 2.5h5l1-2.5H20" />
+  </Icon>
+)
+
+export const GridIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="4" y="4" width="6" height="6" rx="1" />
+    <rect x="14" y="4" width="6" height="6" rx="1" />
+    <rect x="4" y="14" width="6" height="6" rx="1" />
+    <rect x="14" y="14" width="6" height="6" rx="1" />
+  </Icon>
+)
+
+export const ListIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
+  </Icon>
+)
+
+export const DocumentIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5" />
+  </Icon>
+)
+
+export const MoreIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="5" cy="12" r="1" fill="currentColor" />
+    <circle cx="12" cy="12" r="1" fill="currentColor" />
+    <circle cx="19" cy="12" r="1" fill="currentColor" />
+  </Icon>
+)
+
+export const GripIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="9" cy="7" r="1" fill="currentColor" />
+    <circle cx="15" cy="7" r="1" fill="currentColor" />
+    <circle cx="9" cy="12" r="1" fill="currentColor" />
+    <circle cx="15" cy="12" r="1" fill="currentColor" />
+    <circle cx="9" cy="17" r="1" fill="currentColor" />
+    <circle cx="15" cy="17" r="1" fill="currentColor" />
+  </Icon>
+)
+
+export const TemplateIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 5l-4 14" />
+  </Icon>
+)
+
+// The panel at the left, as the one at the right is PanelIcon.
+export const SidebarIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M9 4v16" />
+    <path className="pane-fill" d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4z" fill="currentColor" stroke="none" />
+  </Icon>
+)
+
+export const ZoomOutIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M5 12h14" />
+  </Icon>
+)
+
+export const FitIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
   </Icon>
 )
 

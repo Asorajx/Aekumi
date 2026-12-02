@@ -20,6 +20,14 @@
 .workspace {
   display: flex;
   flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The toolbar and the status bar run the whole width, and the panels and the diagram are between them. */
+.workspace-row {
+  display: flex;
+  flex: 1;
   min-height: 0;
 }
 
@@ -37,12 +45,11 @@
 
 /* Draggable like a system title bar. The window buttons are drawn over its right end. */
 .titlebar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); /* The switch is centred, and a long project name is cut short before it. */
   align-items: center;
   flex-shrink: 0;
   gap: var(--space-2);
-  width: env(titlebar-area-width, 100%);
-  max-width: 100%;
   height: env(titlebar-area-height, var(--titlebar-height));
   padding: 0 var(--space-3);
   background: var(--bg);
@@ -61,9 +68,10 @@
 
 /* The Settings button is at the right end, next to the system buttons. It is neutral until it is pointed at or Settings is open. */
 .titlebar-settings {
-  margin-left: auto;
+  justify-self: end;
   width: 28px;
   height: 28px;
+  margin-right: calc(100vw - env(titlebar-area-width, 100vw)); /* Clears the system buttons, which the bar runs under, so the switch can be in the middle of the window. */
 }
 
 .titlebar-settings:hover,
@@ -83,6 +91,15 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The tabs fill the height of the bar, so the line under the open one is on the bottom edge of the bar. */
+.titlebar-views {
+  align-self: stretch;
+}
+
+.titlebar-views button {
+  padding-inline: var(--space-5);
 }
 
 /* The menu button and its lists take clicks, and the rest of the bar drags the window. */
@@ -136,6 +153,12 @@
    ========================= */
 
 .sidebar {
+  --tree-line: color-mix(in srgb, var(--text-faint) 65%, var(--border-strong)); /* The sign and the lines of the tree, between the colour of faint text and of borders. */
+  --tree-axis: 12px; /* Where the sign, the stem and every branch are centred, from the left edge of a folder row. With the padding of the sidebar it is a multiple of 4px from the window edge, so it falls on a whole screen pixel at the Windows display scales. */
+  --tree-w: 2px; /* The width of every line of the tree, the sign included. */
+  --tree-sign: 8px; /* The length of the flat line of the sign, and of the upright line of the plus. */
+  --tree-row: 24px; /* The height of the sign, which is the height of one row of the tree. */
+  --tree-indent: 22px; /* How far the elements of a folder are indented. */
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -191,14 +214,16 @@
   color: var(--text-faint);
 }
 
-.sidebar .segmented {
+.sidebar .tabs {
   display: flex;
 }
 
-.sidebar .segmented button {
+.sidebar .tabs button {
   flex: 1;
   min-width: 0;
-  padding-inline: var(--space-2); /* The buttons narrow with the sidebar, so both fit at its smallest width. */
+  padding-inline: var(--space-1); /* The tabs narrow with the sidebar, so both fit at its smallest width. */
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 
 .sidebar ul {
@@ -290,35 +315,88 @@
   cursor: text;
 }
 
-/* A folder's arrow turns down when its elements are shown. */
+/* A folder's sign is a plus when it is closed, and a minus when its elements are shown. The tree is one line: the flat part of the sign is the sign, and the
+   upright part is the stem, which runs from the sign down the side of the elements. The sign, the stem and the branches are the same colour and width. */
 .tree-arrow {
+  position: relative;
   display: grid;
   place-items: center;
   flex-shrink: 0;
   width: 20px;
-  height: 24px;
+  height: var(--tree-row);
   padding: 0;
   border: 0;
   background: none;
-  color: var(--text-faint);
+  color: var(--tree-line);
   cursor: pointer;
 }
 
-.tree-arrow .icon {
-  transition: transform var(--transition);
+/* The line of the tree is picked out in the accent colour from the sign, when an element of the folder is picked. */
+.tree-arrow[data-traced] {
+  color: var(--accent);
 }
 
-.tree-arrow[aria-expanded="true"] .icon {
-  transform: rotate(90deg);
+/* Every line of the tree is a border of the same width, centred on the axis, so they are all drawn at the same thickness on the screen. */
+.toggle {
+  position: absolute;
+  top: calc((var(--tree-row) - var(--tree-w)) / 2);
+  left: calc(var(--tree-axis) - var(--tree-sign) / 2);
+  width: var(--tree-sign);
+  border-top: var(--tree-w) solid currentColor;
+  border-radius: 1px;
+}
+
+/* The stem sits in the sign's own box, so it is placed on the same pixels as the flat line. It always reaches from the top of the plus down to the first element, and only the part that is
+   needed is shown. Closed, that is the short upright of the plus. Open, the top half goes, which leaves a minus, and the rest grows down into the branch. */
+.stem {
+  position: absolute;
+  top: calc((var(--tree-row) - var(--tree-sign)) / 2);
+  bottom: -8px;
+  left: calc(var(--tree-axis) - var(--tree-w) / 2);
+  border-left: var(--tree-w) solid var(--tree-line);
+  border-radius: 1px;
+  clip-path: inset(0 0 calc(100% - var(--tree-sign)) 0);
+  pointer-events: none;
+  transition: clip-path 280ms var(--ease);
+}
+
+.stem[data-open] {
+  clip-path: inset(calc(var(--tree-sign) / 2) 0 calc(100% - var(--tree-sign) / 2) 0);
+}
+
+.stem[data-open][data-branched] {
+  clip-path: inset(calc(var(--tree-sign) / 2) 0 0 0);
+}
+
+/* The accent line over the stem is there when an element of the folder is picked. It grows down from the middle of the sign. */
+.stem.trace {
+  top: calc(var(--tree-row) / 2);
+  bottom: -8px;
+  border-color: var(--accent);
+  clip-path: none;
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform 150ms var(--ease);
+}
+
+.stem.trace[data-open] {
+  clip-path: none;
+  transform: scaleY(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stem {
+    transition: none;
+  }
 }
 
 /* The elements in a folder are indented under it, each on a branch off a line down from the folder. The line is drawn in two parts: the
    grey one that is always there, and the accent one that is traced to the element that is picked. */
 .sidebar li.tree-child {
-  --branch-x: -12px;
+  --branch-x: calc(var(--tree-axis) - var(--tree-indent) - var(--tree-w) / 2);
   --branch-r: 7px;
-  --branch-w: 1.5px;
-  margin-left: 22px;
+  --branch-w: var(--tree-w);
+  margin-left: var(--tree-indent);
 }
 
 /* The rows of the tree are a little smaller and closer than the rest of the sidebar, so a long tree takes less room. */
@@ -354,12 +432,12 @@
   top: -2px;
   bottom: -2px;
   left: var(--branch-x);
-  border-left: var(--branch-w) solid var(--border-strong);
+  border-left: var(--branch-w) solid var(--tree-line);
 }
 
 .branch[data-place="first"]::before,
 .branch[data-place="only"]::before {
-  top: -6px;
+  top: -2px;
 }
 
 .branch[data-place="last"]::before,
@@ -375,24 +453,12 @@
   left: var(--branch-x);
   width: 10px;
   height: var(--branch-r);
-  border-bottom: var(--branch-w) solid var(--border-strong);
-  border-left: var(--branch-w) solid var(--border-strong);
+  border-bottom: var(--branch-w) solid var(--tree-line);
+  border-left: var(--branch-w) solid var(--tree-line);
   border-bottom-left-radius: var(--branch-r);
 }
 
-.branch.trace {
-  --branch-w: 2.5px; /* The traced line is thicker than the one under it, so the tracing can be seen. */
-}
-
-.branch.trace::before {
-  left: calc(var(--branch-x) - 0.5px);
-}
-
-.branch.trace::after {
-  top: calc(50% - var(--branch-r) - 0.5px);
-  left: calc(var(--branch-x) - 0.5px);
-}
-
+/* The accent line is drawn on exactly the same lines as the grey one, so none of the grey shows round it. */
 .branch.trace::before,
 .branch.trace::after {
   border-color: var(--accent);
@@ -477,6 +543,119 @@
 }
 
 
+/* The Palette: what can be added to the diagram, in a grid of drawings or in a list, under a heading for each kind. */
+.palette {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* The buttons that choose the grid or the list are at the end of the first heading. */
+.palette-views {
+  display: flex;
+  gap: 2px;
+}
+
+.palette-views .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.palette-views .icon-button[aria-pressed="true"] {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+/* As many columns as the sidebar has room for, and two at its smallest width. */
+.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: var(--space-1);
+}
+
+.palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.palette-item {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* A long name goes on to the next line, and a very long one is broken. */
+.palette-item span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.palette-item:hover:not(:disabled) {
+  background: var(--surface-raised);
+}
+
+.palette-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.palette-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.palette-preview {
+  flex-shrink: 0;
+  color: var(--text);
+  opacity: 0.8;
+}
+
+/* In the grid, every item is a tile of the same size, with the drawing above its name. */
+.palette-grid .palette-item {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 2px;
+  min-height: 72px;
+  padding: var(--space-2) 2px var(--space-1);
+  background: color-mix(in srgb, var(--surface-raised) 55%, transparent);
+  font-size: var(--text-xs);
+  line-height: 1.25;
+  text-align: center;
+}
+
+.palette-grid .palette-item:hover:not(:disabled) {
+  background: var(--surface-raised);
+}
+
+/* A name takes room for two lines, so the drawings are at the same height whether a name has one line or two. */
+.palette-grid .palette-item span {
+  min-height: 2.5em;
+}
+
+.palette-grid .palette-preview {
+  width: 44px;
+  height: 28px;
+}
+
+/* In the list, a small drawing is before its name. */
+.palette-list .palette-item {
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  text-align: left;
+}
+
+.palette-list .palette-preview {
+  width: 28px;
+  height: 18px;
+}
+
+
 /* =========================
    Side Panel
    ========================= */
@@ -493,6 +672,7 @@
   padding: var(--space-4);
   border-left: 1px solid var(--border);
   background: var(--surface);
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
@@ -516,8 +696,9 @@
 }
 
 /* Both rows of tabs are as wide as each other: the panel, less the button that closes it. */
-.panel-head .segmented {
+.panel-head .tabs {
   flex: 1;
+  min-width: 0;
 }
 
 .panel-tabs {
@@ -525,9 +706,14 @@
   width: calc(100% - 32px);
 }
 
-.panel-head .segmented button,
+.panel-head .tabs button,
 .panel-tabs button {
   flex: 1;
+  min-width: 0;
+  padding-inline: var(--space-1); /* The tabs narrow with the panel, so both fit at its smallest width. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .template-text {
@@ -566,7 +752,7 @@
   color: var(--text-faint);
 }
 
-/* The diagram with the properties panel beside it. */
+/* The diagram. */
 .canvas-row {
   display: flex;
   flex: 1;
@@ -576,6 +762,277 @@
 
 .canvas-row > .diagram {
   min-width: 0;
+}
+
+/* The room around the diagram is the colour of the canvas. */
+.canvas-row {
+  position: relative;
+  background: var(--surface-raised);
+}
+
+/* The toolbar of the diagram is drawn here, across the whole workspace. */
+.toolbar-slot {
+  flex-shrink: 0;
+}
+
+
+/* =========================
+   Dock
+   ========================= */
+
+/* The panels in the model are in a dock at each side, from the toolbar to the status bar. Each seems a little above the canvas, which has a slight
+   shadow along the edge it shares with a dock. The dock is still a part of the layout and never covers the diagram. */
+.dock {
+  display: flex;
+  flex-shrink: 0;
+  max-width: 60%;
+  background: var(--surface);
+}
+
+.workspace-row[data-left] .canvas-row::before,
+.workspace-row[data-right] .canvas-row::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 6px;
+  pointer-events: none;
+}
+
+.workspace-row[data-left] .canvas-row::before {
+  left: 0;
+  background: linear-gradient(to right, var(--shadow-dock), transparent);
+}
+
+.workspace-row[data-right] .canvas-row::after {
+  right: 0;
+  background: linear-gradient(to left, var(--shadow-dock), transparent);
+}
+
+.dock-surface {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dock-panel {
+  display: flex;
+  min-height: 96px;
+  flex-direction: column;
+}
+
+.dock-panel[data-collapsed] {
+  flex: none;
+  min-height: 0;
+}
+
+.dock-panel[data-dragging] {
+  opacity: 0.5;
+}
+
+/* The heading of a panel is where it is picked up. */
+.dock-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+  height: 32px;
+  padding: 0 var(--space-2);
+  color: var(--text-faint);
+  cursor: grab;
+  user-select: none;
+  transition: background var(--transition);
+}
+
+.dock-head:hover {
+  background: var(--hover);
+}
+
+.dock-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-head .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.dock-body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.dock-body[hidden] {
+  display: none;
+}
+
+/* A panel is drawn in an element of its own, which has no box of its own. */
+.dock-host {
+  display: contents;
+}
+
+/* The line between two panels, which is also the edge that sets their heights. */
+.dock-divider {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  height: 1px;
+  background: var(--border);
+}
+
+.dock-divider[data-resizable]::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 0;
+  right: 0;
+  cursor: row-resize;
+}
+
+.dock-divider[data-resizable]:hover,
+.dock-divider[data-resizable]:focus-visible {
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  outline: 0;
+}
+
+/* What is in the dock keeps the room it had as a panel of its own. */
+.sidebar.in-dock {
+  width: auto;
+  padding: var(--space-1) var(--space-3) var(--space-3);
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+
+.properties.in-dock {
+  width: auto;
+  max-width: none;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+
+.dock-body .palette {
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+/* While a panel is dragged. */
+body.dock-dragging,
+body.dock-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.dock-ghost {
+  position: fixed;
+  z-index: 1000;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.dock-line {
+  position: fixed;
+  z-index: 1000;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+/* The place to drop a panel at a side that has none. */
+.dock-zone {
+  position: fixed;
+  z-index: 999;
+  box-sizing: border-box;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  pointer-events: none;
+}
+
+.dock-zone[data-active] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+
+/* =========================
+   Status Bar
+   ========================= */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  height: var(--statusbar-height);
+  padding: 0 var(--space-3);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.statusbar strong {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.statusbar-zoom {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.statusbar-percent {
+  min-width: 44px;
+  height: 24px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.statusbar-percent:hover {
+  background: var(--surface-raised);
+}
+
+.panel-stats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
 .properties .panel-note {

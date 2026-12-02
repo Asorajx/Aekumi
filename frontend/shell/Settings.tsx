@@ -4,6 +4,7 @@ import { ACCENTS, ENVIRONMENTS, PRESETS, pairName, presetOf, resolveMode, themeN
 import type { AccentId, EnvironmentId, Mode } from '../../shared/appearance'
 import { LIBRARIES, WEBSITE } from '../../shared/licences'
 import { BackIcon, ChevronRightIcon, DocumentIcon } from '../components/icons'
+import { resetLayout } from '../core/layout'
 import { useModel } from '../core/model'
 import { closeSettings } from '../core/settingsPage'
 import { useAppearance } from '../core/viewSettings'
@@ -125,6 +126,10 @@ function General() {
         <div className="section-label">About</div>
         <div className="about-name">Aekumi <span>{__APP_VERSION__}</span></div>
         <Link url={WEBSITE}>{WEBSITE.replace('https://', '')}</Link>
+      </section>
+      <section>
+        <div className="section-label">Workspace</div>
+        <button className="button" onClick={resetLayout}>Reset workspace layout</button>
       </section>
       <section>
         <div className="section-label">Licences</div>

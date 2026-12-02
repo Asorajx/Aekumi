@@ -17,9 +17,9 @@ export const STATUS_LABELS: Record<Status, string> = {
   done: 'Done',
 }
 
-type Props = { selectedId: string | null; onSelect: (taskId: string) => void }
+type Props = { selectedId: string | null; onSelect: (taskId: string) => void; onShowElement: (elementId: string) => void }
 
-export default function Board({ selectedId, onSelect }: Props) {
+export default function Board({ selectedId, onSelect, onShowElement }: Props) {
   const { tasks, elements } = useModel()
 
   return (
@@ -40,20 +40,23 @@ export default function Board({ selectedId, onSelect }: Props) {
             .filter((t) => t.status === status)
             .sort((a, b) => a.position - b.position)
             .map((t) => (
-              <button
+              // The card is a box, not a button, so the task and each of its elements are buttons of their own and none is inside another.
+              <div
                 key={t.id}
                 className={`card${t.id === selectedId ? ' selected' : ''}`}
                 draggable
                 onDragStart={(e) => e.dataTransfer.setData('text/plain', t.id)}
                 onClick={() => onSelect(t.id)}
               >
-                {t.title}
+                <button className="card-title" onClick={(e) => { e.stopPropagation(); onSelect(t.id) }}>{t.title}</button>
                 {t.elementIds.length > 0 && (
                   <span className="chips">
-                    {t.elementIds.map((id) => <span key={id} className="chip">{elements[id].name}</span>)}
+                    {t.elementIds.map((id) => (
+                      <button key={id} className="chip" aria-label={`Show ${elements[id].name}`} onClick={(e) => { e.stopPropagation(); onShowElement(id) }}>{elements[id].name}</button>
+                    ))}
                   </span>
                 )}
-              </button>
+              </div>
             ))}
         </section>
       ))}
