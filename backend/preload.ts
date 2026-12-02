@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('aekumi', {
   discard: (file: string) => ipcRenderer.invoke('recovery:discard', file),
   action: (id: ActionId) => ipcRenderer.invoke('app:action', id),
   titlebar: (color: string, symbolColor: string) => ipcRenderer.invoke('app:titlebar', color, symbolColor),
+  link: (url: string) => ipcRenderer.invoke('app:link', url),
   initial: () => ipcRenderer.invoke('project:initial'),
   write: (ops: Op[]) => ipcRenderer.invoke('project:write', ops),
   // Asks where to save an exported picture of a diagram, and saves it there. It says whether it was saved.

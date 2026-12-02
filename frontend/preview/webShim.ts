@@ -59,6 +59,7 @@ window.aekumi = {
     else if (id === 'fullscreen') await document.documentElement.requestFullscreen()
   },
   titlebar: async () => {},
+  link: async (url) => { window.open(url, '_blank', 'noopener') },
   onDialog: () => () => {},
   answerDialog: async () => {},
   saveExport: async () => false,

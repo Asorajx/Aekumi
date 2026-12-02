@@ -3,6 +3,9 @@ import type { DialogRequest } from '../shared/dialog'
 import type { Op, Snapshot } from '../shared/schema'
 
 declare global {
+  // The version in package.json, put in by the build.
+  const __APP_VERSION__: string
+
   interface Window {
     aekumi: {
       create: () => Promise<void>
@@ -17,6 +20,7 @@ declare global {
       onDialog: (callback: (request: DialogRequest) => void) => () => void
       answerDialog: (id: number, index: number) => Promise<void>
       titlebar: (color: string, symbolColor: string) => Promise<void>
+      link: (url: string) => Promise<void>
       onSaved: (callback: (file: string) => void) => () => void
       initial: () => Promise<Snapshot | null>
       write: (ops: Op[]) => Promise<void>

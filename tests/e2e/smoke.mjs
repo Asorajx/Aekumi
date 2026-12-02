@@ -127,6 +127,7 @@ const menuClick = (id) => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu
 // Picks a mode in Settings (System, Light or Dark) and goes back to the project.
 const setMode = async (name) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name, exact: true }).click()
   await page.getByRole('button', { name: 'Back to project' }).click()
   await page.mouse.move(700, 500) // Away from the menus, which open under the pointer.
@@ -1012,6 +1013,7 @@ section('sequence', [], async () => {
   page = await app.firstWindow()
   await addDiagramFromMenu('Sequence diagram')
   await assertEmptyView('an empty sequence diagram')
+  assert.equal(await page.locator('.react-flow__attribution').count(), 0, 'the React Flow attribution should not be on the sequence canvas')
   await addFromMenu('Add class')
   await addFromMenu('Add class')
   await page.locator('.seq-head').nth(1).waitFor()
@@ -1926,6 +1928,7 @@ section('canvas', [], async () => {
   await addFromMenu('Add class')
   const classNodes = page.locator('.react-flow__node')
   await classNodes.nth(1).waitFor()
+  assert.equal(await page.locator('.react-flow__attribution').count(), 0, 'the React Flow attribution should not be on the canvas')
 
   const paneBox = await page.locator('.react-flow__pane').boundingBox()
   const viewportStyle = () => page.locator('.react-flow__viewport').getAttribute('style')
@@ -3093,6 +3096,7 @@ section('export', [], async () => {
     await eventually(async () => Math.round((await nodeOf('Buyer').locator('.usecase-node.actor').boundingBox()).width) === 54)
   }
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('button', { name: 'Rose + Espresso', exact: true }).click()
   await page.getByRole('button', { name: 'Back to project' }).click()
   await setMode('Dark')
@@ -3103,6 +3107,7 @@ section('export', [], async () => {
   await setMode('Light')
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('button', { name: 'Neutral + Copper', exact: true }).click()
   await page.getByRole('button', { name: 'Back to project' }).click()
 
@@ -3656,6 +3661,32 @@ section('appearance', [], async () => {
     await settings.waitFor()
     assert.equal(await gear.getAttribute('aria-pressed'), 'true')
     assert.equal(await page.locator('.app-body[inert]').count(), 1, 'the project should be switched off while Settings is open')
+
+    // It opens on General: the version, the link to the project page, which opens in the browser, and the licences, which are closed until they are asked for.
+    assert.equal(await page.getByRole('button', { name: 'General', exact: true }).getAttribute('aria-current'), 'page', 'Settings should open on General')
+    assert.equal(await page.getByRole('heading', { name: 'General' }).count(), 1)
+    assert.equal(await page.locator('.about-name').innerText(), `Aekumi ${JSON.parse(fs.readFileSync('package.json', 'utf8')).version}`, 'the version should be the one in package.json')
+    await app.evaluate(({ shell }) => {
+      globalThis.opened = []
+      shell.openExternal = async (url) => { globalThis.opened.push(url) }
+    })
+    await page.getByRole('button', { name: 'github.com/Asorajx/Aekumi' }).click()
+    await eventually(async () => (await app.evaluate(() => globalThis.opened)).join() === 'https://github.com/Asorajx/Aekumi', 'the link should open the project page in the browser')
+    // The licences are a short list, each closed until it is asked for. A library shows its notice and website, and every notice is under Full licence notices.
+    assert.equal(await page.locator('.licence pre').isVisible(), false, 'the full notices should be closed until they are asked for')
+    assert.equal(await page.locator('.licence-detail').first().isVisible(), false, 'a library should be closed until it is asked for')
+    await page.locator('.licence summary', { hasText: 'React Flow' }).click()
+    assert.match(await page.locator('.licence-detail').first().innerText(), /webkid GmbH/, 'the notice of React Flow should be shown')
+    await page.locator('.licence summary', { hasText: 'Dagre' }).click()
+    assert.equal(await page.locator('.licence[open]').count(), 2, 'more than one library can stay open')
+    await page.getByRole('button', { name: 'reactflow.dev' }).click()
+    await eventually(async () => (await app.evaluate(() => globalThis.opened)).at(-1) === 'https://reactflow.dev', 'the website of a library should open in the browser')
+    await page.locator('.licence summary', { hasText: 'Full licence notices' }).click()
+    assert.match(await page.locator('.licence pre').innerText(), /Chris Pettitt[\s\S]*SIL OPEN FONT LICENSE/, 'the full notices should be shown')
+
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click()
+    assert.equal(await page.getByRole('heading', { name: 'Appearance' }).count(), 1)
+    assert.equal(await page.locator('.licence').count(), 0, 'the licences are on the General page only')
     await closeSettings()
     await settings.waitFor({ state: 'detached' })
     await page.keyboard.press('Control+,')
@@ -3665,6 +3696,7 @@ section('appearance', [], async () => {
     await openMenu('View')
     await page.getByRole('menuitem', { name: 'Settings' }).click()
     await settings.waitFor()
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click()
     assert.ok(await page.getByText('Appearance', { exact: true }).first().isVisible())
     assert.equal(await page.getByText('Settings', { exact: true }).count() > 0, true, 'the sidebar should be headed Settings')
 
@@ -3742,6 +3774,7 @@ section('appearance', [], async () => {
     // It does not run off the side in a small window, or at a larger display scale, and it scrolls when it is taller than the window.
     await gear.click()
     await settings.waitFor()
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click()
     for (const [width, height, zoom] of [[900, 600, 1], [800, 560, 1.5], [1360, 800, 1]]) {
       await app.evaluate(({ BrowserWindow }, [w, h, z]) => {
         const win = BrowserWindow.getAllWindows()[0]
@@ -3767,6 +3800,7 @@ section('appearance', [], async () => {
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
     assert.equal(await root('--primary'), '#d49365', 'the accent should be kept')
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click()
     assert.equal(await pressed('Ocean + Copper'), true)
     assert.equal(await pressed('Dark'), true)
     await closeSettings()
@@ -3783,6 +3817,7 @@ section('appearance', [], async () => {
     await page.reload()
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click()
     assert.equal(await pressed('Dark'), true, 'a saved dark theme should become the Dark mode')
     await closeSettings()
     await page.evaluate(() => localStorage.setItem('aekumi.theme', 'light'))

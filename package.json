@@ -13,6 +13,7 @@
     "test:e2e:quick": "npm run build && node tests/e2e/smoke.mjs --only quick",
     "dev:web": "vite --port 5180 --strictPort",
     "dist": "npm run build && electron-builder --win",
+    "licences:generate": "node scripts/generate-licences.mjs",
     "pack": "npm run build && electron-builder --win --dir"
   },
   "dependencies": {

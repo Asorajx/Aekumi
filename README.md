@@ -77,7 +77,10 @@ npm test          # unit tests, then the end-to-end test
 npm run test:unit # unit tests only
 npm run pack      # build an unpacked app to try
 npm run dist      # build the Windows installer
+npm run licences:generate  # rewrite the third-party licence notices
 ```
+
+Run `npm run licences:generate` when a package that ships with the app is added, removed or updated, then commit `assets/licenses/THIRD_PARTY_LICENSES.txt`. The unit tests fail when the file is out of date.
 
 If PowerShell blocks npm, use `npm.cmd` instead of `npm`.
 
@@ -86,7 +89,3 @@ If PowerShell blocks npm, use `npm.cmd` instead of `npm`.
 User manual: [USER_MANUAL.md](docs/USER_MANUAL.md)
 
 Testing: [TESTING.md](tests/TESTING.md)
-
-## Third-party software
-
-Diagram arrangement uses [Dagre](https://github.com/dagrejs/dagre) and its Graphlib, which are MIT-licensed. Their licence and copyright notice is in [assets/licenses](assets/licenses/dagre-and-graphlib-MIT.txt). It is copied into the built app with the other static files, so it travels with the installer.

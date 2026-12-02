@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import notices from '../../assets/licenses/THIRD_PARTY_LICENSES.txt?raw'
 import { ACCENTS, ENVIRONMENTS, PRESETS, pairName, presetOf, resolveMode, themeName } from '../../shared/appearance'
 import type { AccentId, EnvironmentId, Mode } from '../../shared/appearance'
-import { BackIcon } from '../components/icons'
+import { LIBRARIES, WEBSITE } from '../../shared/licences'
+import { BackIcon, ChevronRightIcon, DocumentIcon } from '../components/icons'
 import { useModel } from '../core/model'
 import { closeSettings } from '../core/settingsPage'
 import { useAppearance } from '../core/viewSettings'
@@ -13,6 +15,9 @@ import './settings.css'
 /* =========================
    Settings
    ========================= */
+
+const CATEGORIES = [{ id: 'general', label: 'General' }, { id: 'appearance', label: 'Appearance' }] as const
+type Category = (typeof CATEGORIES)[number]['id']
 
 const MODES: { id: Mode; label: string }[] = [{ id: 'system', label: 'System' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]
 
@@ -27,6 +32,7 @@ export default function Settings() {
   const now = useResolvedMode() // The colours the page is drawn in, which the swatches are shown in too.
   const [peek, setPeek] = useState<Peek | null>(null)
   const page = useRef<HTMLDivElement>(null)
+  const [category, setCategory] = useState<Category>('general')
 
   // The keys go to this page when it opens, and Escape goes back to the project.
   useEffect(() => {
@@ -52,59 +58,99 @@ export default function Settings() {
           {model.file ? 'Back to project' : 'Back'}
         </button>
         <div className="section-label">Settings</div>
-        <div className="settings-category" aria-current="page">Appearance</div>
+        {CATEGORIES.map((c) => (
+          <button key={c.id} className="settings-category" aria-current={c.id === category ? 'page' : undefined} onClick={() => setCategory(c.id)}>{c.label}</button>
+        ))}
       </nav>
       <main className="settings-main">
-        <h1>Appearance</h1>
-        <div className="settings-columns">
-          <div className="settings-options">
-            <section>
-              <div className="section-label">Mode</div>
-              <div className="segmented" role="group" aria-label="Mode">
-                {MODES.map((m) => (
-                  <button key={m.id} aria-pressed={m.id === mode} onClick={() => setMode(m.id)} {...hover({ mode: m.id })}>{m.label}</button>
-                ))}
-              </div>
-            </section>
-            <section>
-              <div className="section-label">Theme<span>{themeName(environment, accent)}</span></div>
-              <div className="option-grid presets" role="group" aria-label="Theme">
-                {PRESETS.map((p) => (
-                  <Option key={`${p.environment}-${p.accent}`} selected={presetOf(environment, accent)?.environment === p.environment && presetOf(environment, accent)?.accent === p.accent} name={pairName(p.environment, p.accent)} onSelect={() => setPair(p.environment, p.accent)} {...hover({ environment: p.environment, accent: p.accent })}>
-                    <ThemeChip environment={p.environment} accent={p.accent} mode={now} />
-                  </Option>
-                ))}
-              </div>
-            </section>
-            <section>
-              <div className="section-label">Environment</div>
-              <div className="option-grid" role="group" aria-label="Environment">
-                {ENVIRONMENTS.map((e) => (
-                  <Option key={e.id} selected={e.id === environment} name={e.name} onSelect={() => setEnvironment(e.id)} {...hover({ environment: e.id })}>
-                    <i className="swatch" style={{ background: `linear-gradient(135deg, ${e[now].page} 50%, ${e[now].raised} 50%)` }} />
-                  </Option>
-                ))}
-              </div>
-            </section>
-            <section>
-              <div className="section-label">Accent</div>
-              <div className="option-grid" role="group" aria-label="Accent">
-                {ACCENTS.map((a) => (
-                  <Option key={a.id} selected={a.id === accent} name={a.name} onSelect={() => setAccent(a.id)} {...hover({ accent: a.id })}>
-                    <i className="swatch" style={{ background: a[now].primary }} />
-                  </Option>
-                ))}
-              </div>
-            </section>
+        <h1>{CATEGORIES.find((c) => c.id === category)?.label}</h1>
+        {category === 'general' ? <General /> : (
+          <div className="settings-columns">
+            <div className="settings-options">
+              <section>
+                <div className="section-label">Mode</div>
+                <div className="segmented" role="group" aria-label="Mode">
+                  {MODES.map((m) => (
+                    <button key={m.id} aria-pressed={m.id === mode} onClick={() => setMode(m.id)} {...hover({ mode: m.id })}>{m.label}</button>
+                  ))}
+                </div>
+              </section>
+              <section>
+                <div className="section-label">Theme<span>{themeName(environment, accent)}</span></div>
+                <div className="option-grid presets" role="group" aria-label="Theme">
+                  {PRESETS.map((p) => (
+                    <Option key={`${p.environment}-${p.accent}`} selected={presetOf(environment, accent)?.environment === p.environment && presetOf(environment, accent)?.accent === p.accent} name={pairName(p.environment, p.accent)} onSelect={() => setPair(p.environment, p.accent)} {...hover({ environment: p.environment, accent: p.accent })}>
+                      <ThemeChip environment={p.environment} accent={p.accent} mode={now} />
+                    </Option>
+                  ))}
+                </div>
+              </section>
+              <section>
+                <div className="section-label">Environment</div>
+                <div className="option-grid" role="group" aria-label="Environment">
+                  {ENVIRONMENTS.map((e) => (
+                    <Option key={e.id} selected={e.id === environment} name={e.name} onSelect={() => setEnvironment(e.id)} {...hover({ environment: e.id })}>
+                      <i className="swatch" style={{ background: `linear-gradient(135deg, ${e[now].page} 50%, ${e[now].raised} 50%)` }} />
+                    </Option>
+                  ))}
+                </div>
+              </section>
+              <section>
+                <div className="section-label">Accent</div>
+                <div className="option-grid" role="group" aria-label="Accent">
+                  {ACCENTS.map((a) => (
+                    <Option key={a.id} selected={a.id === accent} name={a.name} onSelect={() => setAccent(a.id)} {...hover({ accent: a.id })}>
+                      <i className="swatch" style={{ background: a[now].primary }} />
+                    </Option>
+                  ))}
+                </div>
+              </section>
+            </div>
+            <aside className="settings-preview" aria-label="Preview">
+              <div className="section-label">Preview<span>{pairName(shown.environment, shown.accent)}</span></div>
+              <AppearancePreview environment={shown.environment} accent={shown.accent} mode={resolveMode(shown.mode, systemDark)} />
+            </aside>
           </div>
-          <aside className="settings-preview" aria-label="Preview">
-            <div className="section-label">Preview<span>{pairName(shown.environment, shown.accent)}</span></div>
-            <AppearancePreview environment={shown.environment} accent={shown.accent} mode={resolveMode(shown.mode, systemDark)} />
-          </aside>
-        </div>
+        )}
       </main>
     </div>
   )
+}
+
+// The first page: the version and project page, and the licences of the software Aekumi is built with.
+function General() {
+  return (
+    <div className="settings-general">
+      <section>
+        <div className="section-label">About</div>
+        <div className="about-name">Aekumi <span>{__APP_VERSION__}</span></div>
+        <Link url={WEBSITE}>{WEBSITE.replace('https://', '')}</Link>
+      </section>
+      <section>
+        <div className="section-label">Licences</div>
+        <div className="licences">
+          {LIBRARIES.map((l) => (
+            <details key={l.name} className="licence">
+              <summary><ChevronRightIcon /><b>{l.name}</b><span>{l.purpose}</span><i>{l.licence}</i></summary>
+              <div className="licence-detail">
+                <span>{l.copyright}</span>
+                <Link url={l.website}>{l.website.replace('https://', '')}</Link>
+              </div>
+            </details>
+          ))}
+          <details className="licence notices">
+            <summary><DocumentIcon /><b>Full licence notices</b><ChevronRightIcon /></summary>
+            <pre>{notices}</pre>
+          </details>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+// A link that opens in the browser, through the app, which only opens the addresses it knows.
+function Link({ url, children }: { url: string; children: React.ReactNode }) {
+  return <button className="settings-link" onClick={() => window.aekumi.link(url)}>{children}</button>
 }
 
 type OptionProps = { selected: boolean; name: string; onSelect: () => void; children: React.ReactNode } & React.HTMLAttributes<HTMLButtonElement>

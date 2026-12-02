@@ -372,11 +372,6 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
   appearance: none;
 }
 
-.react-flow__attribution {
-  background: none;
-  color: var(--text-faint);
-}
-
 
 /* =========================
    Class Node

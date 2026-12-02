@@ -78,6 +78,12 @@ export const ChevronDownIcon = ({ size }: Props) => (
   </Icon>
 )
 
+export const DocumentIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5" />
+  </Icon>
+)
+
 export const DashedLineIcon = ({ size }: Props) => (
   <Icon size={size}>
     <path d="M3 12h4M10 12h4M17 12h4" />

@@ -1008,6 +1008,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
       <Picture.Provider value={canvas}>
         <ReactFlow
           ref={frame}
+          proOptions={{ hideAttribution: true }}
           nodes={nodes}
           edges={[]}
           nodeTypes={nodeTypes}

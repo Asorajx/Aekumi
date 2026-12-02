@@ -740,6 +740,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
       <ConnectingContext.Provider value={setConnecting}>
       <ReactFlow
         ref={frame}
+        proOptions={{ hideAttribution: true }}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}

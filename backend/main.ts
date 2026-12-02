@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,6 +9,7 @@ import type { ActionId } from '../shared/actions'
 import type { DialogRequest } from '../shared/dialog'
 import { isStaleLock } from '../shared/lock'
 import { pushRecent } from '../shared/recent'
+import { isKnownLink } from '../shared/licences'
 import { hasWork, leftovers } from '../shared/recovery'
 import type { Op, Snapshot } from '../shared/schema'
 
@@ -339,6 +340,9 @@ ipcMain.handle('app:action', (_, id: ActionId) => actions[id]?.())
 ipcMain.handle('app:titlebar', (_, color: string, symbolColor: string) => {
   win?.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_HEIGHT })
 })
+
+// Opens a page of the project or of a library in the browser. Any other address is ignored.
+ipcMain.handle('app:link', (_, url: string) => (isKnownLink(url) ? shell.openExternal(url) : undefined))
 
 // The UI asks for this once on load, to pick up a file given on the command line.
 ipcMain.handle('project:initial', () => {
