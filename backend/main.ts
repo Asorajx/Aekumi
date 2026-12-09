@@ -249,10 +249,14 @@ async function openFile(file: string) {
   try {
     send(start(file, false))
   } catch (e) {
-    forgetRecent(file)
     send(null)
-    await ask({ title: 'Cannot open project', detail: (e as Error).message, buttons: ['OK'], primary: 0, cancel: 0 })
+    await cannotOpen(file, e)
   }
+}
+
+async function cannotOpen(file: string, error: unknown) {
+  forgetRecent(file)
+  await ask({ title: 'Cannot open project', detail: (error as Error).message, buttons: ['OK'], primary: 0, cancel: 0 })
 }
 
 async function closeProject() {
@@ -356,7 +360,13 @@ ipcMain.handle('app:link', (_, url: string) => (isKnownLink(url) ? shell.openExt
 ipcMain.handle('project:initial', () => {
   rendererReady = true // The page has started, so it can show questions.
   const file = process.argv.find((a) => a.endsWith('.aekumi'))
-  return file ? start(path.resolve(file), !fs.existsSync(file)) : null
+  if (!file) return null
+  try {
+    return start(path.resolve(file), !fs.existsSync(file))
+  } catch (e) {
+    void cannotOpen(file, e)
+    return null
+  }
 })
 
 // One command can be several changes, so they are saved together or not at all.

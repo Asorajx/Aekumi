@@ -1673,41 +1673,6 @@ section('sequence', [], async () => {
   assert.equal(sent[0].operationId, operations[0].id)
   sequenceDb.close()
 
-  // A project made before fragments (version 7) opens, keeps its messages and bars, has no fragments, and is upgraded with a backup.
-  const v7File = path.join(os.tmpdir(), `aekumi-v7-${Date.now()}.aekumi`)
-  fs.copyFileSync(sequenceFile, v7File)
-  const made = new Database(v7File)
-  made.exec('ALTER TABLE diagram DROP COLUMN fragments')
-  made.prepare("UPDATE meta SET value = '7' WHERE key = 'schema_version'").run()
-  const v7Diagram = made.prepare("SELECT messages, bars FROM diagram WHERE type = 'sequence'").get()
-  made.close()
-  app = await _electron.launch({ executablePath: String(electronPath), args: ['.', v7File, settingsFlag] })
-  page = await app.firstWindow()
-  await page.locator('.sidebar').getByRole('button', { name: /^Sequence \d+$/ }).click()
-  await page.locator('.seq-message').first().waitFor({ state: 'attached' })
-  assert.equal(await page.locator('.seq-message').count(), 2, 'the messages of an old project should be there')
-  assert.equal(await page.locator('.seq-fragment').count(), 0, 'an old project has no fragments')
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Fragment', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Loop', exact: true }).click()
-  await page.keyboard.press('Escape')
-  await eventually(async () => (await page.locator('.seq-fragment').count()) === 1, 'a fragment can be added to an old project')
-  await app.close()
-  const upgradedV7 = new Database(v7File, { readonly: true })
-  assert.equal(upgradedV7.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '8')
-  const upgradedDiagram = upgradedV7.prepare("SELECT messages, bars, fragments FROM diagram WHERE type = 'sequence'").get()
-  // A fragment was added to it, which saves the diagram again, so the text may be written in another order but must say the same.
-  assert.deepEqual(JSON.parse(upgradedDiagram.messages), JSON.parse(v7Diagram.messages), 'the messages should be kept as they were')
-  assert.deepEqual(JSON.parse(upgradedDiagram.bars), JSON.parse(v7Diagram.bars), 'the bars should be kept as they were')
-  assert.equal(JSON.parse(upgradedDiagram.fragments).length, 1)
-  upgradedV7.close()
-  assert.ok(fs.existsSync(`${v7File}.v7.bak`), 'the old file should be kept as a backup')
-  const backup = new Database(`${v7File}.v7.bak`, { readonly: true })
-  assert.equal(backup.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '7', 'the backup should be the old version')
-  assert.ok(!backup.prepare('PRAGMA table_info(diagram)').all().some((c) => c.name === 'fragments'))
-  backup.close()
-  for (const f of [v7File, `${v7File}.v7.bak`]) fs.rmSync(f, { force: true })
-
   fs.rmSync(sequenceFile)
 })
 
@@ -4254,55 +4219,44 @@ section('appearance', [], async () => {
 })
 
 section('migration', [], async () => {
-  // Migration: a version 1 project (no task tables) opens, upgrades and keeps a backup.
-  const legacy = path.join(os.tmpdir(), `aekumi-legacy-${Date.now()}.aekumi`)
-  const old = new Database(legacy)
-  old.exec(`
-  CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-  CREATE TABLE element (id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', parent_id TEXT REFERENCES element(id) ON DELETE SET NULL, properties TEXT NOT NULL DEFAULT '{}');
-  CREATE TABLE relationship (id TEXT PRIMARY KEY, type TEXT NOT NULL, from_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE, to_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE, properties TEXT NOT NULL DEFAULT '{}');
-  CREATE TABLE diagram (id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL);
-  CREATE TABLE diagram_node (diagram_id TEXT NOT NULL REFERENCES diagram(id) ON DELETE CASCADE, element_id TEXT NOT NULL REFERENCES element(id) ON DELETE CASCADE, x REAL NOT NULL, y REAL NOT NULL, PRIMARY KEY (diagram_id, element_id));
-  INSERT INTO meta VALUES ('schema_version', '1');
-  INSERT INTO diagram VALUES ('d1', 'class', 'Diagram 1');
-  INSERT INTO element (id, type, name, properties) VALUES ('e1', 'class', 'Legacy', '{"attributes":[]}');
-  INSERT INTO element (id, type, name, properties) VALUES ('e2', 'class', 'Second', '{"attributes":[]}');
-  INSERT INTO relationship VALUES ('r1', 'association', 'e1', 'e2', '{"dashed":true,"elbowAt":0.3,"fromAnchor":null,"toAnchor":{"side":"left","offset":0.5}}');
-  INSERT INTO diagram VALUES ('d2', 'class', 'Diagram 2');
-  INSERT INTO diagram_node VALUES ('d1', 'e1', 40, 40);
-  INSERT INTO diagram_node VALUES ('d1', 'e2', 400, 40);
-  INSERT INTO diagram_node VALUES ('d2', 'e1', 40, 40);
-  INSERT INTO diagram_node VALUES ('d2', 'e2', 400, 200);
-`)
-  old.close()
+  // Version 8 is the first supported version. A project made before it, or by a newer version, is refused with a message and left as it was,
+  // and one at version 8 opens.
+  const made = (version) => {
+    const file = path.join(os.tmpdir(), `aekumi-version-${version}-${Date.now()}.aekumi`)
+    const db = new Database(file)
+    db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    db.prepare("INSERT INTO meta VALUES ('schema_version', ?)").run(String(version))
+    db.close()
+    return file
+  }
+  for (const [version, words] of [[7, /before the first release/], [99, /newer version/]]) {
+    const file = made(version)
+    app = await _electron.launch({ executablePath: String(electronPath), args: ['.', file, settingsFlag] })
+    page = await app.firstWindow()
+    const dialog = page.getByRole('alertdialog', { name: 'Cannot open project' })
+    await dialog.waitFor()
+    assert.match(await dialog.innerText(), words, `a version ${version} project should say why it is refused`)
+    await dialog.getByRole('button', { name: 'OK' }).click()
+    await page.getByRole('button', { name: 'New project' }).waitFor()
+    await app.close()
+    const kept = new Database(file, { readonly: true })
+    assert.equal(kept.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, String(version), 'a refused project should be left as it was')
+    kept.close()
+    assert.equal(fs.existsSync(`${file}.v${version}.bak`), false, 'a refused project should get no backup')
+    fs.rmSync(file)
+  }
 
-
-  app = await _electron.launch({ executablePath: String(electronPath), args: ['.', legacy, settingsFlag] })
+  // A project made by this version opens, with no upgrade and no backup.
+  const current = path.join(os.tmpdir(), `aekumi-current-${Date.now()}.aekumi`)
+  app = await _electron.launch({ executablePath: String(electronPath), args: ['.', current, settingsFlag] })
   page = await app.firstWindow()
-  await page.locator('.class-node').getByText('Legacy').waitFor()
-  // The line was dashed before the upgrade, and it still is.
-  await page.locator('.react-flow__edge-path').first().waitFor({ state: 'attached' })
-  await eventually(async () => (await page.locator('.react-flow__edge-path').first().evaluate((el) => el.style.strokeDasharray)) !== '', 'a line that was dashed should still be dashed after the upgrade')
-  await page.getByRole('button', { name: 'Board', exact: true }).click()
-  await page.getByRole('button', { name: 'Add task to Backlog' }).click()
-  await page.getByRole('region', { name: 'Backlog' }).getByRole('button', { name: /New task/ }).waitFor()
+  await page.locator('.sidebar').waitFor()
   await app.close()
-
-  assert.equal(fs.existsSync(`${legacy}.v1.bak`), true, 'backup of the old file should exist')
-  const upgraded = new Database(legacy, { readonly: true })
-  assert.equal(upgraded.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '8')
-  // How the line looked moved to each diagram that shows both of its ends, and the relationship kept only what it means.
-  const migrated = upgraded.prepare('SELECT diagram_id, properties FROM diagram_relationship ORDER BY diagram_id').all()
-  assert.deepEqual(migrated.map((r) => r.diagram_id), ['d1', 'd2'])
-  for (const row of migrated) assert.deepEqual(JSON.parse(row.properties), { dashed: true, elbowAt: 0.3, toAnchor: { side: 'left', offset: 0.5 } })
-  assert.equal(upgraded.prepare("SELECT properties FROM relationship WHERE id = 'r1'").get().properties, '{}')
-  assert.ok(upgraded.prepare('PRAGMA table_info(diagram)').all().some((c) => c.name === 'source_id'), 'a diagram should be able to follow another')
-  assert.ok(upgraded.prepare('PRAGMA table_info(diagram)').all().some((c) => c.name === 'messages'), 'a sequence diagram should be able to keep its messages')
-  assert.ok(upgraded.prepare('PRAGMA table_info(diagram)').all().some((c) => c.name === 'fragments'), 'a sequence diagram should be able to keep its fragments')
-  assert.ok(upgraded.prepare('PRAGMA table_info(diagram_node)').all().some((c) => c.name === 'width'), 'boxes should be able to have a size')
-  assert.equal(upgraded.prepare('SELECT COUNT(*) AS n FROM task').get().n, 1)
-  upgraded.close()
-  for (const f of [legacy, `${legacy}.v1.bak`]) fs.rmSync(f)
+  const db = new Database(current, { readonly: true })
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '8')
+  db.close()
+  assert.equal(fs.existsSync(`${current}.v8.bak`), false)
+  fs.rmSync(current)
 })
 
 section('shell', ['quick'], async () => {

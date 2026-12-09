@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import Database from 'better-sqlite3'
-import { splitLooks } from '../shared/lineLooks'
 import { lockText } from '../shared/lock'
 import { Bar, DiagramLine, Element, Fragment, Message, Relationship, Task } from '../shared/schema'
 import type { Diagram, DiagramType, Op, Snapshot } from '../shared/schema'
@@ -49,35 +48,10 @@ const LINE_SCHEMA = `
   );
 `
 
-// Each entry upgrades a project to that version. New projects get the latest schema directly.
-// A box with no width or height fits its content.
-const MIGRATIONS: Record<number, string | ((db: Database.Database) => void)> = {
-  2: TASK_SCHEMA,
-  3: 'ALTER TABLE diagram_node ADD COLUMN width REAL; ALTER TABLE diagram_node ADD COLUMN height REAL;',
-  // A diagram can follow another one, and remembers the suggestions that were dismissed.
-  4: "ALTER TABLE diagram ADD COLUMN source_id TEXT; ALTER TABLE diagram ADD COLUMN dismissed TEXT NOT NULL DEFAULT '[]';",
-  // A sequence diagram keeps its messages, in order.
-  5: "ALTER TABLE diagram ADD COLUMN messages TEXT NOT NULL DEFAULT '[]';",
-  // A sequence diagram keeps the bars on its lifelines.
-  6: "ALTER TABLE diagram ADD COLUMN bars TEXT NOT NULL DEFAULT '[]';",
-  // How a line looks belongs to each diagram that shows it, not to the relationship. Every look that was on a relationship is
-  // copied to each diagram that shows both of its ends, so every diagram opens drawn as it was.
-  7: (db) => {
-    db.exec(LINE_SCHEMA)
-    const rows = (db.prepare('SELECT id, from_id, to_id, properties FROM relationship').all() as { id: string; from_id: string; to_id: string; properties: string }[]).map((r) => ({
-      id: r.id, from: r.from_id, to: r.to_id, properties: JSON.parse(r.properties) as Record<string, unknown>,
-    }))
-    const membership: Record<string, string[]> = {}
-    for (const n of db.prepare('SELECT diagram_id, element_id FROM diagram_node').all() as { diagram_id: string; element_id: string }[]) (membership[n.diagram_id] ??= []).push(n.element_id)
-    const { lines, rest } = splitLooks(rows, membership)
-    const insert = db.prepare('INSERT INTO diagram_relationship (diagram_id, relationship_id, properties) VALUES (?, ?, ?)')
-    for (const l of lines) insert.run(l.diagramId, l.relationshipId, JSON.stringify(l.look))
-    const update = db.prepare('UPDATE relationship SET properties = ? WHERE id = ?')
-    for (const [id, properties] of Object.entries(rest)) update.run(JSON.stringify(properties), id)
-  },
-  // A sequence diagram keeps its fragments: alt, loop and opt boxes. Diagrams made before have none.
-  8: "ALTER TABLE diagram ADD COLUMN fragments TEXT NOT NULL DEFAULT '[]';",
-}
+// Version 8 is the first version that is supported. A project made before it is refused. Each entry upgrades a project to that
+// version, and a new project gets the latest schema directly.
+const FIRST_VERSION = 8
+const MIGRATIONS: Record<number, string | ((db: Database.Database) => void)> = {}
 
 const SCHEMA = `
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -116,7 +90,14 @@ export function openProject(file: string) {
   const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined
   if (!row) throw new Error('Not an Aekumi project')
   const version = Number(row.value)
-  if (version > SCHEMA_VERSION) throw new Error('Project was made by a newer version')
+  if (version > SCHEMA_VERSION) {
+    db.close()
+    throw new Error('Project was made by a newer version')
+  }
+  if (version < FIRST_VERSION) {
+    db.close()
+    throw new Error('Project was made by a version from before the first release, which cannot open it')
+  }
 
   if (version < SCHEMA_VERSION) {
     // Keep a copy of the old file first, in case the upgrade goes wrong.
