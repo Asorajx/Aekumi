@@ -52,7 +52,7 @@ The **Palette** panel lists what can be added to the open diagram, the same as u
 
 ## Diagrams
 
-Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture diagram** or a **Use case diagram** or a **Sequence diagram**. Double-click a diagram's name in the sidebar to rename it. Press Enter or click away to save, or Escape to keep the old name. Right-click a diagram's name in the sidebar to rename it or delete it. An element is renamed the same way: double-click its name in the sidebar, or right-click it and choose **Rename**. A blank name is not saved. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
+Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture diagram** or a **Use case diagram**, a **Sequence diagram** or a **Wireframe**. Double-click a diagram's name in the sidebar to rename it. Press Enter or click away to save, or Escape to keep the old name. Right-click a diagram's name in the sidebar to rename it or delete it. An element is renamed the same way: double-click its name in the sidebar, or right-click it and choose **Rename**. A blank name is not saved. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
 
 ### Class diagram
 
@@ -117,6 +117,26 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
 - The page and the controllers are the classes that were accepted for the use case diagram. A class that is not there yet is made, so the class diagram fills in too, with the calls as operations of the classes that receive them. Only the first actor is used.
 - Edit it like any sequence diagram. **Undo** takes back the whole diagram, with any classes it made.
 
+### Wireframe diagram
+
+A wireframe shows what each screen of an app has and what each part does, and not how it looks. It is made of screens, and a screen is made of parts such as buttons, inputs, cards and tables.
+
+- **Add** has a list for each group of parts: **Layout**, **Inputs**, **Data display**, **Navigation** and **Feedback**. Right-click empty space to add one at that spot, or add one from the **Palette**. A part added without a spot lands in view.
+- A **Screen** is a frame with a title bar that shows its name and its device. The part's **Device** is **Desktop**, **Tablet** or **Mobile**, and choosing one gives the screen that size. One wireframe can have several screens, side by side.
+- Parts go inside each other. A part dropped on a screen, card, container, modal or navbar goes inside it, and moving one out of it takes it out. Dragging a part that has others inside it carries them with it. Deleting it deletes what is inside it, and **Undo** brings all of it back. A screen is never inside another part.
+- Double-click a part, or click it when it is picked, to type its text. A part that has no text, such as a divider, has nothing to type.
+- While you drag a part, thin lines show where its edges or middle line up with the other parts around it.
+- Select a part to see it in **Properties**. **Type** can be typed in: the types are listed when you click it, and typing narrows them. Choosing another type changes the part and keeps what it can keep. The panel then shows what that type has: **Text**, **Items** (one per line), **Device**, **Required**, **Checked**, **Disabled**, **Validation**, and **Layout** with **Align**, **Gap** and **Padding**, which say how the parts inside it are put in order. Every part also has **Model element**, **Note**, **Locked** and **Hidden**. A locked part cannot be moved, and a hidden part is drawn faint.
+- **Model element** points a part at an element that is already in the project, such as a class or an architecture screen, without copying it. If that element is deleted, the part shows **Missing**.
+- **Events** say what a part does. Each has **Event** (click, change, submit or load), **Action** and **Target**. **Navigate** goes to a screen, **Open** and **Close** show and hide a modal, and **Show** and **Hide** do the same for any part. **Note** has no target and says in words what happens. **Go to** jumps to the target. A part with an event shows a small arrow.
+- Right-click a part for **Edit**, **Copy**, **Bring to front**, **Send to back**, **Arrange parts**, **Zoom to screen** and **Delete**. **Bring to front** and **Send to back** change how it is drawn among the parts that share its parent.
+- **Add** > **Pattern** adds a group of parts as one step: **Login form**, **Contact form**, **Page header** or **Table with actions**. They are ordinary parts, so change them as you like.
+- **Arrange parts** puts the parts inside the picked part in order again, one under the other or side by side as its layout says, and keeps their sizes. The part grows if they need more room.
+- **Zoom to screen** fits the whole screen of the picked part into the view. A picked screen stays under its own parts.
+- **Pan**, the hand at the bottom right, moves the view when you drag anywhere, even on a screen. It is on until you click it again. Holding **Space** does the same while it is down.
+- **Present**, the monitor at the bottom right, shows one screen on its own, full screen, with everything else hidden. It shows the screen of the picked part, or the one nearest the middle of the view. Click a part that has a click event to follow it: **Navigate** goes to that screen, even on another wireframe, and a modal appears when something opens it. **Escape** ends it and puts the view back as it was.
+- A wireframe is in the template like other diagrams (see Templates). A template can leave out the places and sizes of parts, and Aekumi puts them in order without overlap.
+
 ### Lines on more than one diagram
 
 - A relationship is one thing in the project, but each diagram draws it its own way. Moving a bend, choosing where a line leaves a box, or making it dashed or thicker on one diagram does not change how another diagram that shows it draws the line. Changing the kind of a line, or moving one end to another class, changes it everywhere.
@@ -134,7 +154,7 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
 - Click an element to select it. Hold **Shift** and click to select several, or drag across empty space to select everything inside the box.
 - Drag an element to move it. When several are selected, they move together.
 - Select an element and drag one of its eight handles (the corners and the middle of each side), or any edge, to resize it like a window. It cannot be made smaller than 160 wide or smaller than its content, and it grows by itself when its content needs more room. **Undo** puts the old size back.
-- To move around the canvas, hold **Ctrl** and drag on empty space. The mouse wheel zooms.
+- To move around the canvas, hold **Ctrl** and drag on empty space, or hold **Space** and drag anywhere. The **Pan** button at the bottom right does the same until it is clicked again. The mouse wheel zooms.
 - The **Add** list also shows elements you already made on another diagram. It is the same element, so changing its name or details changes it everywhere.
 - Select one or more elements and press **Ctrl+C**, then **Ctrl+V** to paste new copies, named "... copy". Connections between the copied elements are copied too. Copies are new elements, not the same one shown again. They can be pasted into another diagram too, and **Paste** in the right-click menu on empty space puts them where you click.
 - **Ctrl+A** picks everything on the diagram. **Ctrl+D** makes copies next to the picked elements. **Ctrl+X** takes the picked elements off the diagram, and **Ctrl+V** puts the same elements back, on this diagram or another, instead of making copies. What was cut stays on the clipboard until it has been put somewhere. **Paste as reference** (Ctrl+Shift+V, or right-click empty space) puts the same elements, not copies, from anything that was copied. Elements that are already on the diagram are left out. An element that is on no diagram stays in the model, can be put back with **Add** and the name of the element, and keeps its tasks.
@@ -207,6 +227,7 @@ A template is a project, a diagram or an element written as text (JSON), so it c
 - **Apply** makes the accepted changes and what is new as one step, so one **Undo** takes all of it back. If the project changes after a review, the review has to be made again. The panel keeps changed text until you apply or discard it, even when you pick something else.
 - A template cannot change the kind of an element, the kind or the ends of a connection, or the ends and order of messages that are there. The text and the kind of a message that is there can change. Fragments, tasks, line styles and positions are not in a template.
 - **File > Export as template** saves the project as a template file.
+- A wireframe is written as its screens, with the parts inside each screen, and its template is version 2. Parts have an `id` once they are in the project, and a `key` where an event goes to them. A place in the template is from the part it is inside. Leave out the places and sizes of new parts and Aekumi puts them in order without overlap, and a place or size that is given is kept. **Copy AI guide** copies the part of the guide for what is open: a wireframe, the other diagrams, or all of them for the project. What a template changes on a part that is there is listed one by one in the review, and a part cannot change its type or move into another part by a template. Notes on a wireframe are not in a template.
 
 
 ## Exporting
@@ -232,7 +253,7 @@ A template is a project, a diagram or an element written as text (JSON), so it c
 | Close project | Ctrl+W |
 | Undo | Ctrl+Z |
 | Redo | Ctrl+Y or Ctrl+Shift+Z |
-| Move around the canvas | Ctrl + drag |
+| Move around the canvas | Ctrl + drag, or Space + drag |
 | Select several elements | Shift + click, or drag a box |
 | Rename the selected element | F2 |
 | Next or previous attribute | Tab or Shift+Tab |
