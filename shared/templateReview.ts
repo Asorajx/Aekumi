@@ -1,7 +1,10 @@
 import { formatAttribute, formatOperation, labelOf } from './memberText'
-import type { NoteStyle, Visibility } from './schema'
+import type { NoteStyle, Visibility, WireProps } from './schema'
 import type { Problem, Template, TemplateSource } from './template'
 import { checkTemplate, identityOf, referencesOf } from './templateCheck'
+import { changedProps, changedRect, planWireframes } from './templateWire'
+import type { Rect } from './templateWire'
+import { WIRE } from './wireKinds'
 
 
 /* =========================
@@ -32,12 +35,13 @@ export type Update =
   | (Common & { kind: 'diagram'; id: string; patch: { name: string } })
   | (Common & { kind: 'note'; id: string; patch: { text?: string; style?: NoteStyle } })
   | (Common & { kind: 'message'; id: string; diagramId: string; patch: { text?: string; messageKind?: 'call' | 'async' | 'return' } })
+  | (Common & { kind: 'part'; id: string; diagramId: string; patch: { props?: WireProps; rect?: Rect } })
 
-export type Additions = { lines: string[]; elements: number; relationships: number; diagrams: number; notes: number; messages: number; placements: number }
+export type Additions = { lines: string[]; elements: number; relationships: number; diagrams: number; notes: number; messages: number; placements: number; parts: number }
 
 export type Review = { problems: Problem[]; warnings: Problem[]; updates: Update[]; additions: Additions }
 
-const noAdditions = (): Additions => ({ lines: [], elements: 0, relationships: 0, diagrams: 0, notes: 0, messages: 0, placements: 0 })
+const noAdditions = (): Additions => ({ lines: [], elements: 0, relationships: 0, diagrams: 0, notes: 0, messages: 0, placements: 0, parts: 0 })
 const kind = (type: string) => type.replace('_', ' ')
 const plural = (n: number, noun: string) => (n === 1 ? `1 ${noun}` : `${n} ${noun}s`)
 const quote = (text: string) => `"${text}"`
@@ -139,7 +143,32 @@ export function reviewTemplate(template: Template, state: ReviewState): Review {
   }
 
   // Diagrams
+  const parts = planWireframes(template.diagrams, state, (r) => identityOf(resolve(r)) ?? r)
+  template.diagrams.forEach((d, di) => {
+    if (d.type !== 'wireframe') return
+    const mine = parts.filter((p) => p.diagram === di)
+    if (d.id === undefined) {
+      add(`wireframe ${d.name} (${plural(mine.length, 'part')})`, 'diagrams')
+      additions.parts += mine.length
+      return
+    }
+    const old = diagrams.get(d.id)!
+    if (d.name !== old.name) updates.push({ key: `diagram:${d.id}`, kind: 'diagram', id: d.id, title: `wireframe ${old.name}`, lines: [change('name', old.name, d.name)], impact: [], patch: { name: d.name } })
+    for (const p of mine) {
+      const label = `${WIRE[p.props.kind].label.toLowerCase()}${p.props.text ? ` ${quote(p.props.text)}` : ''}`
+      if (!p.id) { add(`add a ${label} to ${old.name}`, 'parts'); continue }
+      const lines: string[] = []
+      const was = p.wasProps!
+      for (const f of p.changes) {
+        lines.push(typeof p.props[f] === 'string' || typeof was[f] === 'string' ? change(f, String(was[f] ?? ''), String(p.props[f] ?? '')) : `${f} changed`)
+      }
+      if (changedRect(p)) lines.push(`place: ${p.was!.x}, ${p.was!.y}, ${p.was!.width} × ${p.was!.height} → ${p.rect.x}, ${p.rect.y}, ${p.rect.width} × ${p.rect.height}`)
+      if (lines.length > 0) updates.push({ key: `part:${p.id}`, kind: 'part', id: p.id, diagramId: old.id, title: `${label} on ${old.name}`, lines, impact: [], patch: { ...(changedProps(p) ? { props: p.props } : {}), ...(changedRect(p) ? { rect: p.rect } : {}) } })
+    }
+  })
+
   for (const d of template.diagrams) {
+    if (d.type === 'wireframe') continue
     const list = d.type === 'sequence' ? d.lifelines : d.elements
     if (d.id === undefined) {
       if (d.type === 'sequence') add(`sequence diagram ${d.name} (${plural(d.lifelines.length, 'lifeline')}, ${plural(d.messages.length, 'message')})`, 'diagrams')

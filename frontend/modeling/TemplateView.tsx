@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { parseTemplate, toTemplate } from '../../shared/template'
 import type { Problem, Template, TemplateScope } from '../../shared/template'
 import { templateGuide } from '../../shared/templateGuide'
+import type { GuideKind } from '../../shared/templateGuide'
 import { reviewTemplate } from '../../shared/templateReview'
 import type { Review } from '../../shared/templateReview'
 import { copyText } from '../core/copyText'
@@ -57,6 +58,8 @@ export default function TemplateView({ scope, onBusy }: { scope: TemplateScope; 
   const [reviewed, setReviewed] = useState<Reviewed | null>(null)
   const [problems, setProblems] = useState<Problem[]>([])
   const text = draft ?? live
+  // The guide is for what the template is about: the diagram that is open, or everything for the project.
+  const guideFor: GuideKind = scope.kind === 'project' ? 'all' : scope.kind === 'diagram' && model.diagrams[scope.id]?.type === 'wireframe' ? 'wireframe' : 'model'
   useEffect(() => {
     onBusy(draft !== null)
     return () => onBusy(false)
@@ -117,7 +120,7 @@ export default function TemplateView({ scope, onBusy }: { scope: TemplateScope; 
         {draft === null ? (
           <>
             <button className="button" onClick={() => copy('template', text)}>Copy</button>
-            <button className="button" onClick={() => copy('guide', templateGuide())}>Copy AI guide</button>
+            <button className="button" onClick={() => copy('guide', templateGuide(guideFor))}>Copy AI guide</button>
 
           </>
         ) : (

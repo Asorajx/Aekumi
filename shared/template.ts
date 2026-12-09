@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { labelOf } from './memberText'
 import { ARCH_TYPES, ArchProps, Attribute, ClassProps, NOTE_STYLES, Operation, RELATIONSHIP_TYPES, Relationship, USE_CASE_TYPES, isOwned } from './schema'
 import type { Diagram, Element } from './schema'
+import { partKeys, TemplateWireframe, writeWireframe } from './templateWire'
 
 
 /* =========================
@@ -14,7 +15,8 @@ import type { Diagram, Element } from './schema'
 // no id is new. A field that is left out is not changed, and a field that is empty is cleared.
 
 export const TEMPLATE_FORMAT = 'aekumi-template'
-export const TEMPLATE_VERSION = 1
+// The newest version that is read. A template that has no wireframe is written as version 1, so it is read by older versions too.
+export const TEMPLATE_VERSION = 2
 
 // The most that is read, so a template that is far too large is refused before it is looked at.
 export const MAX_TEXT = 500_000
@@ -64,11 +66,12 @@ export const TemplateDiagram = z.discriminatedUnion('type', [
   boxes('architecture'),
   boxes('usecase'),
   z.object({ ...diagramBase, type: z.literal('sequence'), lifelines: z.array(ref.min(1)).max(MAX.items).default([]), messages: z.array(TemplateMessage).max(MAX.items).default([]) }).strict(),
+  TemplateWireframe,
 ])
 
 export const TemplateSchema = z.object({
   format: z.literal(TEMPLATE_FORMAT),
-  version: z.literal(TEMPLATE_VERSION),
+  version: z.union([z.literal(1), z.literal(2)]),
   elements: z.array(TemplateElement).max(MAX.elements).default([]),
   relationships: z.array(TemplateRelationship).max(MAX.relationships).default([]),
   diagrams: z.array(TemplateDiagram).max(MAX.diagrams).default([]),
@@ -124,11 +127,9 @@ export function toTemplate(source: TemplateSource, scope: TemplateScope): Writte
   // The lifelines of a sequence diagram are in the order across the page, and the boxes of the others in the order they are drawn in.
   const inOrder = (d: Diagram) => (d.type === 'sequence' ? [...d.nodes].sort((a, b) => a.x - b.x) : d.nodes)
   const onDiagram = (d: Diagram) => inOrder(d).map((n) => byId.get(n.elementId)).filter((e): e is Element => !!e && !isOwned(e))
-  // Wireframes are not in a template yet.
-  const wireless = source.diagrams.filter((d) => d.type !== 'wireframe')
   const chosen =
-    scope.kind === 'project' ? wireless
-    : scope.kind === 'diagram' ? wireless.filter((d) => d.id === scope.id)
+    scope.kind === 'project' ? source.diagrams
+    : scope.kind === 'diagram' ? source.diagrams.filter((d) => d.id === scope.id)
     : []
   const elements =
     scope.kind === 'project' ? source.elements.filter((e) => !isOwned(e))
@@ -141,7 +142,16 @@ export function toTemplate(source: TemplateSource, scope: TemplateScope): Writte
     scope.kind === 'project' ? true : scope.kind === 'diagram' ? inside.has(r.from) && inside.has(r.to) : r.from === scope.id || r.to === scope.id,
   )
 
+  // A part that an event points at has a key, which is the same for the whole template, unless the part is on no wireframe in it.
+  const wired = chosen.filter((d) => d.type === 'wireframe')
+  const inTemplate = new Set(wired.flatMap((d) => d.nodes.map((n) => n.elementId)))
+  const parts = source.elements.filter((e) => e.type === 'wire' && inTemplate.has(e.id))
+  const targets = new Set(parts.flatMap((e) => (e.type === 'wire' ? (e.properties.events ?? []).flatMap((v) => (v.target && inTemplate.has(v.target) ? [v.target] : [])) : [])))
+  const taken = new Set([...source.elements.map((e) => e.id), ...keys.values()])
+  const partKey = partKeys(targets, parts, taken)
+
   const writeDiagram = (d: Diagram): WrittenTemplate['diagrams'][number] => {
+    if (d.type === 'wireframe') return writeWireframe(d, byId, (id) => partKey.get(id), reference)
     if (d.type === 'sequence') {
       const operations = (id: string) => {
         const to = byId.get(id)
@@ -157,12 +167,12 @@ export function toTemplate(source: TemplateSource, scope: TemplateScope): Writte
       const e = byId.get(n.elementId)
       return e?.type === 'note' ? [{ id: e.id, text: e.properties.text, style: e.properties.style as 'note' | 'text' }] : []
     })
-    return { id: d.id, type: d.type as Exclude<Diagram['type'], 'sequence' | 'wireframe'>, name: d.name, elements: onDiagram(d).map((e) => reference(e.id)), notes }
+    return { id: d.id, type: d.type, name: d.name, elements: onDiagram(d).map((e) => reference(e.id)), notes }
   }
 
   return {
     format: TEMPLATE_FORMAT,
-    version: TEMPLATE_VERSION,
+    version: wired.length > 0 ? 2 : 1,
     elements: elements.map((e) => writeElement(e, keys.get(e.id)!)),
     relationships: relationships.map(({ id, type, from, to, label, fromRole, toRole, fromMultiplicity, toMultiplicity }) => ({
       id, type, from: reference(from), to: reference(to),
@@ -203,6 +213,7 @@ export function parseTemplate(text: string): { template: Template | null; proble
   if (typeof version !== 'number') return fail([{ path: 'version', message: `The template has no "version" number. The version that is read is ${TEMPLATE_VERSION}.` }])
   if (version > TEMPLATE_VERSION) return fail([{ path: 'version', message: `This template is version ${version}, which is newer than this Aekumi reads (${TEMPLATE_VERSION}).` }])
   const result = TemplateSchema.safeParse(data)
+  if (result.success && version === 1 && result.data.diagrams.some((d) => d.type === 'wireframe')) return fail([{ path: 'version', message: 'A template with a wireframe in it is version 2.' }])
   if (result.success) return { template: result.data, problems: [] }
   return fail(result.error.issues.map((issue) => ({ path: pathOf(issue.path), message: issue.message })))
 }

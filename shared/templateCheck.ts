@@ -2,6 +2,9 @@ import { allowedRelationshipTypes, canPlaceInDiagram, refusal } from './relation
 import { isOwned } from './schema'
 import type { Element } from './schema'
 import type { Problem, Template, TemplateElement, TemplateSource } from './template'
+import { flattenWireframes, WIRE_LIMITS } from './templateWire'
+import { hasField, TARGET_ACTIONS, WIRE } from './wireKinds'
+import type { WireField } from './wireKinds'
 
 
 /* =========================
@@ -136,6 +139,7 @@ export function checkTemplate(template: Template, state: TemplateSource): { prob
       if (!old) gone(`${at}.id`, d.name, d.id, 'diagram')
       else if (old.type !== d.type) problem(`${at}.id`, `${d.name} has the id of ${old.name}, which is a ${old.type} diagram, not a ${d.type} diagram.`)
     }
+    if (d.type === 'wireframe') return // Its parts are checked below, with the parts of the others.
     const list = d.type === 'sequence' ? d.lifelines : d.elements
     const listName = d.type === 'sequence' ? 'lifelines' : 'elements'
     const seen = new Set<string>()
@@ -192,6 +196,96 @@ export function checkTemplate(template: Template, state: TemplateSource): { prob
     })
   })
 
+  checkParts(template, state, resolve, problem, useId, gone)
+
   // A new element whose name is taken by another new one in the same template is not a problem, so there is nothing to say about it.
   return { problems, warnings }
+}
+
+
+/* =========================
+   The parts of wireframes
+   ========================= */
+
+const PART_FIELDS: WireField[] = ['text', 'items', 'required', 'disabled', 'checked', 'validation', 'device', 'layout']
+const TARGET_KIND: Record<string, string> = { navigate: 'screen', open: 'modal', close: 'modal' }
+
+// What is wrong with the parts of the wireframes in a template. The keys of the parts are the same for the whole template, so the parts of all the
+// wireframes are looked at together. An id is a part that is on this wireframe, inside the part it is inside in the template, of the same kind.
+function checkParts(
+  template: Template,
+  state: TemplateSource,
+  resolve: (reference: string) => Reference,
+  problem: (path: string, message: string) => void,
+  useId: (path: string, id: string, what: string) => void,
+  gone: (path: string, name: string, id: string, what: string) => void,
+) {
+  const rows = flattenWireframes(template.diagrams)
+  if (rows.length === 0) return
+  if (rows.length > WIRE_LIMITS.parts) problem('diagrams', `The wireframes have ${rows.length} parts. At most ${WIRE_LIMITS.parts} are read.`)
+  const wires = new Map(state.elements.flatMap((e) => (e.type === 'wire' ? [[e.id, e] as const] : [])))
+  const onDiagram = new Map(state.diagrams.map((d) => [d.id, new Set(d.nodes.map((n) => n.elementId))]))
+
+  const keys = new Map<string, number>()
+  rows.forEach((r, i) => {
+    const key = r.part.key
+    if (key === undefined) return
+    const first = keys.get(key)
+    if (first !== undefined) problem(`${r.path}.key`, `The key "${key}" is also on ${rows[first].path}.`)
+    else keys.set(key, i)
+    const other = wires.get(key)
+    if (other && other.id !== r.part.id) problem(`${r.path}.key`, `The key "${key}" is the id of another part in this project, so a reference to it would be unclear. Use another key.`)
+  })
+  const ids = new Map<string, number>()
+  rows.forEach((r, i) => r.part.id !== undefined && ids.set(r.part.id, i))
+
+  rows.forEach((r, i) => {
+    const { part, path } = r
+    if (r.depth > WIRE_LIMITS.depth) problem(path, `Parts are inside each other more than ${WIRE_LIMITS.depth} deep.`)
+    const diagram = template.diagrams[r.diagram]
+    const old = diagram.id === undefined ? undefined : state.diagrams.find((d) => d.id === diagram.id)
+    const parent = r.parent === -1 ? undefined : rows[r.parent]
+    const kind = WIRE[part.kind]
+
+    // Where it may be
+    if (parent && !WIRE[parent.part.kind].container) problem(path, `A ${part.kind} cannot be inside a ${parent.part.kind}, which holds no other parts.`)
+    if (part.kind === 'screen' && parent) problem(path, 'A screen cannot be inside another part.')
+
+    // The part that is there
+    if (part.id !== undefined) {
+      useId(`${path}.id`, part.id, 'part')
+      const known = wires.get(part.id)
+      if (!known || !old || !onDiagram.get(old.id)?.has(part.id)) gone(`${path}.id`, `The ${part.kind}`, part.id, 'part on that wireframe')
+      else {
+        if (known.properties.kind !== part.kind) problem(`${path}.kind`, `The part is a ${known.properties.kind} and cannot be changed to a ${part.kind} by a template.`)
+        const parentId = parent ? parent.part.id : undefined
+        if ((known.parentId ?? undefined) !== parentId) problem(path, 'A part that is there cannot be moved into or out of another part by a template. Move it on the wireframe, or add a new one.')
+      }
+    }
+
+    // What it has
+    for (const f of PART_FIELDS) if (part[f] !== undefined && !hasField(part.kind, f)) problem(`${path}.${f}`, `A ${part.kind} has no ${f}. A ${kind.label.toLowerCase()} has: ${kind.fields.join(', ') || 'nothing besides what every part has'}.`)
+
+    // What it refers to
+    if (part.ref) {
+      const target = resolve(part.ref)
+      if (target.kind === 'unknown' || target.kind === 'ambiguous') problem(`${path}.ref`, where(target, part.ref))
+    }
+    part.events?.forEach((event, j) => {
+      const at = `${path}.events[${j}]`
+      if (!TARGET_ACTIONS.includes(event.do)) {
+        if (event.target !== undefined) problem(`${at}.target`, `"${event.do}" has no target.`)
+        return
+      }
+      if (event.target === undefined) return problem(`${at}.target`, `"${event.do}" needs a target, which is the key or the id of a part.`)
+      const inTemplate = keys.get(event.target)
+      const there = wires.get(event.target)
+      if (inTemplate !== undefined && there && rows[inTemplate].part.id !== event.target) return problem(`${at}.target`, `"${event.target}" is the key of a part in the template and also the id of another part in the project, so it is not clear which is meant.`)
+      const type = inTemplate !== undefined ? rows[inTemplate].part.kind : there?.properties.kind
+      if (type === undefined) return problem(`${at}.target`, `"${event.target}" is not the key of a part in the template or the id of a part in the project.`)
+      if (inTemplate === i) return problem(`${at}.target`, 'A part cannot be the target of its own event.')
+      const wanted = TARGET_KIND[event.do]
+      if (wanted && type !== wanted) problem(`${at}.target`, `"${event.do}" needs a ${wanted}, and "${event.target}" is a ${type}.`)
+    })
+  })
 }

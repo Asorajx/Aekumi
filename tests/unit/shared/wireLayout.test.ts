@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { layoutParts, LAYOUT_GAP, LAYOUT_PADDING, SCREEN_GAP } from '../../../shared/wireLayout'
+import type { LayoutIn, LayoutOut } from '../../../shared/wireLayout'
+
+
+/* =========================
+   Laying out parts
+   ========================= */
+
+const part = (kind: LayoutIn['kind'], extra: Partial<LayoutIn> = {}, parts: LayoutIn[] = []): LayoutIn => ({ kind, parts, ...extra })
+
+const overlap = (a: LayoutOut, b: LayoutOut) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+const everyPlace = (o: LayoutOut): LayoutOut[] => [o, ...o.parts.flatMap(everyPlace)]
+
+describe('layoutParts', () => {
+  it('puts screens side by side with a gap, from the start', () => {
+    const [a, b] = layoutParts([part('screen', { device: 'desktop' }), part('screen', { device: 'mobile' })], { x: 0, y: 0 })
+    expect([a.x, a.y, a.width, a.height]).toEqual([0, 0, 1280, 800])
+    expect([b.x, b.width, b.height]).toEqual([1280 + SCREEN_GAP, 390, 840])
+  })
+
+  it('stacks the parts of a column one under the other, inside the padding, without overlap', () => {
+    const [screen] = layoutParts([part('screen', {}, [part('heading', { text: 'Hi' }), part('input'), part('input'), part('button', { text: 'Go' })])], { x: 0, y: 0 })
+    const [h, i1, i2, b] = screen.parts
+    expect(h.x).toBe(LAYOUT_PADDING)
+    expect(i1.y).toBe(h.y + h.height + LAYOUT_GAP)
+    expect(i2.y).toBe(i1.y + i1.height + LAYOUT_GAP)
+    expect(b.y).toBe(i2.y + i2.height + LAYOUT_GAP)
+    for (const [i, a] of screen.parts.entries()) for (const c of screen.parts.slice(i + 1)) expect(overlap(a, c)).toBe(false)
+  })
+
+  it('puts the parts of a row side by side, level in the middle', () => {
+    const [nav] = layoutParts([part('navbar', { width: 600, height: 60 }, [part('link', { text: 'Home' }), part('link', { text: 'Pricing' })])], { x: 0, y: 0 })
+    const [a, b] = nav.parts
+    expect(b.x).toBe(a.x + a.width + LAYOUT_GAP)
+    expect(a.y).toBe(b.y)
+    expect(a.y).toBeGreaterThanOrEqual(0)
+    expect(a.y + a.height).toBeLessThanOrEqual(nav.height)
+  })
+
+  it('grows a part to hold what is in it, and keeps a size that is given', () => {
+    const [grown] = layoutParts([part('card', { text: 'T' }, [part('input'), part('input'), part('input')])], { x: 0, y: 0 })
+    const last = grown.parts[2]
+    expect(grown.height).toBeGreaterThanOrEqual(last.y + last.height + LAYOUT_PADDING)
+    const [kept] = layoutParts([part('card', { height: 100 }, [part('input'), part('input'), part('input')])], { x: 0, y: 0 })
+    expect(kept.height).toBe(100)
+  })
+
+  it('stretches parts to the width inside when asked', () => {
+    const [card] = layoutParts([part('card', { width: 300, layout: { direction: 'column', align: 'stretch' } }, [part('input')])], { x: 0, y: 0 })
+    expect(card.parts[0].width).toBe(300 - 2 * LAYOUT_PADDING)
+  })
+
+  it('keeps a place that is given, and puts the others after the ones that have one', () => {
+    const [card] = layoutParts([part('card', { width: 400, height: 400 }, [part('button', { x: 40, y: 200 }), part('input'), part('input', { x: 100, y: 60 })])], { x: 0, y: 0 })
+    const [fixed, flowed, other] = card.parts
+    expect([fixed.x, fixed.y]).toEqual([40, 200])
+    expect([other.x, other.y]).toEqual([100, 60])
+    expect(flowed.y).toBeGreaterThanOrEqual(fixed.y + fixed.height + LAYOUT_GAP)
+    expect(overlap(flowed, fixed) || overlap(flowed, other)).toBe(false)
+  })
+
+  it('puts parts without a place after a screen that has one, and never over it', () => {
+    const out = layoutParts([part('screen', { x: 0, y: 0 }), part('screen')], { x: 0, y: 0 })
+    expect(out[1].x).toBe(1280 + SCREEN_GAP)
+  })
+
+  it('puts everything on the grid', () => {
+    const out = layoutParts([part('screen', {}, [part('button', { text: 'A rather long label for a button' }), part('text', { text: 'x'.repeat(33) })])], { x: 0, y: 0 })
+    for (const o of everyPlace(out[0])) expect([o.x % 10, o.y % 10, o.width % 10, o.height % 10]).toEqual([0, 0, 0, 0])
+  })
+})

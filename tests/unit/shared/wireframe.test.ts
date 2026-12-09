@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { Element } from '../../../shared/schema'
 import type { Diagram } from '../../../shared/schema'
 import { canPlaceInDiagram, refusal } from '../../../shared/relationshipRules'
-import { toTemplate } from '../../../shared/template'
 import { checkModel } from '../../../shared/modelIntegrity'
 import { DEVICES, hasField, WIRE, WIRE_KINDS } from '../../../shared/wireKinds'
 import { descendants, parentFor } from '../../../shared/wireframe'
@@ -44,13 +43,6 @@ describe('the kinds of part', () => {
     expect(canPlaceInDiagram('wireframe', 'class')).toBe(false)
     expect(canPlaceInDiagram('class', 'wire')).toBe(false)
     expect(refusal('wire', 'wire')).toMatch(/cannot be linked/)
-  })
-
-  it('are left out of a template, with their diagram, until the template holds wireframes', () => {
-    const diagrams: Diagram[] = [{ id: 'w', type: 'wireframe', name: 'Home', nodes: [{ elementId: 'p', x: 0, y: 0 }] }]
-    const written = toTemplate({ elements: [Element.parse(part('p', 'button'))], relationships: [], diagrams }, { kind: 'project' })
-    expect(written.diagrams).toEqual([])
-    expect(written.elements).toEqual([])
   })
 })
 

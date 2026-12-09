@@ -3219,6 +3219,28 @@ section('wireframe', [], async () => {
   await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === 0, 'deleting the screen should delete the parts inside it')
   await menuClick('undo')
   await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length, 'one Undo should bring every part back')
+
+  // A template of the wireframe is the same text as for any diagram. New parts pasted in are reviewed, laid out without overlap, and applied in one step.
+  {
+    const panel = page.locator('section[aria-label="Template"]')
+    const text = panel.getByRole('textbox', { name: 'Template', exact: true })
+    await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+    await page.getByRole('button', { name: 'Template', exact: true }).click()
+    await text.waitFor()
+    const data = JSON.parse(await text.inputValue())
+    assert.equal(data.version, 2, 'a project with a wireframe should be a version 2 template')
+    const wf = data.diagrams.find((d) => d.type === 'wireframe')
+    wf.parts.push({ key: 'extra', kind: 'screen', text: 'Added by a template', device: 'mobile', parts: [{ kind: 'heading', text: 'Hello' }, { kind: 'button', text: 'Go', events: [{ on: 'click', do: 'navigate', target: 'extra' }] }] })
+    await text.fill(JSON.stringify(data, null, 2))
+    await panel.getByRole('button', { name: 'Review' }).click()
+    await panel.getByRole('button', { name: /^Apply/ }).click()
+    await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length + 3, 'the template should add its three parts')
+    const boxes = await page.locator('.react-flow__node-wire').evaluateAll((els) => els.slice(-3).map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }))
+    const [screen, heading, button] = boxes
+    assert.ok(heading.y >= screen.y && button.y >= heading.y + heading.h - 1, 'the new parts should be inside the screen and one under the other')
+    await menuClick('undo')
+    await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length, 'one Undo should take the template parts away')
+  }
   await app.close()
   fs.rmSync(wireFile, { force: true })
   fs.rmSync(wireDir, { recursive: true, force: true })
@@ -3836,7 +3858,7 @@ section('template', [], async () => {
     await eventually(async () => (await clipboardText()) === (await text.inputValue()), 'Copy should put the template on the clipboard')
     await panel.getByRole('button', { name: 'Copy AI guide' }).click()
     await eventually(async () => (await clipboardText()).startsWith('# Aekumi template guide'), 'Copy guide should put the guide on the clipboard')
-    assert.ok(!(await clipboardText()).includes('$schema') && (await clipboardText()).length < 5000, 'the guide should be short, with no schema in it')
+    assert.ok(!(await clipboardText()).includes('$schema') && (await clipboardText()).length < 9000, 'the guide should be short, with no schema in it')
 
     // Text that says nothing new is reviewed and found to change nothing.
     await text.fill(JSON.stringify(JSON.parse(await text.inputValue())))

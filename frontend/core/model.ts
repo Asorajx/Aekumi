@@ -500,6 +500,36 @@ export function setPart(id: string, patch: { [K in keyof WireProps]?: WireProps[
   if (JSON.stringify(next) !== JSON.stringify(props)) updateElement(id, { properties: next }, coalesce)
 }
 
+// Adds parts that a template makes, each with its parent and its place on the diagram, drawn in the order given. A part's parent comes before it.
+export function addParts(diagramId: string, parts: { element: Element; rect: { x: number; y: number; width: number; height: number } }[]) {
+  if (parts.length === 0) return
+  run(
+    parts.flatMap((p): Op[] => [{ t: 'element', element: p.element }, nodeOp(diagramId, { elementId: p.element.id, ...p.rect })]),
+    [...parts].reverse().map((p): Op => ({ t: 'elementDelete', id: p.element.id })),
+  )
+}
+
+// Changes a part that is on a diagram: what it has, and where it is and how big. The parts inside it that are not in "listed" move with it.
+export function changePart(diagramId: string, id: string, patch: { props?: WireProps; rect?: { x: number; y: number; width: number; height: number } }, listed: ReadonlySet<string>) {
+  const before = model.elements[id]
+  const was = model.diagrams[diagramId].nodes.find((n) => n.elementId === id)
+  if (before?.type !== 'wire' || !was) return
+  const forward: Op[] = []
+  const inverse: Op[] = []
+  if (patch.props) {
+    forward.push({ t: 'element', element: { ...before, properties: patch.props } })
+    inverse.push({ t: 'element', element: before })
+  }
+  if (patch.rect) {
+    const nodes = model.diagrams[diagramId].nodes
+    const move = { elementId: id, ...patch.rect }
+    const carried = carriedMoves(diagramId, [move], [move, ...[...listed].map((elementId) => ({ elementId, x: 0, y: 0 }))])
+    forward.push(nodeOp(diagramId, { ...was, ...patch.rect }), ...carried.map((m) => nodeOp(diagramId, m)))
+    inverse.push(nodeOp(diagramId, was), ...carried.map((m) => nodeOp(diagramId, nodes.find((n) => n.elementId === m.elementId)!)))
+  }
+  if (forward.length > 0) run(forward, inverse)
+}
+
 // Gives a screen the size of a device, with the device it is for, in one step.
 export function setDevice(diagramId: string, id: string, device: Device) {
   const props = wireProps(id)

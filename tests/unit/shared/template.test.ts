@@ -193,7 +193,7 @@ describe('parseTemplate', () => {
   it('refuses text that is not a template, a template of another kind, and a newer version, each in its own words', () => {
     expect(parseTemplate('[]').problems[0].message).toMatch(/aekumi-template/)
     expect(parseTemplate('{"format":"something-else","version":1}').problems[0].message).toMatch(/aekumi-template/)
-    expect(parseTemplate('{"format":"aekumi-template","version":2}').problems[0].message).toMatch(/newer/i)
+    expect(parseTemplate('{"format":"aekumi-template","version":3}').problems[0].message).toMatch(/newer/i)
     expect(parseTemplate('{"format":"aekumi-template"}').problems[0].message).toMatch(/version/i)
   })
 

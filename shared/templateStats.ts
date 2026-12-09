@@ -25,6 +25,7 @@ export function diagramLines(s: TemplateSource, diagramId: string): string[] {
   if (!d) return []
   const type = new Map(s.elements.map((e) => [e.id, e.type]))
   const on = new Set(d.nodes.map((n) => n.elementId).filter((id) => type.get(id) !== 'note' && type.get(id) !== 'wire'))
+  if (d.type === 'wireframe') return [count(d.nodes.filter((n) => type.get(n.elementId) === 'wire').length, 'part')]
   if (d.type === 'sequence') return [`${count(on.size, 'lifeline')}, ${count((d.messages ?? []).length, 'message')}`]
   const notes = d.nodes.filter((n) => type.get(n.elementId) === 'note').length
   const lines = s.relationships.filter((r) => on.has(r.from) && on.has(r.to)).length
