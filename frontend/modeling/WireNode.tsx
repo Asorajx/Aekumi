@@ -40,6 +40,7 @@ function Body({ kind, items, checked }: { kind: WireKind; items: string[]; check
     case 'list':
     case 'menu':
       return <ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>
+    case 'navbar':
     case 'tabs':
       return <ul className="row">{items.map((item, i) => <li key={i} className={i === 0 ? 'current' : undefined}>{item}</li>)}</ul>
     case 'stepper':

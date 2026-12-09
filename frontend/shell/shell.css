@@ -1047,6 +1047,11 @@ body.dock-dragging * {
   margin-left: auto;
 }
 
+.statusbar-zoom button[aria-pressed="true"] {
+  background: var(--surface-raised);
+  color: var(--accent);
+}
+
 .statusbar-percent {
   min-width: 44px;
   height: 24px;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { held, isPanning, PAN_KEYS } from '../../../../frontend/modeling/canvasKeys'
+import { held, isPanning, PAN_KEYS, setHand } from '../../../../frontend/modeling/canvasKeys'
 
 
 /* =========================
@@ -14,5 +14,9 @@ describe('canvas keys', () => {
     held.space = true
     expect(isPanning({ ctrlKey: false })).toBe(true)
     held.space = false
+    setHand(true)
+    expect(isPanning({ ctrlKey: false })).toBe(true)
+    setHand(false)
+    expect(isPanning({ ctrlKey: false })).toBe(false)
   })
 })

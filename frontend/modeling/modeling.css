@@ -831,6 +831,17 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
   border-radius: 0;
 }
 
+.wire-node.navbar {
+  align-items: center;
+  padding-top: 0;
+}
+
+/* The links of a navbar sit at the right of its name. */
+.wire-node.navbar ul.row {
+  order: 2;
+  margin-left: auto;
+}
+
 .wire-node.progress {
   background: var(--surface-raised);
   border-radius: 999px;
@@ -1489,4 +1500,22 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
 .guide-line.horizontal {
   width: 10000px;
   height: 1px;
+}
+
+
+/* =========================
+   Presenting
+   ========================= */
+
+/* While a screen is presented, only the screen is shown: the app around it, the page and the grid are hidden. */
+.presenting .titlebar,
+.presenting .toolbar-slot,
+.presenting .workspace-row > :not(.main),
+.presenting .statusbar,
+.presenting .page {
+  display: none;
+}
+
+.presenting .react-flow__pane {
+  cursor: default;
 }

@@ -13,19 +13,26 @@ import { useSyncExternalStore } from 'react'
 export const PAN_KEYS = ['Control']
 
 // Which keys are down. The page also has the class ctrl-held while Ctrl is down. Shift keeps a dragged box to one direction, and Space is for moving the view.
-export const held = { space: false, shift: false }
+// The hand is the Pan button: while it is on, dragging moves the view, as it does while Space or Ctrl is down.
+export const held = { space: false, shift: false, hand: false }
 
 const watchers = new Set<() => void>()
-const holdSpace = (down: boolean) => {
-  if (held.space === down) return
-  held.space = down
+const hold = (key: 'space' | 'hand', down: boolean) => {
+  if (held[key] === down) return
+  held[key] = down
   watchers.forEach((w) => w())
 }
+const holdSpace = (down: boolean) => hold('space', down)
+export const setHand = (on: boolean) => hold('hand', on)
 
 // Whether Space is down, for a canvas to let the pointer move the view while it is.
 export const useSpaceHeld = () => useSyncExternalStore((w) => (watchers.add(w), () => watchers.delete(w)), () => held.space)
 
-export const isPanning = (event: { ctrlKey: boolean }) => event.ctrlKey || held.space
+// Whether Space is down or the hand is on, for a canvas to stop boxes being dragged and picked while it is. Ctrl is not in it: pressing Ctrl does not redraw the diagram.
+export const usePanning = () => useSyncExternalStore((w) => (watchers.add(w), () => watchers.delete(w)), () => held.space || held.hand)
+export const useHand = () => useSyncExternalStore((w) => (watchers.add(w), () => watchers.delete(w)), () => held.hand)
+
+export const isPanning = (event: { ctrlKey: boolean }) => event.ctrlKey || held.space || held.hand
 
 // Escape stops what is being dragged. This calls cancel when Escape is pressed, until the function it returns is called, which
 // every drag does when it ends. Escape is taken here, so it does not also clear what is picked.

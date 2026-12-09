@@ -3214,6 +3214,7 @@ section('wireframe', [], async () => {
   await page.locator('.sidebar').getByText('Wireframe 2').first().click()
   await page.locator('.react-flow__node-wire').first().waitFor()
   assert.equal(await page.locator('.react-flow__node-wire').count(), kinds.length, 'every kind of part should be drawn')
+  assert.equal(await page.locator('.wire-node.navbar li').count(), 3, 'a navbar should show its items')
   const wireDir = path.join(os.tmpdir(), `aekumi-wire-export-${Date.now()}`)
   fs.mkdirSync(wireDir)
   for (const [format, extension] of [['SVG', 'svg'], ['PNG', 'png']]) {
@@ -3245,6 +3246,39 @@ section('wireframe', [], async () => {
   await menuClick('undo')
   await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length, 'one Undo should take the whole pattern away')
 
+  // The Pan button moves the view when it is dragged from anywhere, even on a screen, and moves nothing else. Zoom to screen fits the whole screen.
+  {
+    const screen = page.locator('.react-flow__node-wire').first()
+    const viewport = () => page.locator('.react-flow__viewport').getAttribute('style')
+    const view0 = await viewport()
+    const before = await screen.boundingBox()
+    await page.getByRole('button', { name: 'Pan', exact: true }).click()
+    await page.mouse.move(before.x + 40, before.y + 60)
+    await page.mouse.down()
+    await page.mouse.move(before.x + 140, before.y + 110, { steps: 8 })
+    await page.mouse.up()
+    const after = await screen.boundingBox()
+    assert.ok(Math.abs(after.x - before.x - 100) < 3 && Math.abs(after.y - before.y - 50) < 3, 'dragging on a screen with Pan on should move the view')
+    assert.notEqual(await viewport(), view0, 'the view should have moved')
+    await page.getByRole('button', { name: 'Pan', exact: true }).click()
+    await screen.click({ button: 'right', position: { x: 6, y: 6 } })
+    await page.getByRole('menuitem', { name: 'Zoom to screen' }).click()
+    await page.waitForTimeout(500)
+    const fitted = await screen.boundingBox()
+    const area = await page.locator('.react-flow__pane').boundingBox()
+    assert.ok(fitted.x >= area.x - 1 && fitted.y >= area.y - 1 && fitted.x + fitted.width <= area.x + area.width + 1 && fitted.y + fitted.height <= area.y + area.height + 1, 'Zoom to screen should bring the whole screen into view')
+    assert.ok(fitted.width > area.width * 0.5 || fitted.height > area.height * 0.5, 'Zoom to screen should fill the view with the screen, and not fit everything')
+
+    // A picked screen stays under its own parts.
+    await screen.click({ position: { x: 60, y: 10 } })
+    await page.waitForTimeout(300)
+    assert.equal(await page.evaluate(() => {
+      const nodes = [...document.querySelectorAll('.react-flow__node-wire')]
+      const rect = nodes[1].getBoundingClientRect()
+      return nodes[1].contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+    }), true, 'a picked screen should not cover the parts inside it')
+  }
+
   // A template of the wireframe is the same text as for any diagram. New parts pasted in are reviewed, laid out without overlap, and applied in one step.
   {
     const panel = page.locator('section[aria-label="Template"]')
@@ -3255,14 +3289,26 @@ section('wireframe', [], async () => {
     const data = JSON.parse(await text.inputValue())
     assert.equal(data.version, 2, 'a project with a wireframe should be a version 2 template')
     const wf = data.diagrams.find((d) => d.type === 'wireframe')
-    wf.parts.push({ key: 'extra', kind: 'screen', text: 'Added by a template', device: 'mobile', parts: [{ kind: 'heading', text: 'Hello' }, { kind: 'button', text: 'Go', events: [{ on: 'click', do: 'navigate', target: 'extra' }] }] })
+    wf.parts.push({ key: 'extra', kind: 'screen', text: 'Added by a template', device: 'mobile', parts: [{ kind: 'heading', text: 'Hello' }, { kind: 'button', text: 'Go', events: [{ on: 'click', do: 'navigate', target: 'second' }] }] }, { key: 'second', kind: 'screen', text: 'Second screen', parts: [{ kind: 'heading', text: 'Reached' }] })
     await text.fill(JSON.stringify(data, null, 2))
     await panel.getByRole('button', { name: 'Review' }).click()
     await panel.getByRole('button', { name: /^Apply/ }).click()
-    await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length + 3, 'the template should add its three parts')
-    const boxes = await page.locator('.react-flow__node-wire').evaluateAll((els) => els.slice(-3).map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }))
+    await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length + 5, 'the template should add its parts')
+    const boxes = await page.locator('.react-flow__node-wire').evaluateAll((els) => els.slice(-5, -2).map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }))
     const [screen, heading, button] = boxes
     assert.ok(heading.y >= screen.y && button.y >= heading.y + heading.h - 1, 'the new parts should be inside the screen and one under the other')
+
+    // Presenting shows one screen with the rest of the app hidden. A click on a button that goes to a screen shows that screen, and Escape ends it.
+    await page.locator('.react-flow__node-wire', { hasText: 'Go' }).first().click({ force: true })
+    await page.getByRole('button', { name: 'Present', exact: true }).click()
+    await eventually(async () => await page.evaluate(() => document.documentElement.classList.contains('presenting')), 'Present should start presenting')
+    const shownText = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__node-wire')].filter((n) => !n.classList.contains('hidden')).map((n) => n.textContent).join('|'))
+    assert.ok((await shownText()).includes('Hello') && !(await shownText()).includes('Reached'), 'only the screen that was picked should be shown')
+    assert.equal(await page.locator('.statusbar').isVisible(), false, 'the rest of the app should be hidden')
+    await page.locator('.react-flow__node-wire', { hasText: 'Go' }).first().click({ force: true })
+    await eventually(async () => (await shownText()).includes('Reached') && !(await shownText()).includes('Hello'), 'a click on a button that goes to a screen should show that screen')
+    await page.keyboard.press('Escape')
+    await eventually(async () => !(await page.evaluate(() => document.documentElement.classList.contains('presenting'))) && (await page.locator('.statusbar').isVisible()), 'Escape should end presenting and bring the app back')
     await menuClick('undo')
     await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length, 'one Undo should take the template parts away')
   }

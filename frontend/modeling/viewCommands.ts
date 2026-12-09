@@ -8,7 +8,7 @@ import { isSettingsOpen } from '../core/settingsPage'
 
 // What can be asked of the view of the diagram that is open: from the View menu, and from the keyboard. Every kind of diagram
 // has a canvas, and each one listens here and does it with its own picture.
-export type ViewCommand = 'zoomIn' | 'zoomOut' | 'actualSize' | 'fit' | 'zoomToSelection'
+export type ViewCommand = 'zoomIn' | 'zoomOut' | 'actualSize' | 'fit' | 'zoomToSelection' | 'present'
 
 export const VIEW_KEYS: Record<string, ViewCommand> = { '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'actualSize', '1': 'fit', '2': 'zoomToSelection' }
 

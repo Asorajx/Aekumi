@@ -1,4 +1,5 @@
-import { FitIcon, PlusIcon, ZoomOutIcon } from '../components/icons'
+import { FitIcon, HandIcon, PlusIcon, PresentIcon, ZoomOutIcon } from '../components/icons'
+import { setHand, useHand } from '../modeling/canvasKeys'
 import { useModel } from '../core/model'
 import { sourceOf } from '../core/templateImport'
 import { diagramLines } from '../../shared/templateStats'
@@ -15,6 +16,7 @@ import { mod } from '../core/shortcuts'
 export default function StatusBar({ diagramId }: { diagramId: string }) {
   const model = useModel()
   const zoom = useZoom()
+  const hand = useHand()
   const diagram = model.diagrams[diagramId]
 
   return (
@@ -22,6 +24,8 @@ export default function StatusBar({ diagramId }: { diagramId: string }) {
       <strong>{diagram.name}</strong>
       <span>· {diagramLines(sourceOf(model), diagramId).join('').replaceAll(', ', ' · ')}</span>
       <div className="statusbar-zoom">
+        {diagram.type === 'wireframe' && <button className="icon-button" aria-label="Present" onClick={() => runViewCommand('present')}><PresentIcon /></button>}
+        <button className="icon-button" aria-label="Pan" aria-pressed={hand} onClick={() => setHand(!hand)}><HandIcon /></button>
         <button className="icon-button" aria-label="Zoom out" data-shortcut={`${mod}-`} onClick={() => runViewCommand('zoomOut')}><ZoomOutIcon /></button>
         <button className="statusbar-percent" aria-label="Actual size" data-shortcut={`${mod}0`} onClick={() => runViewCommand('actualSize')}>{Math.round(zoom * 100)}%</button>
         <button className="icon-button" aria-label="Zoom in" data-shortcut={`${mod}=`} onClick={() => runViewCommand('zoomIn')}><PlusIcon /></button>

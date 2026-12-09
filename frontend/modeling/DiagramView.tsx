@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ConnectionMode, ReactFlow, ReactFlowProvider, ViewportPortal, useEdgesState, useNodesState, useReactFlow,
 } from '@xyflow/react'
@@ -45,7 +45,7 @@ import { followed, place, STEP } from '../../shared/grid'
 import { useSeveralPicked } from './picking'
 import Sheet from './Sheet'
 import { lineKey } from '../core/reducer'
-import { AXIS_LOCK_PX, drags, held, PAN_KEYS, useSpaceHeld } from './canvasKeys'
+import { AXIS_LOCK_PX, drags, held, PAN_KEYS, usePanning } from './canvasKeys'
 import { connection } from './connecting'
 import { createFromItems } from './derivedActions'
 import PanelToggle from './PanelToggle'
@@ -54,6 +54,9 @@ import Toolbar from './Toolbar'
 import { ZoomReporter } from './zoom'
 import { usageItem } from './usageItems'
 import { recalledView, rememberView } from '../core/viewport'
+import { endPresent, goToScreen, setShown, startPresent, usePresent } from '../core/present'
+import { clickEvent, screenOf, visibleIds } from '../../shared/wirePresent'
+import type { PresentPart } from '../../shared/wirePresent'
 import { useViewCommands } from './viewCommands'
 import useStayPut from './useStayPut'
 import type { ViewProps } from './diagramViews'
@@ -101,14 +104,14 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   // The view fits the content when a diagram opens, but an empty diagram stays put when its first element is added.
   const [startedWithNodes] = useState(diagram.nodes.length > 0)
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
-  const { fitView, getInternalNode, getNodes, getViewport, getZoom, screenToFlowPosition, setCenter, zoomIn, zoomOut, zoomTo } = useReactFlow()
+  const { fitBounds, fitView, getInternalNode, getNodes, getViewport, getZoom, screenToFlowPosition, setCenter, setViewport, zoomIn, zoomOut, zoomTo } = useReactFlow()
   useStayPut()
   // Where this diagram was last looked at. Coming back to it shows that, and only one that was never opened is fitted to its boxes.
   const [savedView] = useState(() => recalledView(diagramId))
   const frame = useRef<HTMLDivElement>(null)
   // With several things picked, none of them shows its arrows, anchors or toolbar.
   const several = useSeveralPicked()
-  const space = useSpaceHeld() // While Space is down, dragging moves the view instead of picking.
+  const space = usePanning() // While Space is down or the hand is on, dragging moves the view instead of picking or moving boxes.
   // What is picked here is kept where every diagram keeps it, for whatever shows or edits the selection.
   const picked = usePicked(diagramId)
   useEffect(() => () => clearPicked(diagramId), [diagramId])
@@ -181,8 +184,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
             onResize: (box: { x: number; y: number; width: number; height: number }) => resizeNode(diagramId, n.elementId, box),
             onTabOut: (direction: 1 | -1) => tabTo(n.elementId, direction),
           },
-          // A locked part cannot be dragged.
-          draggable: !(getModel().elements[n.elementId]?.type === 'wire' && (getModel().elements[n.elementId] as { properties: { locked?: boolean } }).properties.locked),
+          // A locked part cannot be dragged. The others follow the canvas, which stops boxes moving while the view is being moved.
+          draggable: getModel().elements[n.elementId]?.type === 'wire' && (getModel().elements[n.elementId] as { properties: { locked?: boolean } }).properties.locked ? false : undefined,
           selected: pasted.size ? pasted.has(n.elementId) : pending ? n.elementId === pending : old?.selected,
         }
       }),
@@ -387,6 +390,21 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     else if (command === 'zoomOut') zoomOut(instant)
     else if (command === 'actualSize') zoomTo(1, instant)
     else if (command === 'fit') fitView({ maxZoom: 1, padding: 0.4, ...instant })
+    else if (command === 'present') {
+      // The screen of what is picked, or else the one nearest the middle of the view.
+      const parts = presentParts()
+      const pickedPart = getNodes().find((n) => n.selected && parts.some((p) => p.id === n.id))
+      const screens = parts.filter((p) => p.kind === 'screen')
+      const box = frame.current?.getBoundingClientRect()
+      const middle = box ? screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 }) : { x: 0, y: 0 }
+      const distance = (id: string) => {
+        const r = getInternalNode(id) && rectOf(getInternalNode(id)!)
+        return r ? Math.hypot(r.x + r.width / 2 - middle.x, r.y + r.height / 2 - middle.y) : Infinity
+      }
+      const screen = pickedPart ? screenOf(parts, pickedPart.id) : [...screens].sort((a, b) => distance(a.id) - distance(b.id))[0]?.id
+      if (screen) startPresent(diagramId, screen)
+      return
+    }
     else {
       const picked = getNodes().filter((n) => n.selected && n.type !== 'suggested')
       // With nothing picked there is nothing to zoom in on, so it fits the whole diagram, as Fit to window does.
@@ -394,6 +412,67 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     }
     setTimeout(() => rememberView(diagramId, getViewport()))
   })
+
+  // Presenting: one screen on its own, with what a click shows or hides. The view it had is put back when it ends.
+  const presentState = usePresent()
+  const presenting = presentState && presentState.diagramId === diagramId ? presentState : null
+  const presentParts = (): PresentPart[] =>
+    diagram.nodes.flatMap((n) => {
+      const e = getModel().elements[n.elementId]
+      return e?.type === 'wire' ? [{ id: e.id, parentId: e.parentId, kind: e.properties.kind, hidden: e.properties.hidden, events: e.properties.events }] : []
+    })
+  const visible = useMemo(() => (presenting ? visibleIds(presentParts(), presenting.screenId, presenting.shown) : null), [presenting, diagram.nodes]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shownNodes = useMemo(() => (visible ? nodes.map((n) => ({ ...n, hidden: !visible.has(n.id), selected: false })) : nodes), [nodes, visible])
+  const viewBefore = useRef<{ x: number; y: number; zoom: number } | null>(null)
+  useEffect(() => {
+    if (!presenting) return
+    viewBefore.current ??= getViewport()
+    const timer = setTimeout(() => {
+      const node = getInternalNode(presenting.screenId)
+      const rect = node && rectOf(node)
+      if (rect) fitBounds(rect, { padding: 0.02, duration: 0 })
+    }, 50)
+    return () => clearTimeout(timer)
+  }, [presenting?.screenId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (presenting) return
+    if (viewBefore.current) setViewport(viewBefore.current)
+    viewBefore.current = null
+  }, [!!presenting]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!presenting) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopImmediatePropagation()
+      endPresent()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [!!presenting]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A click does what the part says: go to a screen, or show or hide a part. A screen on another diagram opens that diagram.
+  const clicked = (id: string) => {
+    const event = clickEvent(presentParts(), id)
+    if (!event?.target) return
+    const target = getModel().elements[event.target]
+    if (target?.type !== 'wire') return
+    if (event.do === 'navigate') {
+      const holder = Object.values(getModel().diagrams).find((d) => d.nodes.some((n) => n.elementId === target.id))
+      if (!holder) return
+      goToScreen(holder.id, target.id)
+      if (holder.id !== diagramId) onOpenDiagram(holder.id)
+    } else if (event.do === 'open' || event.do === 'show') setShown(target.id, true)
+    else if (event.do === 'close' || event.do === 'hide') setShown(target.id, false)
+  }
+
+  // Fits the whole screen a part is on into view: the part's top parent, or the part itself when it is a screen.
+  const zoomToScreen = (id: string) => {
+    let screen = id
+    while (getModel().elements[screen]?.parentId) screen = getModel().elements[screen]!.parentId!
+    const node = getInternalNode(screen)
+    const rect = node && rectOf(node)
+    if (rect) fitBounds(rect, { padding: 0.1, duration: 250 })
+    setTimeout(() => rememberView(diagramId, getViewport()), 300)
+  }
 
   // F2 renames the selected element, and Ctrl+C and Ctrl+V copy and paste.
   useEffect(() => {
@@ -743,6 +822,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
           { label: 'Send to back', onSelect: () => orderPart(diagramId, id, 'back') },
           ...(WIRE[el.properties.kind].container ? [{ label: 'Arrange parts', onSelect: () => arrangeParts(diagramId, id) }] : []),
         ],
+        [{ label: 'Zoom to screen', onSelect: () => zoomToScreen(id) }],
         [{ label: 'Delete', shortcut: 'Delete', danger: true, onSelect: () => removeFromDiagram(diagramId, id) }],
       )
     }
@@ -823,7 +903,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
       <ReactFlow
         ref={frame}
         proOptions={{ hideAttribution: true }}
-        nodes={nodes}
+        nodes={shownNodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
@@ -867,6 +947,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         }}
         onSelectionDragStop={(_, dragged) => saveMoves(dragged)}
         onNodeClick={(_, n) => {
+          if (presenting) return clicked(n.id)
           tabTrail.current = []
           onSelect(n.id)
         }}
@@ -904,8 +985,13 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         connectionRadius={28}
         connectionLineComponent={ConnectionLine}
         isValidConnection={isValidConnection}
-        selectionOnDrag={!space}
-        panOnDrag={space ? true : [1, 2]}
+        selectionOnDrag={!space && !presenting}
+        nodesDraggable={!space && !presenting}
+        nodesConnectable={!presenting}
+        elementsSelectable={!presenting}
+        zoomOnScroll={!presenting}
+        elevateNodesOnSelect={diagram.type !== 'wireframe'} // A picked screen stays under its own parts, which are drawn after it.
+        panOnDrag={presenting ? false : space ? true : [1, 2]}
         panActivationKeyCode={PAN_KEYS}
         selectionKeyCode={null}
         multiSelectionKeyCode="Shift"

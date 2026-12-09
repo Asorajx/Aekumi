@@ -216,6 +216,20 @@ export const ZoomOutIcon = ({ size }: Props) => (
   </Icon>
 )
 
+export const PresentIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3" y="4" width="18" height="12" rx="1" />
+    <path d="M12 16v4M8 20h8" />
+    <path d="M10.5 8.5v3l3-1.5z" />
+  </Icon>
+)
+
+export const HandIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V11M11 10.5V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v6.5M8 13l-1.6-2.2a1.5 1.5 0 0 0-2.4 1.8L7 17c1.2 2.5 3 4 6 4 3.5 0 5-2 5-5.5V12" />
+  </Icon>
+)
+
 export const FitIcon = ({ size }: Props) => (
   <Icon size={size}>
     <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />

@@ -14,7 +14,7 @@ import type { Picked } from '../core/selection'
 import { useGrid } from '../core/viewSettings'
 import type { ViewProps } from './diagramViews'
 import { InlineInput } from './nodes'
-import { AXIS_LOCK_PX, drags, isPanning, PAN_KEYS, useSpaceHeld, whileDragging } from './canvasKeys'
+import { AXIS_LOCK_PX, drags, isPanning, PAN_KEYS, usePanning, whileDragging } from './canvasKeys'
 import { GRID, pageBounds } from './page'
 import { labelOf, layoutSequence, ROW, SELF_DROP, SELF_WIDTH } from './sequence'
 import Sheet from './Sheet'
@@ -84,7 +84,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   useStayPut()
   const frame = useRef<HTMLDivElement>(null)
   const [grid] = useGrid()
-  const space = useSpaceHeld() // While Space is down, dragging moves the view.
+  const space = usePanning() // While Space is down or the hand is on, dragging moves the view.
   // Things dragged move a whole step at a time from where they were, and with snapping on they also land on the grid.
   const { nudge, place: snap } = useSnapping()
   const { canUndo, canRedo } = useHistoryState()
