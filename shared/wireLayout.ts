@@ -9,11 +9,13 @@ import type { Device, WireKind } from './wireKinds'
 
 // Works out where the parts of a wireframe go when a template does not say. A part with a place of its own keeps it, and the parts without one are
 // put after the ones that have one, one under the other (or side by side), with a gap between, inside the padding of what holds them. A part grows to
-// hold what is in it, so nothing sticks out. Everything is on the grid. Sizes that are given are always kept.
+// hold what is in it, so nothing sticks out. Everything is on the grid. Sizes that are given are always kept. A modal is not in the flow: it is
+// laid over the part it is in, in the middle, and does not make that part bigger.
 
 export type LayoutIn = {
   kind: WireKind
   text?: string
+  items?: string[]
   device?: Device
   layout?: { direction: 'column' | 'row'; gap?: number; padding?: number; align?: 'start' | 'center' | 'end' | 'stretch'; width?: 'fill' | 'hug'; height?: 'fill' | 'hug' }
   // Where it is, relative to what holds it, when it is given. A part that is there already has all four.
@@ -30,6 +32,7 @@ export const LAYOUT_PADDING = 20
 export const SCREEN_GAP = 100
 const HEADER = 30 // The room a container keeps at its top for its text.
 const CHARACTER = 7.5
+const ITEM_HEIGHT = 26 // The room an entry of a list takes.
 
 const up = (n: number) => Math.ceil(n / STEP) * STEP
 const HEADED: readonly WireKind[] = ['screen', 'card', 'modal', 'container']
@@ -40,7 +43,9 @@ function natural(p: LayoutIn): { width: number; height: number } {
   const meta = WIRE[p.kind]
   const wide = ['button', 'link', 'badge', 'heading', 'text', 'checkbox', 'radio', 'switch', 'alert'].includes(p.kind)
   const longest = Math.max(0, ...(p.text ?? '').split('\n').map((l) => l.length))
-  return { width: wide ? Math.max(meta.width, up(longest * CHARACTER + 50)) : meta.width, height: meta.height }
+  // A list or a menu is as high as it needs to be for its entries.
+  const listed = p.kind === 'list' || p.kind === 'menu'
+  return { width: wide ? Math.max(meta.width, up(longest * CHARACTER + 50)) : meta.width, height: listed ? Math.max(meta.height, up((p.items?.length ?? 0) * ITEM_HEIGHT + 30)) : meta.height }
 }
 
 const direction = (p: LayoutIn) => p.layout?.direction ?? (p.kind === 'navbar' || p.kind === 'tabs' ? 'row' : 'column')
@@ -59,6 +64,7 @@ function place(p: LayoutIn, given: number | undefined): LayoutOut {
   // The children that have a place keep it, and what they take up is where the others start.
   const out = p.parts.map((c): LayoutOut => (c.x !== undefined && c.y !== undefined ? place(c, undefined) : place(c, !row && (align === 'stretch' || c.layout?.width === 'fill') ? inner : undefined)))
   const fixed = p.parts.map((c) => c.x !== undefined && c.y !== undefined)
+  const overlay = p.parts.map((c, i) => c.kind === 'modal' && !fixed[i])
   let along = Math.max(row ? padding : top, ...p.parts.flatMap((_, i) => (fixed[i] ? [(row ? p.parts[i].x! + out[i].width : p.parts[i].y! + out[i].height) + gap] : [])))
   let across = 0
   p.parts.forEach((c, i) => {
@@ -66,7 +72,7 @@ function place(p: LayoutIn, given: number | undefined): LayoutOut {
     out[i].y = fixed[i] ? c.y! : 0
   })
   p.parts.forEach((_, i) => {
-    if (fixed[i]) return
+    if (fixed[i] || overlay[i]) return
     const o = out[i]
     if (row) {
       o.x = along
@@ -82,7 +88,7 @@ function place(p: LayoutIn, given: number | undefined): LayoutOut {
     const room = (p.height ?? natural(p).height) - top - padding
     const high = Math.max(across, room)
     p.parts.forEach((_, i) => {
-      if (fixed[i]) return
+      if (fixed[i] || overlay[i]) return
       const o = out[i]
       o.y = top + (align === 'center' ? Math.floor((high - o.height) / 2 / STEP) * STEP : align === 'end' ? high - o.height : 0)
       if (align === 'stretch') o.height = high
@@ -90,9 +96,16 @@ function place(p: LayoutIn, given: number | undefined): LayoutOut {
   }
 
   // The size it needs to hold its children, with the padding. A size that is given is kept, and a part grows only when it is not given.
-  const reach = p.parts.length === 0 ? { x: 0, y: 0 } : { x: Math.max(...out.map((o) => o.x + o.width)) + padding, y: Math.max(...out.map((o) => o.y + o.height)) + padding }
+  const flowed = out.filter((_, i) => !overlay[i])
+  const reach = flowed.length === 0 ? { x: 0, y: 0 } : { x: Math.max(...flowed.map((o) => o.x + o.width)) + padding, y: Math.max(...flowed.map((o) => o.y + o.height)) + padding }
   const w = p.width !== undefined ? width : p.layout?.width === 'hug' ? up(reach.x) : Math.max(width, up(reach.x))
   const height = p.height !== undefined ? p.height : p.layout?.height === 'hug' && p.parts.length > 0 ? up(reach.y) : Math.max(size.height, up(reach.y))
+  // A modal is in the middle of the part it is over.
+  out.forEach((o, i) => {
+    if (!overlay[i]) return
+    o.x = Math.max(0, Math.floor((w - o.width) / 2 / STEP) * STEP)
+    o.y = Math.max(0, Math.floor((height - o.height) / 2 / STEP) * STEP)
+  })
   return { x: 0, y: 0, width: onGrid(w), height: onGrid(height), parts: out }
 }
 

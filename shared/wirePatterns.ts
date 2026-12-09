@@ -66,7 +66,7 @@ export type PlannedPattern = { props: WireProps; parent: number; rect: { x: numb
 export function planPattern(id: string, at: { x: number; y: number }): PlannedPattern[] {
   const pattern = WIRE_PATTERNS[id]
   if (!pattern) return []
-  const toLayout = (p: PatternPart): LayoutIn => ({ kind: p.kind, ...(p.text ? { text: p.text } : {}), ...(p.layout ? { layout: p.layout } : {}), parts: (p.parts ?? []).map(toLayout) })
+  const toLayout = (p: PatternPart): LayoutIn => ({ kind: p.kind, ...(p.text ? { text: p.text } : {}), ...((p.items ?? WIRE[p.kind].items) ? { items: p.items ?? WIRE[p.kind].items } : {}), ...(p.layout ? { layout: p.layout } : {}), parts: (p.parts ?? []).map(toLayout) })
   const [root] = layoutParts([toLayout(pattern.part)], at)
   const planned: PlannedPattern[] = []
   const walk = (p: PatternPart, out: LayoutOut, parent: number, ox: number, oy: number) => {

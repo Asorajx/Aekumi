@@ -238,7 +238,7 @@ export function planWireframes(
       const parentAt = there && there.parentId && nodes.has(there.parentId) ? absOf(there.parentId) : { x: 0, y: 0 }
       const kids = [...kidsOf(index).map(build), ...(there ? ghosts(there.id) : [])]
       return {
-        kind: p.kind, text: p.text ?? there?.properties.text, device: p.device ?? there?.properties.device, layout: p.layout ?? there?.properties.layout,
+        kind: p.kind, text: p.text ?? there?.properties.text, items: p.items ?? there?.properties.items, device: p.device ?? there?.properties.device, layout: p.layout ?? there?.properties.layout,
         x: p.x ?? (r ? r.x - parentAt.x : undefined), y: p.y ?? (r ? r.y - parentAt.y : undefined),
         width: p.width ?? r?.width, height: p.height ?? r?.height, parts: kids,
       }

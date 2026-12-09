@@ -70,3 +70,28 @@ describe('layoutParts', () => {
     for (const o of everyPlace(out[0])) expect([o.x % 10, o.y % 10, o.width % 10, o.height % 10]).toEqual([0, 0, 0, 0])
   })
 })
+
+describe('modals and lists', () => {
+  it('lays a modal over the middle of its screen without making the screen bigger or moving the other parts', () => {
+    const without = layoutParts([part('screen', {}, [part('heading', { text: 'Title' })])], { x: 0, y: 0 })[0]
+    const [withModal] = layoutParts([part('screen', {}, [part('heading', { text: 'Title' }), part('modal', { text: 'Sure?' }, [part('button', { text: 'Yes' })])])], { x: 0, y: 0 })
+    expect([withModal.width, withModal.height]).toEqual([without.width, without.height])
+    expect(withModal.parts[0]).toEqual(without.parts[0])
+    const modal = withModal.parts[1]
+    expect(modal.x).toBe(Math.floor((withModal.width - modal.width) / 2 / 10) * 10)
+    expect(modal.y).toBe(Math.floor((withModal.height - modal.height) / 2 / 10) * 10)
+  })
+
+  it('keeps the place of a modal that is given', () => {
+    const [screen] = layoutParts([part('screen', {}, [part('modal', { x: 40, y: 60 })])], { x: 0, y: 0 })
+    expect([screen.parts[0].x, screen.parts[0].y]).toEqual([40, 60])
+  })
+
+  it('makes a list or a menu as high as its entries need, and no lower than a new one', () => {
+    const high = (kind: 'list' | 'menu', n: number) => layoutParts([part(kind, { items: Array.from({ length: n }, (_, i) => `Item ${i}`) })], { x: 0, y: 0 })[0].height
+    expect(high('menu', 6)).toBeGreaterThan(high('menu', 3))
+    expect(high('list', 1)).toBe(100)
+    expect(high('menu', 6)).toBeGreaterThanOrEqual(6 * 26)
+  })
+})
+
