@@ -3,7 +3,7 @@ import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import { checkModel } from '../../../../shared/modelIntegrity'
 import { reduce } from '../../../../frontend/core/reducer'
 import {
-  addPart, deleteDiagram, getModel, loadModel, moveNodes, orderPart, pasteElements, redo, removeElementsFromDiagram, setDevice, setPart, undo,
+  addPart, addPattern, arrangeParts, deleteDiagram, getModel, loadModel, moveNodes, orderPart, pasteElements, redo, removeElementsFromDiagram, setDevice, setPart, undo,
 } from '../../../../frontend/core/model'
 
 
@@ -262,5 +262,72 @@ describe('events', () => {
     expect(model().elements[home]).toBeUndefined()
     expect(wire(button).properties.events?.[0].target).toBe(home)
     expect(checkModel(model())).toEqual([])
+  })
+})
+
+
+/* =========================
+   Patterns and applying a layout
+   ========================= */
+
+const overlaps = (a: { x: number; y: number; width?: number; height?: number }, b: typeof a) =>
+  a.x < b.x + (b.width ?? 0) && b.x < a.x + (a.width ?? 0) && a.y < b.y + (b.height ?? 0) && b.y < a.y + (a.height ?? 0)
+
+describe('a pattern', () => {
+  it('adds ordinary parts inside each other, one under the other, in one undo step', () => {
+    const ids = addPattern('w', 'login', { x: 200, y: 100 })
+    expect(ids).toHaveLength(6)
+    const [form, ...rest] = ids
+    expect(wire(form).properties.kind).toBe('card')
+    expect(rest.every((id) => wire(id).parentId === form)).toBe(true)
+    const f = node(form)
+    for (const id of rest) {
+      const n = node(id)
+      expect(n.x).toBeGreaterThanOrEqual(f.x)
+      expect(n.y).toBeGreaterThanOrEqual(f.y)
+      expect(n.x + (n.width ?? 0)).toBeLessThanOrEqual(f.x + (f.width ?? 0))
+      expect(n.y + (n.height ?? 0)).toBeLessThanOrEqual(f.y + (f.height ?? 0))
+    }
+    for (let i = 0; i < rest.length; i++) for (let j = i + 1; j < rest.length; j++) expect(overlaps(node(rest[i]), node(rest[j]))).toBe(false)
+    expect(checkModel(model())).toEqual([])
+    undo()
+    expect(order()).toEqual([])
+  })
+
+  it('goes inside the container it is dropped on, and is refused on a diagram that is not a wireframe', () => {
+    const screen = addPart('w', 'screen', { x: 0, y: 0 })
+    const ids = addPattern('w', 'contact', { x: 100, y: 100 })
+    expect(wire(ids[0]).parentId).toBe(screen)
+    expect(addPattern('c', 'contact')).toEqual([])
+  })
+})
+
+describe('applying a layout', () => {
+  it('puts the parts of a part one under the other without overlap, keeping their sizes, and Undo puts them back', () => {
+    const screen = addPart('w', 'screen', { x: 0, y: 0 })
+    const a = addPart('w', 'button', { x: 300, y: 300 })
+    const b = addPart('w', 'input', { x: 310, y: 310 })
+    const before = [a, b].map((id) => ({ ...node(id) }))
+    arrangeParts('w', screen)
+    expect(overlaps(node(a), node(b))).toBe(false)
+    expect(node(b).y).toBeGreaterThanOrEqual(node(a).y + (node(a).height ?? 0))
+    expect([node(a).width, node(a).height, node(b).width, node(b).height]).toEqual([before[0].width, before[0].height, before[1].width, before[1].height])
+    undo()
+    expect([a, b].map((id) => ({ ...node(id) }))).toEqual(before)
+  })
+
+  it('makes the part bigger when its parts need room, never smaller, and does nothing for a part with nothing in it', () => {
+    const card = addPart('w', 'card', { x: 0, y: 0 })
+    for (let i = 0; i < 4; i++) addPart('w', 'input', { x: 20, y: 20 + i * 5 })
+    const small = node(card).height!
+    arrangeParts('w', card)
+    expect(node(card).height!).toBeGreaterThan(small)
+    const was = node(card).height!
+    arrangeParts('w', card)
+    expect(node(card).height).toBe(was)
+    const lone = addPart('w', 'button', { x: 900, y: 900 })
+    const writes = write.mock.calls.length
+    arrangeParts('w', lone)
+    expect(write.mock.calls.length).toBe(writes)
   })
 })

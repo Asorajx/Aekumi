@@ -9,6 +9,9 @@ import { isNote, isOwned, isUseCaseType, USE_CASE_TYPES } from '../../shared/sch
 import { DEVICES, WIRE } from '../../shared/wireKinds'
 import type { Device, WireKind } from '../../shared/wireKinds'
 import { descendants, parentFor } from '../../shared/wireframe'
+import { layoutParts } from '../../shared/wireLayout'
+import type { LayoutIn } from '../../shared/wireLayout'
+import { planPattern } from '../../shared/wirePatterns'
 import { formatOperation, parseOperation } from '../modeling/attributeText'
 import { apartFrom, LOOP_FROM, LOOP_TO, sameCross } from '../modeling/loop'
 import { labelOf } from '../modeling/sequence'
@@ -528,6 +531,55 @@ export function changePart(diagramId: string, id: string, patch: { props?: WireP
     inverse.push(nodeOp(diagramId, was), ...carried.map((m) => nodeOp(diagramId, nodes.find((n) => n.elementId === m.elementId)!)))
   }
   if (forward.length > 0) run(forward, inverse)
+}
+
+// Adds a pattern, a group of parts, as one step. It goes inside the smallest container the point is over, or the one it is given.
+export function addPattern(diagramId: string, pattern: string, at?: Point, parentId?: string | null) {
+  if (!canPlaceInDiagram(model.diagrams[diagramId].type, 'wire')) return []
+  const start = nextNode(diagramId, '', at)
+  const planned = planPattern(pattern, start)
+  if (planned.length === 0) return []
+  const ids = planned.map(() => uid())
+  const inside = parentId !== undefined ? parentId : parentFor({ id: ids[0], x: start.x, y: start.y, width: 0, height: 0 }, containerRects(diagramId), parentsOf())
+  addParts(diagramId, planned.map((p, i) => ({
+    element: { id: ids[i], type: 'wire', name: '', description: '', parentId: p.parent === -1 ? (p.props.kind === 'screen' ? null : inside) : ids[p.parent], properties: p.props } as Element,
+    rect: p.rect,
+  })))
+  return ids
+}
+
+// Lays out the parts inside a part again, one under the other or side by side as its layout says, and keeps their sizes. The part grows when its
+// parts need more room, and never gets smaller. Everything is one step.
+export function arrangeParts(diagramId: string, id: string) {
+  const nodes = model.diagrams[diagramId].nodes
+  const was = nodes.find((n) => n.elementId === id)
+  const root = model.elements[id]
+  if (!was || root?.type !== 'wire') return
+  const parents = parentsOf()
+  const kids = (of: string) => nodes.filter((n) => parents[n.elementId] === of)
+  if (kids(id).length === 0) return
+  const tree = (n: DiagramNode, top: boolean, stretched: boolean): LayoutIn => {
+    const p = (model.elements[n.elementId] as Extract<Element, { type: 'wire' }>).properties
+    const own = !stretched && p.layout?.width !== 'fill'
+    return {
+      kind: p.kind, ...(p.text ? { text: p.text } : {}), ...(p.device ? { device: p.device } : {}), ...(p.layout ? { layout: p.layout } : {}),
+      ...(top || own ? { width: n.width } : {}), ...(top ? {} : { height: n.height }),
+      parts: kids(n.elementId).map((c) => tree(c, false, p.layout?.align === 'stretch' && (p.layout?.direction ?? 'column') === 'column')),
+    }
+  }
+  const [out] = layoutParts([tree(was, true, false)], { x: 0, y: 0 })
+  const rect = { x: was.x, y: was.y, width: Math.max(was.width ?? 0, out.width), height: Math.max(was.height ?? 0, out.height) }
+  const forward: Op[] = [nodeOp(diagramId, { ...was, ...rect })]
+  const inverse: Op[] = [nodeOp(diagramId, was)]
+  const walk = (o: typeof out, of: string, ox: number, oy: number) =>
+    kids(of).forEach((c, i) => {
+      const r = o.parts[i]
+      forward.push(nodeOp(diagramId, { ...c, x: ox + r.x, y: oy + r.y, width: r.width, height: r.height }))
+      inverse.push(nodeOp(diagramId, c))
+      walk(r, c.elementId, ox + r.x, oy + r.y)
+    })
+  walk(out, id, was.x, was.y)
+  run(forward, inverse.reverse())
 }
 
 // Gives a screen the size of a device, with the device it is for, in one step.

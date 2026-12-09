@@ -3220,6 +3220,17 @@ section('wireframe', [], async () => {
   await menuClick('undo')
   await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length, 'one Undo should bring every part back')
 
+  // A pattern is a group of parts added in one step, and a part that holds others can lay them out again.
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Pattern', exact: true }).hover()
+  await page.getByRole('menuitem', { name: 'Login form', exact: true }).click()
+  await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length + 6, 'a pattern should add all its parts')
+  await page.locator('.react-flow__node-wire', { hasText: 'Log in' }).first().click({ button: 'right', position: { x: 6, y: 6 } })
+  await page.getByRole('menuitem', { name: 'Arrange parts' }).waitFor()
+  await page.keyboard.press('Escape')
+  await menuClick('undo')
+  await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length, 'one Undo should take the whole pattern away')
+
   // A template of the wireframe is the same text as for any diagram. New parts pasted in are reviewed, laid out without overlap, and applied in one step.
   {
     const panel = page.locator('section[aria-label="Template"]')

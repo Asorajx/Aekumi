@@ -9,6 +9,7 @@ import { planArrange, releaseEnds } from '../../shared/arrange'
 import { matchSize } from '../../shared/sizing'
 import { alignGuides, descendants } from '../../shared/wireframe'
 import { WIRE, WIRE_CATEGORIES, WIRE_KINDS } from '../../shared/wireKinds'
+import { WIRE_PATTERNS } from '../../shared/wirePatterns'
 import type { Guides } from '../../shared/wireframe'
 import type { Alignment, Box, Move } from '../../shared/align'
 import type { Direction } from '../../shared/layout'
@@ -18,7 +19,7 @@ import type { Relationship } from '../../shared/schema'
 import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
-  acceptSuggestions, addClass, addElement, addNote, addPart, orderPart, addRelationship, arrangeNodes, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
+  acceptSuggestions, addClass, addElement, addNote, addPart, addPattern, arrangeParts, orderPart, addRelationship, arrangeNodes, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
 import { AlignIcon, ArrangeIcon, ArrangeSelectionIcon, ChevronDownIcon, DistributeIcon, PlusIcon, RedoIcon, SizeIcon, UndoIcon } from '../components/icons'
@@ -477,6 +478,12 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   }, [nodes])
 
   // A new element is selected and ready for its name to be typed.
+  // A pattern is picked as a whole and is not opened for typing.
+  const pickAdded = (id?: string) => {
+    if (!id) return
+    pendingSelect.current = id
+    onSelect(id)
+  }
   const justAdded = (id: string) => {
     pendingSelect.current = id
     setRenameId(id)
@@ -661,10 +668,13 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     const place = snapped(at ?? (diagram.type === 'wireframe' ? inView() : undefined))
     const create: ContextItem[] =
       diagram.type === 'wireframe'
-        ? WIRE_CATEGORIES.map((category) => ({
-            label: category,
-            items: WIRE_KINDS.filter((k) => WIRE[k].category === category).map((k) => ({ label: WIRE[k].label, onSelect: () => justAdded(addPart(diagramId, k, place)) })),
-          }))
+        ? [
+            ...WIRE_CATEGORIES.map((category) => ({
+              label: category,
+              items: WIRE_KINDS.filter((k) => WIRE[k].category === category).map((k) => ({ label: WIRE[k].label, onSelect: () => justAdded(addPart(diagramId, k, place)) })),
+            })),
+            { label: 'Pattern', items: Object.entries(WIRE_PATTERNS).map(([key, p]) => ({ label: p.label, onSelect: () => pickAdded(addPattern(diagramId, key, place)[0]) })) },
+          ]
         : diagram.type === 'class'
         ? [
             { label: 'Add class', onSelect: () => justAdded(addClass(diagramId, place)) },
@@ -728,7 +738,11 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     if (el?.type === 'wire') {
       return grouped(
         [{ label: 'Edit', shortcut: 'F2', onSelect: () => setRenameId(id) }, ...copyItems],
-        [{ label: 'Bring to front', onSelect: () => orderPart(diagramId, id, 'front') }, { label: 'Send to back', onSelect: () => orderPart(diagramId, id, 'back') }],
+        [
+          { label: 'Bring to front', onSelect: () => orderPart(diagramId, id, 'front') },
+          { label: 'Send to back', onSelect: () => orderPart(diagramId, id, 'back') },
+          ...(WIRE[el.properties.kind].container ? [{ label: 'Arrange parts', onSelect: () => arrangeParts(diagramId, id) }] : []),
+        ],
         [{ label: 'Delete', shortcut: 'Delete', danger: true, onSelect: () => removeFromDiagram(diagramId, id) }],
       )
     }
