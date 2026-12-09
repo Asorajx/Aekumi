@@ -32,13 +32,14 @@ type FieldProps = {
   onChange?: (value: string) => void // Called as it is typed in.
   onCommit?: (value: string) => void // Called when it is left, or Enter is pressed.
   multiline?: boolean
-  list?: string
+  suggestions?: readonly string[] // Offered under the field while it is being typed in. Any other text can still be typed.
 }
 
 // A text field that keeps what is being typed until it is left, so a field can be empty for a moment while it is typed in. Escape
 // puts back what was there when it was entered, and Enter leaves it. A description has lines, so it is left with Ctrl+Enter.
-function Field({ label, value, onChange, onCommit, multiline = false, list }: FieldProps) {
+function Field({ label, value, onChange, onCommit, multiline = false, suggestions }: FieldProps) {
   const [draft, setDraft] = useState(value)
+  const [open, setOpen] = useState(false)
   const focused = useRef(false)
   const entered = useRef(value)
 
@@ -66,20 +67,34 @@ function Field({ label, value, onChange, onCommit, multiline = false, list }: Fi
     value: draft,
     onFocus: () => {
       focused.current = true
+      setOpen(true)
       entered.current = value
     },
     onBlur: () => {
       focused.current = false
+      setOpen(false)
       onCommit?.(draft)
       setDraft(value)
     },
     onKeyDown: leave,
   }
 
+  const offered = open ? (suggestions ?? []).filter((s) => s !== draft && s.includes(draft.toLowerCase())) : []
+  const pick = (suggestion: string) => {
+    type(suggestion)
+    onCommit?.(suggestion)
+    setOpen(false)
+  }
+
   return (
     <label>
       {label}
-      {multiline ? <textarea {...shared} rows={3} onChange={(e) => type(e.target.value)} /> : <input {...shared} list={list} onChange={(e) => type(e.target.value)} />}
+      {multiline ? <textarea {...shared} rows={3} onChange={(e) => type(e.target.value)} /> : <input {...shared} onChange={(e) => type(e.target.value)} />}
+      {offered.length > 0 && (
+        <div className="field-suggestions" onMouseDown={(e) => e.preventDefault()}>
+          {offered.map((suggestion) => <button key={suggestion} type="button" tabIndex={-1} className="panel-link" onClick={() => pick(suggestion)}>{suggestion}</button>)}
+        </div>
+      )}
     </label>
   )
 }
@@ -150,10 +165,7 @@ function ElementSection({ id, ...use }: UseProps & { id: string }) {
       <Field label="Name" value={el.name} onChange={(name) => name.trim() && updateElement(id, { name }, true)} />
       <Field label="Description" value={el.description} multiline onChange={(description) => updateElement(id, { description }, true)} />
       {el.type === 'class' && (
-        <>
-          <Field label="Stereotype" value={el.properties.stereotype ?? ''} list="stereotype-presets" onCommit={(text) => setStereotype(id, text)} />
-          <datalist id="stereotype-presets">{STEREOTYPES.map((s) => <option key={s} value={s} />)}</datalist>
-        </>
+        <Field label="Stereotype" value={el.properties.stereotype ?? ''} suggestions={STEREOTYPES} onCommit={(text) => setStereotype(id, text)} />
       )}
       {'technology' in el.properties && <Field label="Technology" value={el.properties.technology} onChange={(text) => setTechnology(id, text)} />}
       <Usages elementId={id} {...use} />
