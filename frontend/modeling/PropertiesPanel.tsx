@@ -298,8 +298,11 @@ function DiagramSection({ diagramId }: { diagramId: string }) {
     <>
       <div className="section-label">Diagram</div>
       <div className="panel-stats">
-        <p className="panel-ends">{diagram.name}</p>
-        {[DIAGRAM_KINDS[diagram.type].label, ...diagramLines(source, diagramId)].map((line) => <StatLine key={line} text={line} />)}
+        <div className="panel-title">
+          <p className="panel-ends">{diagram.name}</p>
+          <span className="panel-pill">{DIAGRAM_KINDS[diagram.type].label}</span>
+        </div>
+        {diagramLines(source, diagramId).map((line) => <StatLine key={line} text={line} />)}
       </div>
       <div className="section-label">Project</div>
       <div className="panel-stats">
