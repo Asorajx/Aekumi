@@ -52,7 +52,7 @@ The **Palette** panel lists what can be added to the open diagram, the same as u
 
 ## Diagrams
 
-Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture diagram** or a **Use case diagram** or a **Sequence diagram**. Double-click a diagram's name in the sidebar to rename it. Press Enter or click away to save, or Escape to keep the old name. Right-click a diagram's name in the sidebar to rename it or delete it. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
+Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture diagram** or a **Use case diagram** or a **Sequence diagram**. Double-click a diagram's name in the sidebar to rename it. Press Enter or click away to save, or Escape to keep the old name. Right-click a diagram's name in the sidebar to rename it or delete it. An element is renamed the same way: double-click its name in the sidebar, or right-click it and choose **Rename**. A blank name is not saved. Deleting a diagram only removes the picture. The things in it stay in the model. You can delete the last diagram too, and then add a new one from the empty screen.
 
 ### Class diagram
 

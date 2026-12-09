@@ -12,7 +12,7 @@ import { TYPE_LABELS, USE_CASE_LABELS } from '../modeling/nodes'
 import { usageItem } from '../modeling/usageItems'
 import { matchesSearch, wordsOf } from './sidebarSearch'
 import { DIAGRAM_VIEWS } from '../modeling/diagramViews'
-import { addDiagram, createDerivedDiagram, renameDiagram, useModel } from '../core/model'
+import { addDiagram, createDerivedDiagram, renameDiagram, updateElement, useModel } from '../core/model'
 import { askAndDeleteDiagram, askAndDeleteElement } from '../core/confirmDelete'
 import { describeUsage } from '../core/usage'
 
@@ -63,7 +63,7 @@ type RowProps = { id: string; active: boolean; open: boolean; branched: boolean;
 
 // The name of a row while it is renamed. It looks the same as before, with only a caret in it. Enter or clicking
 // away saves, and Escape puts the old name back.
-function RowName({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+function RowName({ name, label, onDone }: { name: string; label: string; onDone: (name: string | null) => void }) {
   const ref = useRef<HTMLSpanElement>(null)
   const done = useRef(false)
 
@@ -85,7 +85,7 @@ function RowName({ name, onDone }: { name: string; onDone: (name: string | null)
       ref={ref}
       className="row-main"
       role="textbox"
-      aria-label="Diagram name"
+      aria-label={label}
       contentEditable="plaintext-only"
       suppressContentEditableWarning
       spellCheck={false}
@@ -124,6 +124,7 @@ function DiagramRow({ id, active, open, branched, traced, onToggle, onOpen, onOp
       {editing ? (
         <RowName
           name={diagram.name}
+          label="Diagram name"
           onDone={(name) => {
             if (name && name !== diagram.name) renameDiagram(id, name)
             setEditing(false)
@@ -198,7 +199,8 @@ const LOOSE = ''
 // diagram are listed at the end. An element on several diagrams appears in each.
 export default function Sidebar({ activeId, selected, onOpenDiagram, onOpenTask, onSelect, docked }: Props) {
   const { diagrams, elements, relationships, tasks } = useModel()
-  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string; folderId: string } | null>(null)
+  const [renaming, setRenaming] = useState<{ folderId: string; id: string } | null>(null)
   const [query, setQuery] = useState('')
   const [closed, setClosed] = useState<Set<string>>(new Set())
 
@@ -235,14 +237,25 @@ export default function Sidebar({ activeId, selected, onOpenDiagram, onOpenTask,
         className={`tree-child${isPicked(elementId) ? ' active' : ''}`}
         onContextMenu={(ev) => {
           ev.preventDefault()
-          setMenu({ x: ev.clientX, y: ev.clientY, id: elementId })
+          setMenu({ x: ev.clientX, y: ev.clientY, id: elementId, folderId })
         }}
       >
         <span className="branch" data-place={place} aria-hidden="true" />
         <span className="branch trace" data-place={place} data-trace={trace} aria-hidden="true" />
-        <button className="row-main" onClick={() => onSelect(elementId, folderId || undefined)}>
-          <RowLabel icon={ELEMENT_ICONS[elements[elementId].type as keyof typeof ELEMENT_ICONS]} kind={KIND_NAMES[elements[elementId].type] ?? elements[elementId].type} name={elements[elementId].name} />
-        </button>
+        {renaming?.id === elementId && renaming.folderId === folderId ? (
+          <RowName
+            name={elements[elementId].name}
+            label="Element name"
+            onDone={(name) => {
+              if (name && name !== elements[elementId].name) updateElement(elementId, { name })
+              setRenaming(null)
+            }}
+          />
+        ) : (
+          <button className="row-main" onClick={() => onSelect(elementId, folderId || undefined)} onDoubleClick={() => setRenaming({ folderId, id: elementId })}>
+            <RowLabel icon={ELEMENT_ICONS[elements[elementId].type as keyof typeof ELEMENT_ICONS]} kind={KIND_NAMES[elements[elementId].type] ?? elements[elementId].type} name={elements[elementId].name} />
+          </button>
+        )}
       </li>
     )
   }
@@ -301,7 +314,7 @@ export default function Sidebar({ activeId, selected, onOpenDiagram, onOpenTask,
           y={menu.y}
           onClose={() => setMenu(null)}
           items={grouped(
-            [...createFromItems(elements[menu.id], onOpenDiagram), usageItem({ diagrams, tasks }, menu.id, activeId, (id, diagramId) => onSelect(id, diagramId), onOpenTask)],
+            [{ label: 'Rename', onSelect: () => setRenaming({ folderId: menu.folderId, id: menu.id }) }, ...createFromItems(elements[menu.id], onOpenDiagram), usageItem({ diagrams, tasks }, menu.id, activeId, (id, diagramId) => onSelect(id, diagramId), onOpenTask)],
             [{ label: 'Delete from model', danger: true, detail: describeUsage({ diagrams, tasks, relationships }, menu.id), onSelect: () => askAndDeleteElement(menu.id) }],
           )}
         />

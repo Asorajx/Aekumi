@@ -380,6 +380,26 @@ section('core', ['quick'], async () => {
   await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).waitFor({ state: 'detached' })
   await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFor() // It is listed under each diagram it is on.
 
+  // An element is renamed in the sidebar by a double-click or by Rename in its menu. Escape keeps the old name, and a blank name is not saved.
+  await sidebar.getByRole('button', { name: 'Order', exact: true }).first().dblclick()
+  await page.getByLabel('Element name').fill('Purchase')
+  await page.keyboard.press('Escape')
+  await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFor()
+  await sidebar.getByRole('button', { name: 'Order', exact: true }).first().dblclick()
+  await page.getByLabel('Element name').fill('')
+  await page.keyboard.press('Enter')
+  await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFor()
+  await sidebar.getByRole('button', { name: 'Order', exact: true }).first().dblclick()
+  await page.getByLabel('Element name').fill('Purchase')
+  await page.keyboard.press('Enter')
+  await sidebar.getByRole('button', { name: 'Purchase', exact: true }).first().waitFor()
+  assert.equal(await sidebar.getByRole('button', { name: 'Order', exact: true }).count(), 0, 'the new name should show under every diagram')
+  await sidebar.getByRole('button', { name: 'Purchase', exact: true }).first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click()
+  await page.getByLabel('Element name').fill('Order')
+  await page.keyboard.press('Enter')
+  await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFor()
+
   // Show usages lists the diagrams an element is on and marks the one that is open. Choosing another opens it with the element picked,
   // from a box on a diagram and from the element in the sidebar.
   {
