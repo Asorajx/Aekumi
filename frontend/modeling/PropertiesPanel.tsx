@@ -123,6 +123,7 @@ function Usages({ elementId, diagramId, onShowElement, onOpenTask }: UseProps & 
       {diagrams.map((d) => (
         <button key={d.id} className="panel-link" aria-current={d.id === diagramId || undefined} onClick={() => onShowElement(elementId, d.id)}>
           {d.name}
+          <span className="panel-link-detail">{DIAGRAM_KINDS[model.diagrams[d.id].type].label}</span>
         </button>
       ))}
       {tasks.map((t) => (
@@ -312,7 +313,7 @@ function DiagramSection({ diagramId }: { diagramId: string }) {
       <div className="panel-stats">
         <div className="panel-title">
           <p className="panel-ends">{diagram.name}</p>
-          <span className="panel-pill">{DIAGRAM_KINDS[diagram.type].label}</span>
+          <span className="panel-link-detail">{DIAGRAM_KINDS[diagram.type].label}</span>
         </div>
         {diagramLines(source, diagramId).map((line) => <StatLine key={line} text={line} />)}
       </div>

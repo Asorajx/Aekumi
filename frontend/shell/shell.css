@@ -1062,22 +1062,12 @@ body.dock-dragging * {
   gap: var(--space-1);
 }
 
-/* The name of the diagram with its kind beside it. */
+/* The name of the diagram, with its kind at the right. */
 .panel-title {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
+  justify-content: space-between;
   gap: var(--space-2);
-}
-
-.panel-pill {
-  padding: 1px var(--space-2);
-  border: 1px solid var(--complement-edge);
-  border-radius: 999px;
-  background: var(--complement-soft);
-  color: var(--complement);
-  font-size: var(--text-xs);
-  font-weight: 500;
 }
 
 /* The name of the diagram, as the title of its part. */
