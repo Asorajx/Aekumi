@@ -1055,6 +1055,12 @@ body.dock-dragging * {
   font-size: var(--text-sm);
 }
 
+/* The numbers in a line of counts. */
+.properties .panel-note strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
 /* A switch in the panel is a box and its name on one line. */
 .properties label.panel-check {
   flex-direction: row;

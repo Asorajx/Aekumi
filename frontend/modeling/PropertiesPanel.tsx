@@ -18,6 +18,7 @@ import { KIND_LABELS } from './lineEnds'
 import { lineOf } from './lineStyle'
 import type { DrawnLine } from './lineStyle'
 import { TYPE_LABELS, USE_CASE_LABELS } from './nodes'
+import StatLine from './StatLine'
 import { labelOf } from './sequence'
 
 
@@ -298,11 +299,11 @@ function DiagramSection({ diagramId }: { diagramId: string }) {
       <div className="section-label">Diagram</div>
       <div className="panel-stats">
         <p className="panel-ends">{diagram.name}</p>
-        {[DIAGRAM_KINDS[diagram.type].label, ...diagramLines(source, diagramId)].map((line) => <p className="panel-note" key={line}>{line}</p>)}
+        {[DIAGRAM_KINDS[diagram.type].label, ...diagramLines(source, diagramId)].map((line) => <StatLine key={line} text={line} />)}
       </div>
       <div className="section-label">Project</div>
       <div className="panel-stats">
-        {projectLines(source).map((line) => <p className="panel-note" key={line}>{line}</p>)}
+        {projectLines(source).map((line) => <StatLine key={line} text={line} />)}
       </div>
     </>
   )

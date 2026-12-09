@@ -6,6 +6,7 @@ import { useModel } from '../core/model'
 import { usePicked } from '../core/selection'
 import { sourceOf } from '../core/templateImport'
 import { templateHost } from '../shell/dockHosts'
+import StatLine from './StatLine'
 import TemplateView from './TemplateView'
 
 
@@ -42,7 +43,7 @@ export default function TemplatePanel({ diagramId, open }: { diagramId: string; 
           <button key={id} aria-pressed={shown === id} disabled={!!busy || (id === 'element' && !element)} onClick={() => setChosen(id)}>{label}</button>
         ))}
       </div>
-      {shown !== 'element' && (shown === 'project' ? projectLines(sourceOf(model)) : diagramLines(sourceOf(model), diagramId)).map((line) => <p className="panel-note" key={line}>{line}</p>)}
+      {shown !== 'element' && (shown === 'project' ? projectLines(sourceOf(model)) : diagramLines(sourceOf(model), diagramId)).map((line) => <StatLine key={line} text={line} />)}
       <TemplateView key={JSON.stringify(busy ?? scope)} scope={busy ?? scope} onBusy={(on) => setBusy(on ? (busy ?? scope) : null)} />
     </div>,
     templateHost,
