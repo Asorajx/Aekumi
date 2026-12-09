@@ -699,6 +699,13 @@
   font-size: var(--text-sm);
 }
 
+/* What is typed in a field is in the main colour, not the faint colour of its name. A field that cannot be edited keeps the muted one. */
+.properties label input:not(:disabled):not(:read-only),
+.properties label select:not(:disabled),
+.properties label textarea:not(:disabled):not(:read-only) {
+  color: var(--text);
+}
+
 /* Each part of the panel starts with a heading and a line above it. The heading is stronger than the names of the fields under it. */
 .properties .section-label {
   color: var(--text-muted);
@@ -1142,6 +1149,8 @@ body.dock-dragging * {
   z-index: 10;
   display: flex;
   flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
   margin-top: 2px;
   padding: var(--space-1);
   border: 1px solid var(--border-strong);

@@ -3127,6 +3127,20 @@ section('wireframe', [], async () => {
   }
   assert.equal(await parts.count(), 3, 'each part should be added')
 
+  // The type of a picked part is typed in the panel. Every type is listed when the field is entered, and typing narrows them. Text that is not a type puts the old one back.
+  await parts.nth(1).click({ position: { x: 10, y: 10 } })
+  await page.getByRole('button', { name: 'Right panels', exact: true }).click()
+  const kindField = page.locator('section[data-panel="properties"]').locator('label', { hasText: /^Type/ }).locator('input')
+  await kindField.focus()
+  assert.ok((await page.locator('.field-suggestions button').count()) > 20, 'entering the field should list every type')
+  await kindField.fill('lin')
+  await page.locator('.field-suggestions').getByRole('button', { name: 'link', exact: true }).click()
+  await eventually(async () => (await parts.nth(1).getAttribute('data-kind').catch(() => null)) !== undefined && (await page.locator('.wire-node.link').count()) === 1, 'typing a kind should turn the part into it')
+  await kindField.fill('nonsense')
+  await kindField.blur()
+  assert.equal(await kindField.inputValue(), 'link', 'text that is not a kind should put the old one back')
+  await page.getByRole('button', { name: 'Right panels', exact: true }).click()
+
   // New parts land in view, even when others are already there.
   const pane = await page.locator('.react-flow__pane').boundingBox()
   for (let i = 0; i < 3; i++) {

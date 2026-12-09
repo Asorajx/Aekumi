@@ -729,9 +729,33 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
 }
 
 .wire-node.screen {
+  border: 2px solid var(--text-muted);
   border-radius: var(--radius-node);
   background: var(--surface);
   font-weight: 600;
+}
+
+/* A screen has a title bar with its name and device, so its edge shows against the canvas at any zoom. */
+.wire-screen-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--text-muted);
+  background: var(--surface-raised);
+}
+
+.wire-device {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
 }
 
 .wire-node.modal {

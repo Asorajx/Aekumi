@@ -4,7 +4,7 @@ import { allowedRelationshipTypes } from '../../shared/relationshipRules'
 import { ChevronRightIcon } from '../components/icons'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { NOTE_STYLES, STEREOTYPES } from '../../shared/schema'
-import { DEVICE_NAMES, hasField, LAYOUT_ALIGNS, LAYOUT_DIRECTIONS, TARGET_ACTIONS, WIRE, WIRE_ACTIONS, WIRE_CATEGORIES, WIRE_EVENTS, WIRE_KINDS } from '../../shared/wireKinds'
+import { DEVICE_NAMES, hasField, LAYOUT_ALIGNS, LAYOUT_DIRECTIONS, TARGET_ACTIONS, WIRE, WIRE_ACTIONS, WIRE_EVENTS, WIRE_KINDS } from '../../shared/wireKinds'
 import type { WireKind } from '../../shared/wireKinds'
 import { diagramLines, projectLines } from '../../shared/templateStats'
 import { isOwned } from '../../shared/schema'
@@ -36,11 +36,12 @@ type FieldProps = {
   onCommit?: (value: string) => void // Called when it is left, or Enter is pressed.
   multiline?: boolean
   suggestions?: readonly string[] // Offered under the field while it is being typed in. Any other text can still be typed.
+  listAll?: boolean // Every suggestion is shown when the field is entered, until something is typed.
 }
 
 // A text field that keeps what is being typed until it is left, so a field can be empty for a moment while it is typed in. Escape
 // puts back what was there when it was entered, and Enter leaves it. A description has lines, so it is left with Ctrl+Enter.
-function Field({ label, value, onChange, onCommit, multiline = false, suggestions }: FieldProps) {
+function Field({ label, value, onChange, onCommit, multiline = false, suggestions, listAll = false }: FieldProps) {
   const [draft, setDraft] = useState(value)
   const [open, setOpen] = useState(false)
   const focused = useRef(false)
@@ -82,7 +83,8 @@ function Field({ label, value, onChange, onCommit, multiline = false, suggestion
     onKeyDown: leave,
   }
 
-  const offered = open ? (suggestions ?? []).filter((s) => s !== draft && s.includes(draft.toLowerCase())) : []
+  const untouched = listAll && draft === entered.current
+  const offered = open ? (suggestions ?? []).filter((s) => untouched || (s !== draft && s.includes(draft.toLowerCase()))) : []
   const pick = (suggestion: string) => {
     type(suggestion)
     onCommit?.(suggestion)
@@ -235,16 +237,17 @@ function PartSection({ id, diagramId, onShowElement }: { id: string; diagramId: 
   return (
     <>
       <div className="section-label">Part</div>
-      <label>
-        Kind
-        <select value={p.kind} onChange={(e) => turnInto(e.target.value as WireKind)}>
-          {WIRE_CATEGORIES.map((c) => (
-            <optgroup key={c} label={c}>
-              {WIRE_KINDS.filter((k) => WIRE[k].category === c).map((k) => <option key={k} value={k}>{WIRE[k].label}</option>)}
-            </optgroup>
-          ))}
-        </select>
-      </label>
+      <Field
+        label="Type"
+        value={p.kind}
+        suggestions={WIRE_KINDS}
+        listAll
+        onCommit={(text) => {
+          // Only a kind that exists is taken. Anything else puts the old one back.
+          const kind = WIRE_KINDS.find((k) => k === text.trim().toLowerCase() || WIRE[k].label.toLowerCase() === text.trim().toLowerCase())
+          if (kind && kind !== p.kind) turnInto(kind)
+        }}
+      />
       {has('text') && <Field label="Text" value={p.text} multiline onCommit={(text) => setPart(id, { text })} />}
       {has('items') && <Field label="Items" value={(p.items ?? []).join('\n')} multiline onCommit={(text) => setPart(id, { items: text.split('\n').map((s) => s.trim()).filter(Boolean) })} />}
       {has('device') && (

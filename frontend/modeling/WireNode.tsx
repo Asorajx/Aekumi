@@ -83,7 +83,13 @@ export function WireNode({ data, selected }: NodeProps) {
       <Resizer visible={selected && !p.locked} onResize={onResize} content={box} least={{ width: 20, height: 10 }} />
       <Body kind={p.kind} items={p.items ?? []} checked={!!p.checked} />
       {p.events && p.events.length > 0 && <svg className="wire-events" viewBox="0 0 12 12" aria-label="Has events"><path d="M2 6h8M6 2l4 4-4 4" /></svg>}
-      {(label || typing) && <div className="wire-text">{label}{p.required && !typing ? <span className="wire-required"> *</span> : null}</div>}
+      {p.kind === 'screen' && (
+        <div className="wire-screen-bar">
+          <div className="wire-text">{label}</div>
+          <span className="wire-device">{p.device ?? 'desktop'}</span>
+        </div>
+      )}
+      {p.kind !== 'screen' && (label || typing) && <div className="wire-text">{label}{p.required && !typing ? <span className="wire-required"> *</span> : null}</div>}
     </div>
   )
 }
