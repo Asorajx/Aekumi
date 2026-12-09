@@ -3567,7 +3567,7 @@ section('arrange', [], async () => {
     await arrangeButton.click()
     await eventually(async () => (await placeOf('Alpha'))[1] < (await placeOf('Beta'))[1], 'the button should arrange in the direction that was chosen')
 
-    // A note goes below the classes, and does not cover any.
+    // A note goes below the classes that are joined, and does not cover any. Classes with no line go in rows under them too.
     await clearPick()
     await addFromMenu('Add note')
     await page.waitForTimeout(300)
@@ -3577,8 +3577,9 @@ section('arrange', [], async () => {
     await eventually(async () => {
       const all = await rects()
       const note = all.find((r) => !/Alpha|Beta|Gamma|Delta/.test(r.name))
-      const classes = all.filter((r) => r !== note)
-      return note && classes.every((c) => note.y >= c.y + c.height) && all.every((a, i) => all.slice(i + 1).every((b) => !touching(a, b)))
+      const joined = all.filter((r) => /Alpha|Beta/.test(r.name))
+      const loose = all.filter((r) => /Gamma|Delta/.test(r.name))
+      return note && joined.every((c) => note.y >= c.y + c.height && loose.every((l) => l.y >= c.y + c.height)) && all.every((a, i) => all.slice(i + 1).every((b) => !touching(a, b)))
     }, 'the note should go below the classes')
 
     // An architecture diagram reads from the left: what uses something comes before it.

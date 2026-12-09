@@ -28,6 +28,40 @@ const inside = (inner: Rect, outer: Rect) =>
    Every kind of diagram
    ========================= */
 
+describe('planArrange, boxes with no lines', () => {
+  const loose = (n: number) => Array.from({ length: n }, (_, i) => box(`l${i}`, 'class', i * 10, 0))
+
+  it('wraps them into rows under the boxes that have lines, and not one column', () => {
+    const boxes = [box('a', 'class'), box('b', 'class'), ...loose(8)]
+    const plan = planArrange('class', boxes, [link('a', 'b', 'association')])!
+    const bottom = Math.max(...['a', 'b'].map((id) => sizeOf(boxes, plan, id).y + 80))
+    const rows = new Set(loose(8).map((b) => at(plan, b.id).y))
+    expect(rows.size).toBeGreaterThan(1)
+    expect(rows.size).toBeLessThan(8)
+    for (const y of rows) expect(y).toBeGreaterThan(bottom)
+  })
+
+  it('does not stack them in a row when the direction is top to bottom', () => {
+    const boxes = loose(8)
+    const plan = planArrange('class', boxes, [], 'TB')!
+    expect(new Set(boxes.map((b) => at(plan, b.id).x)).size).toBeLessThan(8)
+  })
+
+  it('makes a grid of boxes that have no lines at all, starting at the corner the group had', () => {
+    const boxes = loose(8).map((b, i) => ({ ...b, x: 100 + i * 10, y: 50 }))
+    const plan = planArrange('class', boxes, [])!
+    expect(Math.min(...plan.map((p) => p.x))).toBe(100)
+    expect(Math.min(...plan.map((p) => p.y))).toBe(50)
+    expect(new Set(plan.map((p) => p.y)).size).toBeGreaterThan(1)
+  })
+
+  it('keeps every box apart', () => {
+    const boxes = loose(10)
+    const plan = planArrange('class', boxes, [])!
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(touching(sizeOf(boxes, plan, a.id), sizeOf(boxes, plan, b.id))).toBe(false)
+  })
+})
+
 describe('planArrange, in general', () => {
   const boxes = [box('a', 'class', 300, 200), box('b', 'class', 900, 500), box('c', 'class', 100, 700)]
   const links = [link('b', 'a', 'association')]
@@ -61,7 +95,8 @@ describe('planArrange, in general', () => {
   it('puts notes and text boxes below the others, in rows, without covering anything', () => {
     const withNotes = [...boxes, box('n1', 'note', 0, 0, 200, 60), box('n2', 'note', 50, 50, 200, 120)]
     const plan = planArrange('class', withNotes, links)!
-    const others = ['a', 'b', 'c'].map((id) => sizeOf(withNotes, plan, id))
+    // The box with no line, c, goes in the rows with the notes.
+    const others = ['a', 'b'].map((id) => sizeOf(withNotes, plan, id))
     const bottom = Math.max(...others.map((o) => o.y + o.height))
     for (const id of ['n1', 'n2']) {
       const n = sizeOf(withNotes, plan, id)

@@ -40,10 +40,12 @@ const sized = (b: ArrangeBox): LayoutBox => ({ id: b.id, width: b.width, height:
 
 type Block = { placed: Placed[]; left: ArrangeBox[] }
 
-// Boxes joined by lines, in layers.
+// Boxes joined by lines, in layers. Boxes with no line are left over, so they go in rows under the rest and do not make one long column.
 function flow(boxes: ArrangeBox[], links: ArrangeLink[], direction: Direction): Block | null {
-  const places = layoutBoxes(boxes.map(sized), links.map(edgeOf), direction)
-  return places && { placed: boxes.map((b) => ({ id: b.id, ...places[b.id] })), left: [] }
+  const joined = new Set(links.flatMap((l) => [l.from, l.to]))
+  const linked = boxes.filter((b) => joined.has(b.id))
+  const places = layoutBoxes(linked.map(sized), links.map(edgeOf), direction)
+  return places && { placed: linked.map((b) => ({ id: b.id, ...places[b.id] })), left: boxes.filter((b) => !joined.has(b.id)) }
 }
 
 // The boundary a use case was in, which is the smallest one that has its middle inside it.
