@@ -8,7 +8,7 @@ Each project is stored in a single file on your computer.
 
 ## Overview
 
-Aekumi has two views of one project. In Model, you draw class diagrams and architecture diagrams. Each element, such as a class, a container or a datastore, is defined once in the project and can appear on any diagram that suits it. In Board, you plan work on a Scrumban board with the columns Backlog, Ready, In Progress, Review and Done, and link each task to the elements it builds.
+Aekumi has two views of one project. In Model, you draw class, architecture, use case, sequence and wireframe diagrams. Each element, such as a class, a container or an actor, is defined once in the project and can appear on any diagram that suits it. In Board, you plan work on a Scrumban board with the columns Backlog, Ready, In Progress, Review and Done, and link each task to the elements it builds.
 
 The board works on its own, so a project does not need any diagrams.
 
@@ -23,17 +23,21 @@ The board works on its own, so a project does not need any diagrams.
 ## Features
 
 - Desktop application for Windows
-- Class diagrams and architecture diagrams
+- Class, architecture, use case, sequence and wireframe diagrams
 - Elements shared between diagrams
 - Connections that snap to anchor points, with rules for which elements can be linked
 - Names and attributes edited directly on the diagram
 - Copy and paste for elements and the connections between them
 - A page that grows with the diagram, with an optional grid and snap to grid
+- Automatic arrangement of a diagram or of the boxes picked
+- Wireframes made of screens and parts, with events between screens and a full screen present mode
 - A tree of diagrams and their elements, with search
 - Scrumban board with tasks linked to diagram elements
 - Undo and redo for every change
 - Save, Save as and a list of recent projects
-- Templates: the project, a diagram or an element as text that can be copied, changed and pasted back
+- Templates: the project, a diagram or an element as text that can be copied, changed and pasted back, with a guide to give to an AI
+- Export of a diagram as PNG, JPEG or SVG
+- Light and dark modes with a choice of colours
 
 ## Technology Stack
 
