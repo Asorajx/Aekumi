@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import { addClass, addDiagram, addMember, batch, getModel, loadModel, placeElement, redo, renameDiagram, subscribe, undo, updateElement } from '../../../../frontend/core/model'
+import { settled } from './settled'
 
 
 /* =========================
@@ -70,7 +71,7 @@ describe('batch', () => {
     expect(getModel().elements.a.name).toBe('Customer')
   })
 
-  it('writes every change in one go, in the order the actions made them', () => {
+  it('writes every change in one go, in the order the actions made them', async () => {
     batch(manyChanges)
     expect(write).toHaveBeenCalledTimes(1)
     const ops = write.mock.calls[0][0]
@@ -78,6 +79,7 @@ describe('batch', () => {
     expect(ops[0].t).toBe('diagram')
     // What was written is what Redo does, so writing it to the file gives the same model.
     undo()
+    await settled()
     write.mockClear()
     redo()
     expect(write.mock.calls[0][0]).toEqual(ops)

@@ -24,6 +24,7 @@ declare global {
       onSaved: (callback: (file: string) => void) => () => void
       initial: () => Promise<Snapshot | null>
       write: (ops: Op[]) => Promise<void>
+      held: (held: boolean) => Promise<void>
       saveExport: (name: string, extension: 'png' | 'jpg' | 'svg', data: Uint8Array) => Promise<boolean>
       onEdit: (callback: (action: 'undo' | 'redo') => void) => () => void
       onLoaded: (callback: (snapshot: Snapshot | null) => void) => () => void

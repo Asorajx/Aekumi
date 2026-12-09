@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('aekumi', {
   link: (url: string) => ipcRenderer.invoke('app:link', url),
   initial: () => ipcRenderer.invoke('project:initial'),
   write: (ops: Op[]) => ipcRenderer.invoke('project:write', ops),
+  // Says whether changes are being held back because the file could not be written.
+  held: (held: boolean) => ipcRenderer.invoke('project:held', held),
   // Asks where to save an exported picture of a diagram, and saves it there. It says whether it was saved.
   saveExport: (name: string, extension: 'png' | 'jpg' | 'svg', data: Uint8Array) => ipcRenderer.invoke('export:save', name, extension, data),
   onEdit: (callback: (action: 'undo' | 'redo') => void) => {

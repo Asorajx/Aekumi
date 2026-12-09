@@ -4,6 +4,7 @@ import { lineKey } from '../../../../frontend/core/reducer'
 import {
   addClass, addMember, addRelationship, addTask, canReconnect, closeModel, deleteElement, deleteRelationship, getModel, loadModel, markSaved, moveNodes, moveTask, pasteAsReference, pasteElements, removeElementsFromDiagram, projectName, reconnectRelationship, redo, removeMember, resizeNode, setRelationshipType, setStereotype, undo, updateElement, updateLine, updateMember,
 } from '../../../../frontend/core/model'
+import { settled } from './settled'
 
 
 /* =========================
@@ -252,10 +253,11 @@ describe('store actions', () => {
     expect(getModel().tasks.t1).toEqual(snapshot.tasks[0])
   })
 
-  it('sends the forward ops to storage for a change, and the inverse ops for an undo', () => {
+  it('sends the forward ops to storage for a change, and the inverse ops for an undo', async () => {
     deleteElement('a')
     expect(write).toHaveBeenLastCalledWith([{ t: 'elementDelete', id: 'a' }])
 
+    await settled()
     undo()
     const restored = write.mock.lastCall![0]
     expect(restored[0]).toEqual({ t: 'element', element: a })

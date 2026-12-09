@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import { drawingOrder, MIN_HEIGHT, MIN_PART, MIN_WIDTH } from '../../../../shared/fragments'
 import { addBar, addDiagram, addFragment, addMessage, deleteSequenceItems, getModel, loadModel, nudgeSequence, placeElement, redo, undo, updateFragment } from '../../../../frontend/core/model'
+import { settled } from './settled'
 
 
 /* =========================
@@ -58,8 +59,9 @@ describe('adding a fragment', () => {
     expect(fragmentsOf(id)[0]).toMatchObject({ left: 100, right: 300, top: 200, bottom: 330 })
   })
 
-  it('is written to the project file in one go with the rest of the diagram', () => {
+  it('is written to the project file in one go with the rest of the diagram', async () => {
     const id = sequence()
+    await settled()
     write.mockClear()
     addFragment(id, 'loop', { x: 300, y: 300 })
     expect(write).toHaveBeenCalledTimes(1)

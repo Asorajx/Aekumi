@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Message } from '../../../../shared/schema'
 import type { Element, Op, Operation, Snapshot } from '../../../../shared/schema'
 import { addBar, addDiagram, deleteElement, deleteSequenceItems, updateMember, nudgeSequence, addMessage, deleteBar, deleteMessage, getModel, loadModel, moveMessage, placeElement, removeFromDiagram, resizeLifeline, setMessageKind, undo, updateBar, updateMessage, removeMember, setCompartment, addMember, reconnectMessage, redo } from '../../../../frontend/core/model'
+import { settled } from './settled'
 
 
 /* =========================
@@ -297,8 +298,9 @@ describe('deleting a lifeline from the model', () => {
     expect(byId(getModel())).toEqual(byId(before))
   })
 
-  it('writes the same changes to the project file, once', () => {
+  it('writes the same changes to the project file, once', async () => {
     withMessages()
+    await settled()
     write.mockClear()
     deleteElement('page')
     expect(write).toHaveBeenCalledTimes(1)
@@ -445,12 +447,14 @@ describe('a call to an operation that is deleted', () => {
     expect(calls(id)[2].operationId).toBe(other)
   })
 
-  it('is written with the class in one go, and an operation that no call uses writes only the class', () => {
+  it('is written with the class in one go, and an operation that no call uses writes only the class', async () => {
     const id = setUp()
     const extra = addMember('ctrl', 'operations', { name: 'unused', params: '', type: '' })
+    await settled()
     write.mockClear()
     removeMember('ctrl', 'operations', extra)
     expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['element'])
+    await settled()
     write.mockClear()
     removeMember('ctrl', 'operations', 'op1')
     expect(write).toHaveBeenCalledTimes(1)
@@ -458,9 +462,10 @@ describe('a call to an operation that is deleted', () => {
     expect(calls(id)).toHaveLength(2)
   })
 
-  it('does not touch the messages when an attribute is deleted', () => {
+  it('does not touch the messages when an attribute is deleted', async () => {
     setUp()
     const attribute = addMember('ctrl', 'attributes', { name: 'count', type: 'int' })
+    await settled()
     write.mockClear()
     removeMember('ctrl', 'attributes', attribute)
     expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['element'])
@@ -640,12 +645,14 @@ describe('reconnecting a message', () => {
     expect(getModel().elements).toEqual(after.elements)
   })
 
-  it('is written in one go: the class that got the operation, and the diagram', () => {
+  it('is written in one go: the class that got the operation, and the diagram', async () => {
     const { id, message } = setUp()
+    await settled()
     write.mockClear()
     reconnectMessage(id, message, 'to', 'page')
     expect(write).toHaveBeenCalledTimes(1)
     expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['element', 'diagram'])
+    await settled()
     write.mockClear()
     reconnectMessage(id, message, 'from', 'page')
     expect(write.mock.calls[0][0].map((op) => op.t)).toEqual(['diagram']) // Nothing was made.

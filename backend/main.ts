@@ -29,6 +29,9 @@ let currentFile: string | null = null
 let untitled = false
 let dirty = false
 
+// The page could not write some changes to the file, so it holds them and the file is missing them.
+let held = false
+
 function close() {
   if (!db || !currentFile) return
   db.close()
@@ -38,6 +41,7 @@ function close() {
   currentFile = null
   untitled = false
   dirty = false
+  held = false
 }
 
 // Opens or creates the file, then returns everything the UI needs.
@@ -165,6 +169,10 @@ async function saveAs() {
 
 // True when it is safe to leave the current project: nothing to lose, saved, or discarded on purpose.
 async function leaveProject() {
+  if (held) {
+    const response = await ask({ title: 'Some changes are not saved', detail: 'They are lost if you leave now. Use Save as to keep them.', buttons: ['Cancel', 'Leave anyway'], primary: 0, cancel: 0, danger: 1 })
+    return response === 1
+  }
   if (!untitled || !dirty) return true
   const response = await ask({ title: 'Save changes to Untitled?', buttons: ['Save', "Don't Save", 'Cancel'], primary: 0, cancel: 2, danger: 1 })
   if (response === 2) return false
@@ -358,6 +366,10 @@ ipcMain.handle('project:write', (_, ops: Op[]) => {
   dirty = true
 })
 
+ipcMain.handle('project:held', (_, value: boolean) => {
+  held = value
+})
+
 
 /* =========================
    Window
@@ -431,7 +443,7 @@ app.whenReady().then(() => {
   // Closing the window with unsaved work asks first.
   let closing = false
   win.on('close', (e) => {
-    if (closing || !untitled || !dirty) return
+    if (closing || !(held || (untitled && dirty))) return
     e.preventDefault()
     leaveProject().then((ok) => {
       if (!ok) return

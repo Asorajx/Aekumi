@@ -18,6 +18,7 @@ import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, Diagra
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, lineKey, reduce } from './reducer'
 import type { Model } from './reducer'
+import { forgetHeldWrites, retryWrite, writeToFile } from './saveStatus'
 import { showToast } from './toast'
 
 
@@ -61,18 +62,21 @@ export function useHistoryState() {
 let session = 0
 
 export function loadModel(s: Snapshot) {
+  forgetHeldWrites()
   history = emptyHistory
   set(fromSnapshot(s, ++session))
 }
 
 export function closeModel() {
+  forgetHeldWrites()
   history = emptyHistory
   set({ ...emptyModel, session: ++session })
 }
 
-// The untitled project was saved to a file. Work and undo history carry on unchanged.
+// The untitled project was saved to a file. Work and undo history carry on unchanged, and changes that could not be written go to the new file.
 export function markSaved(file: string) {
   set({ ...model, file, untitled: false })
+  retryWrite()
 }
 
 export const windowTitle = (m: Pick<Model, 'file' | 'untitled'>) =>
@@ -89,7 +93,7 @@ export const projectName = (m: Pick<Model, 'file' | 'untitled'>) =>
 // Updates the screen, then sends the same changes to the project file.
 function apply(ops: Op[]) {
   set(ops.reduce(reduce, model))
-  window.aekumi.write(ops).catch(console.error)
+  writeToFile(ops)
 }
 
 // A group of actions that is one step in the history and one write to the file. The actions run one after the other, and each sees what the ones
@@ -112,7 +116,7 @@ export function batch(actions: () => void) {
   if (forward.length === 0) return
   history = record(history, { time: Date.now(), forward, inverse: inverse.reverse().flat() })
   set(model)
-  window.aekumi.write(forward).catch(console.error)
+  writeToFile(forward)
 }
 
 function run(forward: Op[], inverse: Op[], key?: string) {

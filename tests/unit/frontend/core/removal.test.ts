@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import { lineKey } from '../../../../frontend/core/reducer'
 import { getModel, loadModel, redo, removeElementsFromDiagram, undo } from '../../../../frontend/core/model'
+import { settled } from './settled'
 
 
 /* =========================
@@ -79,8 +80,9 @@ describe('deleting a box and a line that are picked together', () => {
     expect(model().relationships.r1).toBeUndefined()
   })
 
-  it('writes the box back and the line after it, so storage never holds a line without its box', () => {
+  it('writes the box back and the line after it, so storage never holds a line without its box', async () => {
     removeElementsFromDiagram('d1', ['b'], ['r1'])
+    await settled()
     undo()
     const ops = write.mock.calls.at(-1)![0].map((o) => o.t)
     expect(ops.indexOf('node')).toBeLessThan(ops.indexOf('relationship'))

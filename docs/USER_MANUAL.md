@@ -187,6 +187,7 @@ Use the arrows above the diagram, or **Edit** > Undo and Redo. Typing in one fie
 
 - **Save** is for a new project. It asks where to put the file.
 - If you start a new project or close the window with unsaved changes, Aekumi asks whether to save, with **Save**, **Don't Save** and **Cancel**.
+- If a change cannot be written to the file, for example because the disk is full or the file is in use, a red strip under the title bar says **Changes are not saved** and why. Your changes stay on screen, and Aekumi tries again every few seconds. **Retry** tries at once. **Save as** keeps the project, with those changes, in another file. If you close the project or the window while changes are not saved, Aekumi asks first, and anything not saved is lost if you leave.
 - **Close project** takes you back to the start screen.
 - A project open on one computer is marked, so opening it on a second one shows a warning. Opening it anyway is possible, but changes made in both places could clash.
 - If you open a file from an older version of Aekumi, it is updated, and a backup copy is kept next to it (for example `Shop.aekumi.v1.bak`).

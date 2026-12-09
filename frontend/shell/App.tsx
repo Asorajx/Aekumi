@@ -6,6 +6,7 @@ import { answerDialog, showDialog, useDialog } from '../core/dialogs'
 import { closeModel, loadModel, markSaved, redo, undo, useModel, windowTitle } from '../core/model'
 import { openSettings, useSettingsOpen } from '../core/settingsPage'
 import Home from './Home'
+import SaveBanner from './SaveBanner'
 import Settings from './Settings'
 import Titlebar from './Titlebar'
 import Workspace from './Workspace'
@@ -85,6 +86,7 @@ export default function App() {
       {/* Everything behind a question is switched off until it is answered. */}
       <div className="app" inert={dialog ? true : undefined}>
         <Titlebar view={view} onView={setView} />
+        <SaveBanner />
         {/* The workspace stays mounted while Settings is open, so the view, diagram, selection and zoom are as they were. */}
         <div className="app-body">
           <div className="app-body" inert={settings ? true : undefined}>

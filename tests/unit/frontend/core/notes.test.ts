@@ -3,6 +3,7 @@ import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import {
   addNote, deleteDiagram, getModel, loadModel, pasteAsReference, pasteElements, redo, removeElementsFromDiagram, resizeNode, setNoteStyle, setNoteText, undo,
 } from '../../../../frontend/core/model'
+import { settled } from './settled'
 
 
 /* =========================
@@ -152,10 +153,11 @@ describe('removing a note from its diagram', () => {
     expect(notes()).toHaveLength(0)
   })
 
-  it('writes the element delete before the end, and undo restores the element, its text, place and size', () => {
+  it('writes the element delete before the end, and undo restores the element, its text, place and size', async () => {
     const id = aNote()
     const element = model().elements[id]
     const node = noteOn('d1', id)
+    await settled()
     removeElementsFromDiagram('d1', [id])
     expect(write.mock.calls.at(-1)![0].map((o) => o.t)).toContain('elementDelete')
     undo()
@@ -193,8 +195,9 @@ describe('deleting a diagram that has notes', () => {
     expect(notes().map((e) => e.id)).toEqual([other])
   })
 
-  it('writes the notes deleted before the diagram', () => {
+  it('writes the notes deleted before the diagram', async () => {
     aNote()
+    await settled()
     deleteDiagram('d1')
     const ops = write.mock.calls.at(-1)![0].map((o) => o.t)
     expect(ops.indexOf('elementDelete')).toBeLessThan(ops.indexOf('diagramDelete'))

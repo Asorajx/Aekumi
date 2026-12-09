@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Op, Snapshot } from '../../../../shared/schema'
 import { deleteElement, getModel, loadModel, redo, removeElementsFromDiagram, undo } from '../../../../frontend/core/model'
 import { reduce } from '../../../../frontend/core/reducer'
+import { settled } from './settled'
 
 
 /* =========================
@@ -71,9 +72,10 @@ describe('the order boxes are drawn in', () => {
     expect(getModel().diagrams.d1.nodes).toEqual(before)
   })
 
-  it('is the same in what is saved, so the file has the order too', () => {
+  it('is the same in what is saved, so the file has the order too', async () => {
     removeElementsFromDiagram('d1', ['b'])
     const saved = getModel()
+    await settled()
     written.length = 0
     undo()
     // The saved boxes take each change in turn, and a box that is saved again is added after the ones before it.

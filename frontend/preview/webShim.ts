@@ -65,6 +65,7 @@ window.aekumi = {
   saveExport: async () => false,
   initial: async () => null,
   write: async () => {},
+  held: async () => {},
   onLoaded: subscribe(loaded),
   onSaved: subscribe(saved),
   onEdit: subscribe(edits),
