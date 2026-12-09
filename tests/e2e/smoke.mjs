@@ -1818,6 +1818,89 @@ section('untitled', [], async () => {
   fs.rmSync(settingsDir, { recursive: true, force: true })
 })
 
+section('savefail', [], async () => {
+  // A file that cannot be written: the change stays on screen, a banner says so, and closing asks first.
+  ;({ app, page } = await launch())
+  const answer = (button) => page.getByRole('alertdialog').getByRole('button', { name: button }).click()
+  let banner, nodes
+  const find = () => {
+    banner = page.locator('.save-banner')
+    nodes = page.locator('.class-node')
+  }
+  find()
+
+  await addFromMenu('Add class')
+  await nodes.first().waitFor()
+  assert.equal(await banner.count(), 0, 'there should be no banner while writing works')
+
+  // From here on the main process refuses to write, until the flag is turned off. The real handler is kept, so writing can work again.
+  await app.evaluate(({ ipcMain }) => {
+    const real = ipcMain._invokeHandlers.get('project:write')
+    if (!real) throw new Error('the write handler was not found')
+    globalThis.failWrites = true
+    ipcMain.removeHandler('project:write')
+    ipcMain.handle('project:write', (event, ops) => {
+      if (globalThis.failWrites) throw new Error('SQLITE_FULL')
+      return real(event, ops)
+    })
+  })
+  await addFromMenu('Add class')
+  await banner.waitFor()
+  assert.match(await banner.innerText(), /Changes are not saved\.\s*The disk is full\./)
+  assert.equal(await nodes.count(), 2, 'the change should stay on screen')
+
+  // Retry while it still fails keeps the banner.
+  await banner.getByRole('button', { name: 'Retry' }).click()
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  assert.equal(await banner.count(), 1)
+
+  // Closing the project asks first, and Cancel keeps everything.
+  await menuClick('close')
+  await page.getByRole('alertdialog', { name: 'Some changes are not saved' }).waitFor()
+  await answer('Cancel')
+  await page.getByRole('alertdialog').waitFor({ state: 'detached' })
+  assert.equal(await nodes.count(), 2)
+  assert.equal(await banner.count(), 1)
+
+  // So does the window's close button.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  await page.getByRole('alertdialog', { name: 'Some changes are not saved' }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('alertdialog').waitFor({ state: 'detached' })
+  assert.equal(await nodes.count(), 2)
+
+  // When writing works again, Retry writes the held change and the banner goes.
+  await app.evaluate(() => { globalThis.failWrites = false })
+  await banner.getByRole('button', { name: 'Retry' }).click()
+  await banner.waitFor({ state: 'detached' })
+  await app.close()
+  const saved = new Database(file, { readonly: true })
+  assert.equal(saved.prepare('SELECT COUNT(*) AS n FROM element').get().n, 2, 'the held change should be in the file')
+  saved.close()
+
+  // Leave anyway closes the project and drops what was not saved.
+  ;({ app, page } = await launch())
+  find()
+  await nodes.first().waitFor()
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('project:write')
+    ipcMain.handle('project:write', () => { throw new Error('SQLITE_FULL') })
+  })
+  await addFromMenu('Add class')
+  await banner.waitFor()
+  await menuClick('close')
+  await answer('Leave anyway')
+  await page.getByRole('button', { name: 'New project' }).waitFor()
+  assert.equal(await banner.count(), 0, 'the banner should go when the project is closed')
+  await app.close()
+  const after = new Database(file, { readonly: true })
+  assert.equal(after.prepare('SELECT COUNT(*) AS n FROM element').get().n, 2, 'what was left behind should not be in the file')
+  after.close()
+  fs.rmSync(file, { force: true })
+  fs.rmSync(`${file}.lock`, { force: true })
+  fs.rmSync(settingsDir, { recursive: true, force: true })
+})
+
 section('toolbar', ['quick'], async () => {
   // Toolbar: the app's own menus and Undo and Redo buttons, the keyboard shortcuts, and the themed window.
   const toolbarFile = path.join(os.tmpdir(), `aekumi-toolbar-${Date.now()}.aekumi`)
