@@ -27,7 +27,10 @@ function lineRules() {
   return [...groups].map(([rule, froms]) => `- ${froms.join(', ')} -> ${rule}`).join('\n')
 }
 
-const diagramRules = () => DIAGRAM_TYPES.map((d) => `- ${d}: ${ELEMENT_TYPES.filter((t) => canPlaceInDiagram(d, t)).join(', ')}${d === 'sequence' ? '' : ' (and notes)'}`).join('\n')
+// Wireframes are not in a template yet.
+const TEMPLATE_DIAGRAMS = DIAGRAM_TYPES.filter((d) => d !== 'wireframe')
+
+const diagramRules = () => TEMPLATE_DIAGRAMS.map((d) => `- ${d}: ${ELEMENT_TYPES.filter((t) => canPlaceInDiagram(d, t)).join(', ')}${d === 'sequence' ? '' : ' (and notes)'}`).join('\n')
 
 // A small template that is right, with new things and changes to things that are there. It is checked by the tests, so it never goes out of date.
 export const EXAMPLE = {
@@ -70,7 +73,7 @@ Reply with one JSON object in this format, and nothing else. To change something
   - class properties: "stereotype", "attributes" [{"id", "name"*, "type"*, "visibility"}], "operations" [{"id", "name"*, "params"*, "type"*, "visibility"}], and "hideAttributes", "hideOperations" (true or false), "derivedFrom" (leave as copied). A visibility is public, private, protected or package.
   - other building blocks: "properties": {"technology"}. Actors, use cases and boundaries have no properties.
 - relationship: "type"*, "from"*, "to"*, "id", "label", "fromRole", "toRole", "fromMultiplicity", "toMultiplicity".
-- diagram: "type"* (${DIAGRAM_TYPES.join(', ')}), "name"*, "id", then
+- diagram: "type"* (${TEMPLATE_DIAGRAMS.join(', ')}), "name"*, "id", then
   - other than sequence: "elements" [keys] and "notes" [{"id", "text"*, "style": "note" or "text"}]
   - sequence: "lifelines" [keys] and "messages" [{"id", "from"*, "to"*, "kind"*: "call", "async" or "return", "text"*}]
 - * is required in every item you include, even when you only change another field of it. Other fields can be left out, and empty lists are fine.

@@ -45,7 +45,9 @@ export function reduce(m: Model, op: Op): Model {
     case 'element':
       return { ...m, elements: { ...m.elements, [op.element.id]: op.element } }
     case 'elementDelete': {
-      const { [op.id]: _removed, ...elements } = m.elements
+      const { [op.id]: _removed, ...rest } = m.elements
+      // Parts that were inside it are no longer inside anything, as the project file does when it deletes a parent.
+      const elements = Object.fromEntries(Object.entries(rest).map(([id, e]) => [id, e.parentId === op.id ? { ...e, parentId: null } : e])) as typeof m.elements
       const relationships = Object.fromEntries(Object.entries(m.relationships).filter(([, r]) => r.from !== op.id && r.to !== op.id))
       const lines = Object.fromEntries(Object.entries(m.lines).filter(([, l]) => l.relationshipId in relationships))
       const diagrams = Object.fromEntries(

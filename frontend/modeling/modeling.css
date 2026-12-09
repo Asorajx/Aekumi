@@ -658,6 +658,273 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+
+/* =========================
+   Wireframe parts
+   ========================= */
+
+/* A part has the size it was given. Parts inside it are boxes of their own on the diagram, drawn after it, so it only draws itself. */
+.react-flow__node-wire {
+  display: flex;
+}
+
+.wire-node {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.wire-node.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.wire-node.disabled {
+  opacity: 0.55;
+}
+
+.wire-node.hidden {
+  border-style: dashed;
+  opacity: 0.4;
+}
+
+.wire-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wire-required {
+  color: var(--danger);
+}
+
+/* Parts that hold others show their text at the top left, and plain parts have no frame. */
+.wire-node.container,
+.wire-node.screen,
+.wire-node.card,
+.wire-node.modal,
+.wire-node.textarea {
+  align-items: flex-start;
+  padding-top: var(--space-2);
+}
+
+.wire-node.container {
+  border-style: dashed;
+  border-color: var(--node-border);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.wire-node.screen {
+  border-radius: var(--radius-node);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.wire-node.modal {
+  border-width: 2px;
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.wire-node.heading,
+.wire-node.text,
+.wire-node.link,
+.wire-node.divider {
+  border-color: transparent;
+  background: transparent;
+}
+
+.wire-node.heading {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.wire-node.link {
+  color: var(--accent-hover);
+}
+
+.wire-node.divider {
+  border-top-color: var(--border-strong);
+  border-radius: 0;
+  align-self: center;
+  height: 0;
+}
+
+.wire-node.input,
+.wire-node.textarea,
+.wire-node.dropdown {
+  color: var(--text-muted);
+}
+
+.wire-node.button {
+  justify-content: center;
+  border-radius: 18px;
+  background: var(--surface-raised);
+  font-weight: 500;
+}
+
+.wire-node.checkbox,
+.wire-node.radio,
+.wire-node.switch {
+  border-color: transparent;
+  background: transparent;
+}
+
+.wire-node.avatar {
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--surface-raised);
+}
+
+.wire-node.badge {
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--surface-raised);
+}
+
+.wire-node.alert {
+  background: var(--surface-raised);
+}
+
+.wire-node.navbar,
+.wire-node.tabs,
+.wire-node.stepper {
+  background: var(--surface-raised);
+  border-radius: 0;
+}
+
+.wire-node.progress {
+  background: var(--surface-raised);
+  border-radius: 999px;
+}
+
+.wire-node.image,
+.wire-node.chart {
+  justify-content: center;
+  padding: 0;
+}
+
+.wire-node.image .wire-text,
+.wire-node.chart .wire-text {
+  position: relative;
+  padding: 0 var(--space-2);
+  background: var(--surface);
+}
+
+/* The drawings: a cross for an image, bars for a chart, and the small marks of inputs. */
+.wire-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--border-strong);
+}
+
+.wire-events {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--accent-hover);
+  stroke-width: 1.5;
+}
+
+.wire-glyph {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--control-edge);
+  stroke-width: 1.5;
+}
+
+.wire-glyph.switch {
+  width: 28px;
+}
+
+.wire-glyph .fill {
+  fill: var(--control-edge);
+}
+
+.wire-glyph .knob {
+  fill: var(--surface);
+  stroke: none;
+}
+
+.wire-node.dropdown .wire-glyph {
+  order: 2;
+  margin-left: auto;
+}
+
+.wire-node ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wire-node ul.row {
+  flex-direction: row;
+  gap: var(--space-3);
+}
+
+.wire-node li.current {
+  font-weight: 600;
+}
+
+.wire-node li b {
+  display: inline-block;
+  min-width: 18px;
+  margin-right: var(--space-1);
+  border: 1px solid var(--control-edge);
+  border-radius: 50%;
+  text-align: center;
+  font-weight: 500;
+}
+
+.wire-table {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: stretch;
+}
+
+.wire-table div {
+  display: flex;
+  flex: 1;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.wire-table span {
+  flex: 1;
+  padding: var(--space-1) var(--space-2);
+  font-weight: 600;
+}
+
+.wire-table div + div span {
+  font-weight: 400;
+}
+
+
 /* The text keeps its line breaks, wraps at the width of the box, and is never cut off. */
 .note-text {
   position: relative; /* Above the shape drawn behind it. */
@@ -1174,4 +1441,28 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
 .seq-fragment.selected .seq-fragment-tab,
 .seq-fragment.selected .seq-fragment-else {
   stroke: var(--accent);
+}
+
+
+/* =========================
+   Guides
+   ========================= */
+
+/* The lines that show a dragged box lining up with others. They are only there during a drag. */
+.guide-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.guide-line.vertical {
+  width: 1px;
+  height: 10000px;
+}
+
+.guide-line.horizontal {
+  width: 10000px;
+  height: 1px;
 }

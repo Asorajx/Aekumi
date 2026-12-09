@@ -171,7 +171,7 @@ export function InlineInput({ label, value, placeholder, onSave, onDone, onEnter
 
 // Clicking a node that was already selected starts editing the part that was clicked, like renaming a file.
 // A drag does not count, and neither does the first click on a node that was not selected.
-function useEditOnClick(selected: boolean, start: (click: React.MouseEvent) => void) {
+export function useEditOnClick(selected: boolean, start: (click: React.MouseEvent) => void) {
   const press = useRef({ x: 0, y: 0, wasSelected: false })
 
   return {
@@ -192,7 +192,7 @@ const saveName = (id: string, current: string, text: string) => {
 }
 
 // The diagram can ask a node to start renaming, for example from the right-click menu or when it is created.
-type NodeData = { elementId: string; renaming?: boolean; onEditDone?: () => void; onResize?: (box: { x: number; y: number; width: number; height: number }) => void; onTabOut?: (direction: 1 | -1) => void }
+export type NodeData = { elementId: string; renaming?: boolean; onEditDone?: () => void; onResize?: (box: { x: number; y: number; width: number; height: number }) => void; onTabOut?: (direction: 1 | -1) => void }
 
 // The height a box needs for its content: its parts one under the other, plus its padding and border.
 function naturalHeight(box: HTMLElement) {
@@ -217,15 +217,15 @@ function actorBox(box: { x: number; y: number; width: number; height: number }, 
   return { x: from ? (left ? from.x + from.width - width : from.x) : box.x, y: from ? (top ? from.y + from.height - height : from.y) : box.y, width, height }
 }
 
-function Resizer({ visible, onResize, content, proportional = false }: { visible: boolean; onResize?: NodeData['onResize']; content: React.RefObject<HTMLElement | null>; proportional?: boolean }) {
+export function Resizer({ visible, onResize, content, proportional = false, least }: { visible: boolean; onResize?: NodeData['onResize']; content: React.RefObject<HTMLElement | null>; proportional?: boolean; least?: { width: number; height: number } }) {
   // The least height is what the content needs, measured when a handle is first pressed.
   const [minHeight, setMinHeight] = useState(40)
   const start = useRef<{ x: number; y: number; width: number; height: number } | null>(null)
   return (
     <NodeResizer
       isVisible={visible}
-      minWidth={proportional ? Math.round(ACTOR_SIZE.width * ACTOR_SIZE.least) : 160}
-      minHeight={proportional ? Math.round(ACTOR_SIZE.height * ACTOR_SIZE.least) : minHeight}
+      minWidth={least ? least.width : proportional ? Math.round(ACTOR_SIZE.width * ACTOR_SIZE.least) : 160}
+      minHeight={least ? least.height : proportional ? Math.round(ACTOR_SIZE.height * ACTOR_SIZE.least) : minHeight}
       maxWidth={proportional ? ACTOR_SIZE.width * ACTOR_SIZE.most : undefined}
       maxHeight={proportional ? ACTOR_SIZE.height * ACTOR_SIZE.most : undefined}
       keepAspectRatio={proportional}
@@ -402,7 +402,7 @@ export function ArchNode({ data, selected }: NodeProps) {
   const box = useRef<HTMLDivElement>(null)
   const { hovering, ...hover } = useHover()
 
-  if (!el || el.type === 'class' || el.type === 'note' || isUseCaseType(el.type)) return null
+  if (!el || el.type === 'class' || el.type === 'note' || el.type === 'wire' || isUseCaseType(el.type)) return null
 
   const stop = () => {
     setEditing(null)
@@ -531,7 +531,7 @@ export function UseCaseNode({ data, selected }: NodeProps) {
 
 // Text with line breaks, edited in place. Enter starts a new line, Ctrl or Cmd with Enter saves, clicking away saves, and Escape gives
 // up. Only the first way out counts, so leaving by Ctrl+Enter does not also save when the box loses focus.
-function NoteEditor({ value, onSave, onDone }: { value: string; onSave: (text: string) => void; onDone: () => void }) {
+export function NoteEditor({ value, onSave, onDone }: { value: string; onSave: (text: string) => void; onDone: () => void }) {
   const settled = useRef(false)
   const inputRef = useRef<HTMLDivElement>(null)
 

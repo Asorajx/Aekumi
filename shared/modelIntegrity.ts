@@ -1,5 +1,5 @@
 import { allowedRelationshipTypes, canPlaceInDiagram } from './relationshipRules'
-import { Element, Message, Relationship } from './schema'
+import { Element, isOwned, Message, Relationship } from './schema'
 import type { Diagram, DiagramLine } from './schema'
 import type { Problem } from './template'
 
@@ -44,8 +44,8 @@ export function checkModel(m: Parts): Problem[] {
       else if (!canPlaceInDiagram(d.type, e.type)) problem(`diagram ${d.name}`, `A ${e.type.replace('_', ' ')} cannot be on ${d.name}, which is a ${d.type} diagram.`)
       if (seen.has(n.elementId)) problem(`diagram ${d.name}`, `${e?.name || 'An element'} is on ${d.name} twice.`)
       seen.add(n.elementId)
-      if (e?.type === 'note') {
-        if (onNote.has(e.id)) problem(`diagram ${d.name}`, `A note is on ${onNote.get(e.id)} and on ${d.name}. A note belongs to one diagram.`)
+      if (e && isOwned(e)) {
+        if (onNote.has(e.id)) problem(`diagram ${d.name}`, `A note or a part is on ${onNote.get(e.id)} and on ${d.name}. It belongs to one diagram.`)
         onNote.set(e.id, d.name)
       }
     }
@@ -56,6 +56,21 @@ export function checkModel(m: Parts): Problem[] {
       if (msg.operationId) {
         const receiver = m.elements[msg.to]
         if (receiver?.type !== 'class' || !(receiver.properties.operations ?? []).some((o) => o.id === msg.operationId)) problem(`diagram ${d.name}`, `The message "${msg.text}" on ${d.name} is a call to an operation that is not there.`)
+      }
+    }
+  }
+
+  // A part of a wireframe is inside a part on the same diagram, and no part is inside itself.
+  for (const e of Object.values(m.elements)) {
+    if (e.type !== 'wire' || e.parentId === null) continue
+    const parent = m.elements[e.parentId]
+    const home = onNote.get(e.id)
+    if (parent?.type !== 'wire') problem(`part ${e.id}`, 'A part of a wireframe is inside a part that is not there.')
+    else if (onNote.get(parent.id) !== home) problem(`part ${e.id}`, 'A part of a wireframe is inside a part on another diagram.')
+    for (let up: string | null = e.parentId, steps = 0; up !== null; up = m.elements[up]?.parentId ?? null) {
+      if (up === e.id || ++steps > 1000) {
+        problem(`part ${e.id}`, 'A part of a wireframe is inside itself.')
+        break
       }
     }
   }

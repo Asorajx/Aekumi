@@ -1,3 +1,4 @@
+import { isOwned } from '../../shared/schema'
 import type { Model } from './reducer'
 
 
@@ -39,7 +40,7 @@ const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.
 // stays. A note is not in the model, so it has no question. Nothing is returned for something that is not there.
 export function deleteElementQuestion(m: Pick<Model, 'elements' | 'diagrams' | 'tasks' | 'relationships'>, elementId: string) {
   const element = m.elements[elementId]
-  if (!element || element.type === 'note') return null
+  if (!element || isOwned(element)) return null
   const diagrams = Object.values(m.diagrams).filter((d) => d.nodes.some((n) => n.elementId === elementId)).map((d) => d.name)
   const connections = Object.values(m.relationships).filter((r) => r.from === elementId || r.to === elementId).length
   const tasks = Object.values(m.tasks).filter((t) => t.elementIds.includes(elementId)).length
@@ -57,9 +58,10 @@ export function deleteDiagramQuestion(m: Pick<Model, 'elements' | 'diagrams'>, d
   const diagram = m.diagrams[diagramId]
   if (!diagram) return null
   const notes = diagram.nodes.filter((n) => m.elements[n.elementId]?.type === 'note').length
-  const others = diagram.nodes.length - notes
+  const wireParts = diagram.nodes.filter((n) => m.elements[n.elementId]?.type === 'wire').length
+  const others = diagram.nodes.length - notes - wireParts
   const parts = [
-    `${others ? 'The diagram and how its lines are drawn are deleted' : 'The diagram is deleted'}${notes ? `, with its ${count(notes, 'note')}` : ''}.`,
+    `${others ? 'The diagram and how its lines are drawn are deleted' : 'The diagram is deleted'}${notes ? `, with its ${count(notes, 'note')}` : ''}${wireParts ? `, with its ${count(wireParts, 'part')}` : ''}.`,
     others ? 'The elements and connections on it stay in the model.' : '',
   ]
   return { title: `Delete ${diagram.name}?`, detail: parts.filter(Boolean).join(' ') }

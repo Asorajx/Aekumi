@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DEVICE_NAMES, LAYOUT_ALIGNS, LAYOUT_DIRECTIONS, LAYOUT_SIZES, WIRE_ACTIONS, WIRE_EVENTS, WIRE_KINDS } from './wireKinds'
 
 
 /* =========================
@@ -32,6 +33,34 @@ export const UseCaseProps = z.object({})
 export const NOTE_STYLES = ['note', 'text'] as const
 export const NoteProps = z.object({ text: z.string(), style: z.enum(NOTE_STYLES) })
 
+// A part of a wireframe. It belongs to one wireframe like a note does, with the part it is inside as its parent. What a part may have depends on its
+// kind (WIRE in wireKinds.ts). A target and a reference are ids of other elements, which may be gone, and are then taken to point at nothing.
+export const WireEvent = z.object({ on: z.enum(WIRE_EVENTS), do: z.enum(WIRE_ACTIONS), target: z.string().optional(), note: z.string().optional() })
+export const WireLayout = z.object({
+  direction: z.enum(LAYOUT_DIRECTIONS),
+  gap: z.number().optional(),
+  padding: z.number().optional(),
+  align: z.enum(LAYOUT_ALIGNS).optional(),
+  width: z.enum(LAYOUT_SIZES).optional(),
+  height: z.enum(LAYOUT_SIZES).optional(),
+})
+export const WireProps = z.object({
+  kind: z.enum(WIRE_KINDS),
+  text: z.string(),
+  items: z.array(z.string()).optional(),
+  required: z.boolean().optional(),
+  disabled: z.boolean().optional(),
+  checked: z.boolean().optional(),
+  validation: z.string().optional(),
+  device: z.enum(DEVICE_NAMES).optional(),
+  layout: WireLayout.optional(),
+  events: z.array(WireEvent).optional(),
+  ref: z.string().optional(),
+  note: z.string().optional(),
+  locked: z.boolean().optional(),
+  hidden: z.boolean().optional(),
+})
+
 
 /* =========================
    Model
@@ -39,7 +68,7 @@ export const NoteProps = z.object({ text: z.string(), style: z.enum(NOTE_STYLES)
 
 export const ARCH_TYPES = ['system', 'container', 'component', 'external_system', 'datastore', 'screen'] as const
 export const USE_CASE_TYPES = ['actor', 'use_case', 'system_boundary'] as const
-export const DIAGRAM_TYPES = ['class', 'architecture', 'usecase', 'sequence'] as const
+export const DIAGRAM_TYPES = ['class', 'architecture', 'usecase', 'sequence', 'wireframe'] as const
 export const RELATIONSHIP_TYPES = ['association', 'aggregation', 'composition', 'generalisation', 'realisation', 'dependency', 'uses', 'realised_by', 'include', 'extend'] as const
 
 // What can be at either end of a line.
@@ -53,6 +82,7 @@ export const Element = z.union([
   z.object({ ...elementBase, type: z.enum(ARCH_TYPES), properties: ArchProps }),
   z.object({ ...elementBase, type: z.enum(USE_CASE_TYPES), properties: UseCaseProps }),
   z.object({ ...elementBase, type: z.literal('note'), properties: NoteProps }),
+  z.object({ ...elementBase, type: z.literal('wire'), properties: WireProps }),
 ])
 
 // Where a line meets a node when the user placed it themselves: a side, and how far along it (0 to 1).
@@ -171,6 +201,8 @@ export type Visibility = (typeof VISIBILITIES)[number]
 export type Stereotype = (typeof STEREOTYPES)[number]
 export type ClassProps = z.infer<typeof ClassProps>
 export type NoteStyle = (typeof NOTE_STYLES)[number]
+export type WireProps = z.infer<typeof WireProps>
+export type WireEvent = z.infer<typeof WireEvent>
 export type Element = z.infer<typeof Element>
 export type Anchor = z.infer<typeof Anchor>
 export type Relationship = z.infer<typeof Relationship>
@@ -215,6 +247,8 @@ export type Op =
 
 // A note belongs to the one diagram it is on. It is not a part of the model: no usage, no task, no line and no export.
 export const isNote = (element: { type: string }) => element.type === 'note'
+// A note and a part of a wireframe belong to the one diagram they are on. They are not a part of the model: no usage, no task, no line.
+export const isOwned = (element: { type: string }) => element.type === 'note' || element.type === 'wire'
 
 // Which family an element type is in.
 export const isArchType = (type: ElementType): type is ArchType => (ARCH_TYPES as readonly string[]).includes(type)

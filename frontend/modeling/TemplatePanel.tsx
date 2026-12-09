@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { TemplateScope } from '../../shared/template'
+import { isOwned } from '../../shared/schema'
 import { diagramLines, projectLines } from '../../shared/templateStats'
 import { useModel } from '../core/model'
 import { usePicked } from '../core/selection'
@@ -28,7 +29,7 @@ export default function TemplatePanel({ diagramId, open }: { diagramId: string; 
   const [busy, setBusy] = useState<TemplateScope | null>(null) // The template that has text that was changed, which stays until that is dealt with.
 
   // The template is of the picked element when there is one, and of the diagram when there is not, unless a level was chosen.
-  const element = one?.kind === 'element' && elements[one.id] && elements[one.id].type !== 'note' ? one.id : null
+  const element = one?.kind === 'element' && elements[one.id] && !isOwned(elements[one.id]) ? one.id : null
   // Picking another element, or nothing, goes back to the usual level, unless the project was chosen.
   useEffect(() => setChosen((c) => (c === 'project' ? c : null)), [element])
   const level: Level = chosen === 'element' && element ? 'element' : chosen === 'project' ? 'project' : chosen === 'diagram' ? 'diagram' : element ? 'element' : 'diagram'

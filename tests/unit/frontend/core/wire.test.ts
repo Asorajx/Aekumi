@@ -1,0 +1,266 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Element, Op, Snapshot } from '../../../../shared/schema'
+import { checkModel } from '../../../../shared/modelIntegrity'
+import { reduce } from '../../../../frontend/core/reducer'
+import {
+  addPart, deleteDiagram, getModel, loadModel, moveNodes, orderPart, pasteElements, redo, removeElementsFromDiagram, setDevice, setPart, undo,
+} from '../../../../frontend/core/model'
+
+
+/* =========================
+   Fixtures
+   ========================= */
+
+const snapshot: Snapshot = {
+  file: 'x.aekumi',
+  untitled: false,
+  elements: [],
+  relationships: [],
+  diagrams: [{ id: 'w', type: 'wireframe', name: 'Home', nodes: [] }, { id: 'c', type: 'class', name: 'Classes', nodes: [] }],
+  tasks: [],
+}
+
+const write = vi.fn<(ops: Op[]) => Promise<void>>(async () => {})
+
+beforeEach(() => {
+  vi.stubGlobal('window', { aekumi: { write } })
+  loadModel(structuredClone(snapshot))
+})
+
+const model = () => getModel()
+const wire = (id: string) => model().elements[id] as Extract<Element, { type: 'wire' }>
+const node = (id: string) => model().diagrams.w.nodes.find((n) => n.elementId === id)!
+const order = () => model().diagrams.w.nodes.map((n) => n.elementId)
+
+// A screen with a card in it, and a button in the card.
+function page() {
+  const screen = addPart('w', 'screen', { x: 0, y: 0 })
+  const card = addPart('w', 'card', { x: 100, y: 100 })
+  const button = addPart('w', 'button', { x: 120, y: 120 })
+  return { screen, card, button }
+}
+
+
+/* =========================
+   Adding
+   ========================= */
+
+describe('adding a part', () => {
+  it('has the text, items and size its kind starts with, with no name', () => {
+    const id = addPart('w', 'dropdown', { x: 30, y: 40 })
+    expect(wire(id)).toMatchObject({ type: 'wire', name: '', parentId: null, properties: { kind: 'dropdown', text: 'Dropdown', items: ['Option 1', 'Option 2', 'Option 3'] } })
+    expect(node(id)).toMatchObject({ x: 30, y: 40, width: 240, height: 40 })
+  })
+
+  it('is a desktop screen with the size of one, and never inside anything', () => {
+    const a = addPart('w', 'screen', { x: 0, y: 0 })
+    const b = addPart('w', 'screen', { x: 100, y: 100 })
+    expect(wire(a).properties.device).toBe('desktop')
+    expect(node(a)).toMatchObject({ width: 1280, height: 800 })
+    expect(wire(b).parentId).toBeNull()
+  })
+
+  it('goes inside the smallest container the point is over', () => {
+    const { screen, card, button } = page()
+    expect(wire(card).parentId).toBe(screen)
+    expect(wire(button).parentId).toBe(card)
+    expect(addPart('w', 'text', { x: 900, y: 700 }) && wire(Object.keys(model().elements).at(-1)!).parentId).toBe(screen)
+  })
+
+  it('is one undo step, and one redo', () => {
+    const { card } = page()
+    undo()
+    expect(model().elements[card]).toBeDefined()
+    expect(Object.keys(model().elements)).toHaveLength(2)
+    redo()
+    expect(Object.keys(model().elements)).toHaveLength(3)
+  })
+
+  it('is refused on a diagram that cannot hold parts', () => {
+    expect(addPart('c', 'button')).toBe('')
+  })
+})
+
+describe('setting what a part has', () => {
+  it('changes it, takes one away with undefined, and writes nothing when nothing changes', () => {
+    const id = addPart('w', 'input', { x: 0, y: 0 })
+    setPart(id, { required: true, text: 'Email' })
+    expect(wire(id).properties).toMatchObject({ required: true, text: 'Email' })
+    setPart(id, { required: undefined })
+    expect('required' in wire(id).properties).toBe(false)
+    write.mockClear()
+    setPart(id, { text: 'Email' })
+    expect(write).not.toHaveBeenCalled()
+  })
+})
+
+
+/* =========================
+   Moving
+   ========================= */
+
+describe('moving a part', () => {
+  it('takes the parts inside it along by the same distance, in one undo step', () => {
+    const { screen, card, button } = page()
+    const before = { card: { ...node(card) }, button: { ...node(button) } }
+    moveNodes('w', [{ ...node(card), x: 200, y: 160 }])
+    expect(node(card)).toMatchObject({ x: 200, y: 160 })
+    expect(node(button)).toMatchObject({ x: 220, y: 180 })
+    expect(wire(card).parentId).toBe(screen)
+    undo()
+    expect(node(card)).toEqual(before.card)
+    expect(node(button)).toEqual(before.button)
+  })
+
+  it('does not move a part twice when it is moved with the part it is inside', () => {
+    const { card, button } = page()
+    moveNodes('w', [{ ...node(card), x: 200, y: 160 }, { ...node(button), x: 220, y: 180 }])
+    expect(node(button)).toMatchObject({ x: 220, y: 180 })
+  })
+
+  it('puts a part in the container its middle is over, drawn above it', () => {
+    const { screen, card, button } = page()
+    const free = addPart('w', 'button', { x: 800, y: 600 })
+    expect(wire(free).parentId).toBe(screen)
+    // The move gives only where the part is now, as the canvas does, and the part keeps its size.
+    moveNodes('w', [{ elementId: free, x: 120, y: 130 }])
+    expect(wire(free).parentId).toBe(card)
+    expect(node(free)).toMatchObject({ x: 120, y: 130, width: 120, height: 40 })
+    expect(order().indexOf(free)).toBeGreaterThan(order().indexOf(card))
+    undo()
+    expect(wire(free).parentId).toBe(screen)
+    expect(node(free)).toMatchObject({ x: 800, y: 600 })
+    expect(order()).toEqual([screen, card, button, free])
+  })
+
+  it('takes a part out of its container when it is moved out of it', () => {
+    const { screen, button } = page()
+    moveNodes('w', [{ ...node(button), x: 700, y: 500 }])
+    expect(wire(button).parentId).toBe(screen)
+    moveNodes('w', [{ ...node(button), x: 1400, y: 500 }])
+    expect(wire(button).parentId).toBeNull()
+  })
+
+  it('keeps every part inside a part that is moved into another container, in order', () => {
+    const { card, button } = page()
+    const other = addPart('w', 'container', { x: 600, y: 300 })
+    moveNodes('w', [{ ...node(card), x: 620, y: 320 }])
+    expect(wire(card).parentId).toBe(other)
+    expect(wire(button).parentId).toBe(card)
+    expect(node(button)).toMatchObject({ x: 640, y: 340 })
+    expect(order().indexOf(other)).toBeLessThan(order().indexOf(card))
+    expect(order().indexOf(card)).toBeLessThan(order().indexOf(button))
+    expect(checkModel(model())).toEqual([])
+  })
+})
+
+
+/* =========================
+   Removing and copying
+   ========================= */
+
+describe('removing a part', () => {
+  it('removes the parts inside it, and undo brings them back in order, inside each other', () => {
+    const { screen, card, button } = page()
+    removeElementsFromDiagram('w', [card])
+    expect(order()).toEqual([screen])
+    expect(Object.keys(model().elements)).toEqual([screen])
+    undo()
+    expect(order()).toEqual([screen, card, button])
+    expect(wire(button).parentId).toBe(card)
+    expect(wire(card).parentId).toBe(screen)
+    expect(checkModel(model())).toEqual([])
+  })
+
+  it('goes with its diagram, and comes back with it', () => {
+    page()
+    deleteDiagram('w')
+    expect(Object.keys(model().elements)).toHaveLength(0)
+    undo()
+    expect(Object.keys(model().elements)).toHaveLength(3)
+    expect(checkModel(model())).toEqual([])
+  })
+
+  it('leaves the parts of a part that is deleted by itself with no parent', () => {
+    const { card, button } = page()
+    const next = reduce(model(), { t: 'elementDelete', id: card })
+    expect(next.elements[button]).toMatchObject({ parentId: null })
+  })
+})
+
+describe('copying parts', () => {
+  it('copies a part with the parts inside it, inside the copy', () => {
+    const { card, button } = page()
+    const copies = pasteElements('w', [card, button], 'w', 40)
+    expect(copies).toHaveLength(2)
+    const [c, b] = copies
+    expect(wire(c).parentId).toBeNull()
+    expect(wire(b).parentId).toBe(c)
+    expect(wire(card).parentId).not.toBeNull()
+    expect(checkModel(model())).toEqual([])
+  })
+})
+
+
+/* =========================
+   Drawing order
+   ========================= */
+
+describe('ordering parts', () => {
+  it('draws a part above the parts that share its parent, with what is inside it, and one undo puts it back', () => {
+    const screen = addPart('w', 'screen', { x: 0, y: 0 })
+    const a = addPart('w', 'card', { x: 100, y: 100 })
+    const inA = addPart('w', 'button', { x: 120, y: 120 })
+    const b = addPart('w', 'card', { x: 500, y: 100 })
+    expect(order()).toEqual([screen, a, inA, b])
+    orderPart('w', a, 'front')
+    expect(order()).toEqual([screen, b, a, inA])
+    orderPart('w', a, 'back')
+    expect(order()).toEqual([screen, a, inA, b])
+    orderPart('w', b, 'back')
+    expect(order()).toEqual([screen, b, a, inA])
+    undo()
+    expect(order()).toEqual([screen, a, inA, b])
+  })
+
+  it('never draws a part under the part it is inside', () => {
+    const screen = addPart('w', 'screen', { x: 0, y: 0 })
+    const a = addPart('w', 'card', { x: 100, y: 100 })
+    orderPart('w', a, 'back')
+    expect(order()).toEqual([screen, a])
+    const top = addPart('w', 'screen', { x: 2000, y: 0 })
+    orderPart('w', top, 'back')
+    expect(order()).toEqual([top, screen, a])
+    expect(checkModel(model())).toEqual([])
+  })
+})
+
+
+/* =========================
+   Screens and events
+   ========================= */
+
+describe('a screen', () => {
+  it('takes the size of its device in one step, and one undo gives the size back', () => {
+    const s = addPart('w', 'screen', { x: 0, y: 0 })
+    setDevice('w', s, 'mobile')
+    expect(wire(s).properties.device).toBe('mobile')
+    expect(node(s)).toMatchObject({ width: 390, height: 840 })
+    undo()
+    expect(wire(s).properties.device).toBe('desktop')
+    expect(node(s)).toMatchObject({ width: 1280, height: 800 })
+  })
+})
+
+describe('events', () => {
+  it('point at a screen, also one on another wireframe, and stay when the target is deleted', () => {
+    const home = addPart('w', 'screen', { x: 0, y: 0 })
+    const button = addPart('w', 'button', { x: 2000, y: 100 })
+    setPart(button, { events: [{ on: 'click', do: 'navigate', target: home }] })
+    expect(wire(button).properties.events).toEqual([{ on: 'click', do: 'navigate', target: home }])
+    removeElementsFromDiagram('w', [home])
+    expect(model().elements[home]).toBeUndefined()
+    expect(wire(button).properties.events?.[0].target).toBe(home)
+    expect(checkModel(model())).toEqual([])
+  })
+})

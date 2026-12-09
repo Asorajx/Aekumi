@@ -4,9 +4,12 @@ import { allowedRelationshipTypes } from '../../shared/relationshipRules'
 import { ChevronRightIcon } from '../components/icons'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { NOTE_STYLES, STEREOTYPES } from '../../shared/schema'
+import { DEVICE_NAMES, hasField, LAYOUT_ALIGNS, LAYOUT_DIRECTIONS, TARGET_ACTIONS, WIRE, WIRE_ACTIONS, WIRE_CATEGORIES, WIRE_EVENTS, WIRE_KINDS } from '../../shared/wireKinds'
+import type { WireKind } from '../../shared/wireKinds'
 import { diagramLines, projectLines } from '../../shared/templateStats'
-import type { NoteStyle } from '../../shared/schema'
-import { canReverse, reverseRelationship, setMessageKind, setMessageOperation, setNoteStyle, setNoteText, setRelationshipType, setStereotype, setTechnology, updateElement, updateFragment, updateLine, updateMessage, updateRelationship, useModel } from '../core/model'
+import { isOwned } from '../../shared/schema'
+import type { NoteStyle, WireEvent } from '../../shared/schema'
+import { canReverse, reverseRelationship, setMessageKind, setMessageOperation, setDevice, setNoteStyle, setNoteText, setPart, setRelationshipType, setStereotype, setTechnology, updateElement, updateFragment, updateLine, updateMessage, updateRelationship, useModel } from '../core/model'
 import type { RelationshipText } from '../core/model'
 import { lineKey } from '../core/reducer'
 import { usePicked } from '../core/selection'
@@ -155,11 +158,152 @@ function NoteSection({ id }: { id: string }) {
   )
 }
 
+// What a part does when it is used: go to a screen, open or close a modal, show or hide a part, or what happens in words. A target is a part on
+// any wireframe, and a screen can be gone to from another wireframe.
+function Events({ id, events, onShowElement }: { id: string; events: WireEvent[]; onShowElement: UseProps['onShowElement'] }) {
+  const { elements, diagrams } = useModel()
+  const targets = (action: string) =>
+    Object.values(diagrams).flatMap((d) =>
+      d.nodes
+        .map((n) => elements[n.elementId])
+        .filter((e) => e?.type === 'wire' && e.id !== id && (action === 'navigate' ? e.properties.kind === 'screen' : action === 'open' || action === 'close' ? e.properties.kind === 'modal' : true))
+        .map((e) => ({ id: e.id, label: `${d.name}: ${e.type === 'wire' ? e.properties.text || WIRE[e.properties.kind].label : ''}` })),
+    )
+  const set = (i: number, next: WireEvent) => setPart(id, { events: events.map((e, j) => (j === i ? next : e)) })
+  return (
+    <>
+      <div className="section-label">Events</div>
+      {events.map((event, i) => (
+        <div key={i} className="panel-event">
+          <select aria-label="Event" value={event.on} onChange={(e) => set(i, { ...event, on: e.target.value as WireEvent['on'] })}>
+            {WIRE_EVENTS.map((on) => <option key={on} value={on}>{on[0].toUpperCase() + on.slice(1)}</option>)}
+          </select>
+          <select
+            aria-label="Action"
+            value={event.do}
+            onChange={(e) => set(i, { on: event.on, do: e.target.value as WireEvent['do'], ...(e.target.value === 'note' ? { note: event.note } : {}) })}
+          >
+            {WIRE_ACTIONS.map((a) => <option key={a} value={a}>{a[0].toUpperCase() + a.slice(1)}</option>)}
+          </select>
+          {TARGET_ACTIONS.includes(event.do) && (
+            <select aria-label="Target" value={event.target ?? ''} onChange={(e) => set(i, { ...event, target: e.target.value || undefined })}>
+              <option value="">None</option>
+              {event.target && !elements[event.target] && <option value={event.target}>Missing</option>}
+              {targets(event.do).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+          )}
+          {event.do === 'note' && <Field label="Note" value={event.note ?? ''} onCommit={(note) => set(i, { ...event, note: note || undefined })} />}
+          {event.do === 'navigate' && event.target && elements[event.target] && (
+            <button className="button" onClick={() => onShowElement(event.target!, Object.values(diagrams).find((d) => d.nodes.some((n) => n.elementId === event.target))!.id)}>Go to</button>
+          )}
+          <button className="button" onClick={() => setPart(id, { events: events.length > 1 ? events.filter((_, j) => j !== i) : undefined })}>Remove</button>
+        </div>
+      ))}
+      <button className="button" onClick={() => setPart(id, { events: [...events, { on: 'click', do: 'navigate' }] })}>Add event</button>
+    </>
+  )
+}
+
+// A part of a wireframe is only on its diagram too. What it has depends on its kind, and changing the kind keeps what the new kind also has.
+function PartSection({ id, diagramId, onShowElement }: { id: string; diagramId: string; onShowElement: UseProps['onShowElement'] }) {
+  const { elements } = useModel()
+  const el = elements[id]
+  if (el?.type !== 'wire') return null
+  const p = el.properties
+  const has = (f: Parameters<typeof hasField>[1]) => hasField(p.kind, f)
+  const layout = p.layout
+  const check = (label: string, key: 'required' | 'disabled' | 'checked' | 'locked' | 'hidden') => (
+    <label className="panel-check">
+      <input type="checkbox" checked={!!p[key]} onChange={(e) => setPart(id, { [key]: e.target.checked || undefined })} />
+      {label}
+    </label>
+  )
+  // The kind changes what a part has, so what the new kind does not have is dropped, and the size and text of a new one are not imposed.
+  const turnInto = (kind: WireKind) => {
+    const keep = (f: Parameters<typeof hasField>[1]) => hasField(kind, f)
+    setPart(id, {
+      kind,
+      items: keep('items') ? p.items ?? WIRE[kind].items : undefined,
+      required: keep('required') ? p.required : undefined,
+      disabled: keep('disabled') ? p.disabled : undefined,
+      checked: keep('checked') ? p.checked : undefined,
+      validation: keep('validation') ? p.validation : undefined,
+      device: keep('device') ? p.device ?? 'desktop' : undefined,
+      layout: keep('layout') ? p.layout : undefined,
+    })
+  }
+  return (
+    <>
+      <div className="section-label">Part</div>
+      <label>
+        Kind
+        <select value={p.kind} onChange={(e) => turnInto(e.target.value as WireKind)}>
+          {WIRE_CATEGORIES.map((c) => (
+            <optgroup key={c} label={c}>
+              {WIRE_KINDS.filter((k) => WIRE[k].category === c).map((k) => <option key={k} value={k}>{WIRE[k].label}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      {has('text') && <Field label="Text" value={p.text} multiline onCommit={(text) => setPart(id, { text })} />}
+      {has('items') && <Field label="Items" value={(p.items ?? []).join('\n')} multiline onCommit={(text) => setPart(id, { items: text.split('\n').map((s) => s.trim()).filter(Boolean) })} />}
+      {has('device') && (
+        <label>
+          Device
+          <select value={p.device ?? 'desktop'} onChange={(e) => setDevice(diagramId, id, e.target.value as typeof DEVICE_NAMES[number])}>
+            {DEVICE_NAMES.map((d) => <option key={d} value={d}>{d[0].toUpperCase() + d.slice(1)}</option>)}
+          </select>
+        </label>
+      )}
+      {has('required') && check('Required', 'required')}
+      {has('checked') && check('Checked', 'checked')}
+      {has('disabled') && check('Disabled', 'disabled')}
+      {has('validation') && <Field label="Validation" value={p.validation ?? ''} onCommit={(validation) => setPart(id, { validation: validation || undefined })} />}
+      {has('layout') && (
+        <>
+          <label>
+            Layout
+            <select value={layout?.direction ?? ''} onChange={(e) => setPart(id, { layout: e.target.value ? { ...layout, direction: e.target.value as 'column' | 'row' } : undefined })}>
+              <option value="">None</option>
+              {LAYOUT_DIRECTIONS.map((d) => <option key={d} value={d}>{d[0].toUpperCase() + d.slice(1)}</option>)}
+            </select>
+          </label>
+          {layout && (
+            <>
+              <label>
+                Align
+                <select value={layout.align ?? 'start'} onChange={(e) => setPart(id, { layout: { ...layout, align: e.target.value as typeof LAYOUT_ALIGNS[number] } })}>
+                  {LAYOUT_ALIGNS.map((a) => <option key={a} value={a}>{a[0].toUpperCase() + a.slice(1)}</option>)}
+                </select>
+              </label>
+              <Field label="Gap" value={String(layout.gap ?? 20)} onCommit={(t) => Number.isFinite(Number(t)) && setPart(id, { layout: { ...layout, gap: Math.max(0, Number(t)) } })} />
+              <Field label="Padding" value={String(layout.padding ?? 20)} onCommit={(t) => Number.isFinite(Number(t)) && setPart(id, { layout: { ...layout, padding: Math.max(0, Number(t)) } })} />
+            </>
+          )}
+        </>
+      )}
+      <label>
+        Model element
+        <select value={p.ref ?? ''} onChange={(e) => setPart(id, { ref: e.target.value || undefined })}>
+          <option value="">None</option>
+          {p.ref && !elements[p.ref] && <option value={p.ref}>Missing</option>}
+          {Object.values(elements).filter((e) => !isOwned(e)).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+        </select>
+      </label>
+      <Field label="Note" value={p.note ?? ''} multiline onCommit={(note) => setPart(id, { note: note || undefined })} />
+      <Events id={id} events={p.events ?? []} onShowElement={onShowElement} />
+      {check('Locked', 'locked')}
+      {check('Hidden', 'hidden')}
+    </>
+  )
+}
+
 function ElementSection({ id, ...use }: UseProps & { id: string }) {
   const { elements } = useModel()
   const el = elements[id]
   if (!el) return null
   if (el.type === 'note') return <NoteSection id={id} />
+  if (el.type === 'wire') return <PartSection id={id} diagramId={use.diagramId} onShowElement={use.onShowElement} />
   return (
     <>
       <div className="section-label">{KIND_NAME(el.type)}</div>

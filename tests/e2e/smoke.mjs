@@ -3097,6 +3097,133 @@ section('notes', [], async () => {
   fs.rmSync(notesFile, { force: true })
 })
 
+section('wireframe', [], async () => {
+  // A wireframe: parts are added in view, a box carries what is inside it when it is dragged, and a dragged part lines up with the others.
+  const wireFile = path.join(os.tmpdir(), `aekumi-wire-${Date.now()}.aekumi`)
+  app = await _electron.launch({ executablePath: String(electronPath), args: ['.', wireFile, settingsFlag] })
+  page = await app.firstWindow()
+  await page.bringToFront()
+  await addDiagramFromMenu('Wireframe')
+  await page.locator('.sidebar').getByText('Wireframe 2').first().waitFor()
+  const parts = page.locator('.react-flow__node-wire')
+  const boxOf = (i) => parts.nth(i).boundingBox()
+  const clear = () => page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
+  const drag = async (from, to, release = true) => {
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 12 })
+    if (release) await page.mouse.up()
+  }
+  // The parts are in a menu for each group.
+  const addPart = async (group, label) => {
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('menuitem', { name: group, exact: true }).hover()
+    await page.getByRole('menuitem', { name: label, exact: true }).click()
+  }
+  for (const [group, label] of [['Layout', 'Card'], ['Inputs', 'Button'], ['Inputs', 'Input']]) {
+    await addPart(group, label)
+    await page.keyboard.press('Escape')
+    await clear()
+  }
+  assert.equal(await parts.count(), 3, 'each part should be added')
+
+  // New parts land in view, even when others are already there.
+  const pane = await page.locator('.react-flow__pane').boundingBox()
+  for (let i = 0; i < 3; i++) {
+    const b = await boxOf(i)
+    assert.ok(b.x >= pane.x && b.y >= pane.y && b.x + b.width <= pane.x + pane.width && b.y + b.height <= pane.y + pane.height, `part ${i} should be in view`)
+  }
+
+  // The button goes inside the card. Dragging the card by its empty corner carries the button and leaves the input.
+  let box = await boxOf(0)
+  let button = await boxOf(1)
+  await drag({ x: button.x + 10, y: button.y + 10 }, { x: box.x + 20 + 10, y: box.y + 20 + 10 })
+  await clear()
+  box = await boxOf(0)
+  button = await boxOf(1)
+  assert.ok(button.x >= box.x && button.y >= box.y && button.x + button.width <= box.x + box.width && button.y + button.height <= box.y + box.height, 'the button should be inside the box')
+  // A part added over the card is inside it, so the input is taken out to the right of it first.
+  const inside = await boxOf(2)
+  await drag({ x: inside.x + 10, y: inside.y + 10 }, { x: box.x + box.width + 120, y: box.y + 10 })
+  await clear()
+  box = await boxOf(0)
+  button = await boxOf(1)
+  const input = await boxOf(2)
+  await drag({ x: box.x + 12, y: box.y + box.height - 12 }, { x: box.x + 12 + 150, y: box.y + box.height - 12 + 100 })
+  await clear()
+  const moved = { box: await boxOf(0), button: await boxOf(1), input: await boxOf(2) }
+  // The box lands a step or two short of the mouse, or is pulled onto a line, so it is the button that is compared with the box.
+  const across = Math.round(moved.box.x - box.x)
+  const down = Math.round(moved.box.y - box.y)
+  assert.ok(Math.abs(across - 150) <= 12 && Math.abs(down - 100) <= 12, `the box should have moved (across ${across}, down ${down})`)
+  assert.equal(Math.round(moved.button.x - button.x), across, 'the button should move with the box across')
+  assert.equal(Math.round(moved.button.y - button.y), down, 'the button should move with the box down')
+  assert.equal(Math.round(moved.input.x - input.x) + Math.round(moved.input.y - input.y), 0, 'the input is outside the box, so it should stay')
+
+  // One Undo puts the box and what it carried back together.
+  await menuClick('undo')
+  await eventually(async () => Math.round((await boxOf(1)).x - button.x) === 0 && Math.round((await boxOf(0)).x - box.x) === 0, 'one Undo should put the box and the button back')
+
+  // A dragged part shows a line where it lines up with another, and lands exactly on it.
+  const target = await boxOf(0)
+  const mover = await boxOf(2)
+  const toward = { x: mover.x + 10 + (target.x + 3 - mover.x), y: mover.y + 10 + 150 }
+  await drag({ x: mover.x + 10, y: mover.y + 10 }, toward, false)
+  // The part trails the pointer a little at the start of a drag, so the pointer is moved on a step at a time until the part is near.
+  for (let i = 0; i < 20 && (await page.locator('.guide-line.vertical').count()) === 0; i++) await page.mouse.move(toward.x - 2 * (i + 1), toward.y)
+  await eventually(async () => (await page.locator('.guide-line.vertical').count()) > 0, 'a line should show while a part lines up with another')
+  await page.mouse.up()
+  await eventually(async () => (await page.locator('.guide-line').count()) === 0, 'the lines should go when the drag ends')
+  // Coming from the right, the part reaches the left edge of the button inside the card first, so it may line up with that one.
+  const landed = Math.round((await boxOf(2)).x)
+  assert.ok([target.x, (await boxOf(1)).x].some((x) => Math.round(x) === landed), `the part should land exactly in line with the card or the button (at ${landed})`)
+
+  // What the parts are inside survives closing the project: the file holds each part's parent.
+  await app.close()
+  const kinds = ['screen', 'container', 'card', 'modal', 'divider', 'input', 'textarea', 'dropdown', 'checkbox', 'radio', 'switch', 'button', 'link', 'heading', 'text', 'image', 'avatar', 'list', 'table', 'chart', 'navbar', 'menu', 'tabs', 'stepper', 'alert', 'badge', 'progress']
+  {
+    const db = new Database(wireFile)
+    const diagramId = db.prepare("SELECT id FROM diagram WHERE type = 'wireframe'").get().id
+    db.prepare('DELETE FROM diagram_node WHERE diagram_id = ?').run(diagramId)
+    db.prepare("DELETE FROM element WHERE type = 'wire'").run()
+    kinds.forEach((kind, i) => {
+      db.prepare("INSERT INTO element (id, type, name, description, parent_id, properties) VALUES (?, 'wire', '', '', ?, ?)").run(`w${i}`, i === 0 ? null : 'w0', JSON.stringify({ kind, text: kind, items: ['One', 'Two', 'Three'], checked: true }))
+      const x = 20 + (i % 5) * 260
+      const y = 20 + Math.floor(i / 5) * 160
+      db.prepare('INSERT INTO diagram_node (diagram_id, element_id, x, y, width, height) VALUES (?, ?, ?, ?, ?, ?)').run(diagramId, `w${i}`, i === 0 ? 0 : x, i === 0 ? 0 : y, i === 0 ? 1400 : 240, i === 0 ? 1000 : 120)
+    })
+    db.close()
+  }
+  app = await _electron.launch({ executablePath: String(electronPath), args: ['.', wireFile, settingsFlag] })
+  page = await app.firstWindow()
+  await page.bringToFront()
+  await page.locator('.sidebar').getByText('Wireframe 2').first().click()
+  await page.locator('.react-flow__node-wire').first().waitFor()
+  assert.equal(await page.locator('.react-flow__node-wire').count(), kinds.length, 'every kind of part should be drawn')
+  const wireDir = path.join(os.tmpdir(), `aekumi-wire-export-${Date.now()}`)
+  fs.mkdirSync(wireDir)
+  for (const [format, extension] of [['SVG', 'svg'], ['PNG', 'png']]) {
+    const file = path.join(wireDir, `wireframe.${extension}`)
+    await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }) }, file)
+    await page.getByRole('button', { name: 'Menu' }).click()
+    await page.getByRole('menuitem', { name: 'File' }).click()
+    await page.getByRole('menuitem', { name: 'Export diagram as' }).click()
+    await page.getByRole('menuitem', { name: format, exact: true }).click()
+    await eventually(async () => fs.existsSync(file), `a wireframe should export as ${format}`)
+  }
+  assert.match(fs.readFileSync(path.join(wireDir, 'wireframe.svg'), 'utf8'), /stepper|Three/, 'the exported picture should hold the parts')
+
+  // Removing the screen takes every part inside it, and Undo brings them all back.
+  await page.locator('.react-flow__node-wire').first().click({ position: { x: 6, y: 6 } })
+  await page.keyboard.press('Delete')
+  await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === 0, 'deleting the screen should delete the parts inside it')
+  await menuClick('undo')
+  await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length, 'one Undo should bring every part back')
+  await app.close()
+  fs.rmSync(wireFile, { force: true })
+  fs.rmSync(wireDir, { recursive: true, force: true })
+})
+
 section('export', [], async () => {
   // Export a diagram as PNG, JPEG or SVG, from File > Export diagram as. The project is made with data, so that all four kinds of diagram are there.
   const exportFile = path.join(os.tmpdir(), `aekumi-export-${Date.now()}.aekumi`)

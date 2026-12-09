@@ -12,4 +12,5 @@ export const DIAGRAM_KINDS: Record<DiagramType, { name: string; label: string }>
   architecture: { name: 'Architecture', label: 'Architecture diagram' },
   usecase: { name: 'Use case', label: 'Use case diagram' },
   sequence: { name: 'Sequence', label: 'Sequence diagram' },
+  wireframe: { name: 'Wireframe', label: 'Wireframe' },
 }

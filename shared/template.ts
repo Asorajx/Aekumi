@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { labelOf } from './memberText'
-import { ARCH_TYPES, ArchProps, Attribute, ClassProps, NOTE_STYLES, Operation, RELATIONSHIP_TYPES, Relationship, USE_CASE_TYPES, isNote } from './schema'
+import { ARCH_TYPES, ArchProps, Attribute, ClassProps, NOTE_STYLES, Operation, RELATIONSHIP_TYPES, Relationship, USE_CASE_TYPES, isOwned } from './schema'
 import type { Diagram, Element } from './schema'
 
 
@@ -113,7 +113,7 @@ function writeElement(e: Element, key: string): WrittenTemplate['elements'][numb
     const p = e.properties
     return { ...head, type: 'class', properties: { ...(p.stereotype ? { stereotype: p.stereotype } : {}), attributes: members(p.attributes), operations: members(p.operations), ...(p.hideAttributes ? { hideAttributes: true } : {}), ...(p.hideOperations ? { hideOperations: true } : {}), ...(p.derivedFrom ? { derivedFrom: p.derivedFrom } : {}) } } as never
   }
-  if (e.type === 'note') throw new Error('A note is part of its diagram')
+  if (isOwned(e)) throw new Error('A note or a part of a wireframe is part of its diagram')
   return ('technology' in e.properties ? { ...head, properties: { technology: e.properties.technology } } : head) as never
 }
 
@@ -123,15 +123,17 @@ export function toTemplate(source: TemplateSource, scope: TemplateScope): Writte
   const byId = new Map(source.elements.map((e) => [e.id, e]))
   // The lifelines of a sequence diagram are in the order across the page, and the boxes of the others in the order they are drawn in.
   const inOrder = (d: Diagram) => (d.type === 'sequence' ? [...d.nodes].sort((a, b) => a.x - b.x) : d.nodes)
-  const onDiagram = (d: Diagram) => inOrder(d).map((n) => byId.get(n.elementId)).filter((e): e is Element => !!e && !isNote(e))
+  const onDiagram = (d: Diagram) => inOrder(d).map((n) => byId.get(n.elementId)).filter((e): e is Element => !!e && !isOwned(e))
+  // Wireframes are not in a template yet.
+  const wireless = source.diagrams.filter((d) => d.type !== 'wireframe')
   const chosen =
-    scope.kind === 'project' ? source.diagrams
-    : scope.kind === 'diagram' ? source.diagrams.filter((d) => d.id === scope.id)
+    scope.kind === 'project' ? wireless
+    : scope.kind === 'diagram' ? wireless.filter((d) => d.id === scope.id)
     : []
   const elements =
-    scope.kind === 'project' ? source.elements.filter((e) => !isNote(e))
+    scope.kind === 'project' ? source.elements.filter((e) => !isOwned(e))
     : scope.kind === 'diagram' ? [...new Map(chosen.flatMap(onDiagram).map((e) => [e.id, e])).values()]
-    : source.elements.filter((e) => e.id === scope.id && !isNote(e))
+    : source.elements.filter((e) => e.id === scope.id && !isOwned(e))
   const keys = keysFor(elements, new Set(source.elements.map((e) => e.id)))
   const reference = (id: string) => keys.get(id) ?? id
   const inside = new Set(elements.map((e) => e.id))
@@ -153,9 +155,9 @@ export function toTemplate(source: TemplateSource, scope: TemplateScope): Writte
     }
     const notes = inOrder(d).flatMap((n) => {
       const e = byId.get(n.elementId)
-      return e?.type === 'note' ? [{ id: e.id, text: e.properties.text, style: e.properties.style }] : []
+      return e?.type === 'note' ? [{ id: e.id, text: e.properties.text, style: e.properties.style as 'note' | 'text' }] : []
     })
-    return { id: d.id, type: d.type, name: d.name, elements: onDiagram(d).map((e) => reference(e.id)), notes }
+    return { id: d.id, type: d.type as Exclude<Diagram['type'], 'sequence' | 'wireframe'>, name: d.name, elements: onDiagram(d).map((e) => reference(e.id)), notes }
   }
 
   return {

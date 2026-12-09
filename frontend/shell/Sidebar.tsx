@@ -5,7 +5,7 @@ import {
   ScreenIcon, SearchIcon, ToggleIcon, UnplacedIcon, UseCaseIcon,
 } from '../components/icons'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
-import { DIAGRAM_TYPES, isNote } from '../../shared/schema'
+import { DIAGRAM_TYPES, isOwned } from '../../shared/schema'
 import type { ElementType } from '../../shared/schema'
 import { createFromItems } from '../modeling/derivedActions'
 import { TYPE_LABELS, USE_CASE_LABELS } from '../modeling/nodes'
@@ -25,8 +25,8 @@ type IconComponent = typeof ClassIcon
 
 // A picture of what each element is, so a diagram is not mistaken for a thing in it. The pictures of the diagrams are with their views.
 
-// A note is only on its diagram, so the sidebar never lists one and has no picture for it.
-const ELEMENT_ICONS: Record<Exclude<ElementType, 'note'>, IconComponent> = {
+// A note and a part of a wireframe are only on their diagram, so the sidebar never lists one and has no picture for it.
+const ELEMENT_ICONS: Record<Exclude<ElementType, 'note' | 'wire'>, IconComponent> = {
   class: ClassIcon,
   actor: ActorIcon,
   use_case: UseCaseIcon,
@@ -210,7 +210,7 @@ export default function Sidebar({ activeId, selected, onOpenDiagram, onOpenTask,
 
   // The folders to show. A folder whose own name matches shows everything in it, and otherwise only the matches.
   const placed = new Set(Object.values(diagrams).flatMap((d) => d.nodes.map((n) => n.elementId)))
-  const listed = (e: string) => elements[e] && !isNote(elements[e])
+  const listed = (e: string) => elements[e] && !isOwned(elements[e])
   const folders = [
     ...Object.values(diagrams).map((d) => ({ id: d.id, ids: d.nodes.map((n) => n.elementId).filter(listed), own: matches(DIAGRAM_KINDS[d.type].label, d.name) })),
     { id: LOOSE, ids: Object.keys(elements).filter((e) => !placed.has(e) && listed(e)), own: false },

@@ -36,6 +36,7 @@ export function refusal(from: ElementType, to: ElementType, same = false): strin
   if (same) return allowedRelationshipTypes(from, to, true).length > 0 ? null : 'Only a class can be joined to itself'
   if (allowedRelationshipTypes(from, to).length > 0) return null
   if (from === 'note' || to === 'note') return 'A note cannot be linked'
+  if (from === 'wire' || to === 'wire') return 'A part of a wireframe cannot be linked'
   if (to === 'screen') return 'Nothing can use a screen'
   if (from === 'system_boundary' || to === 'system_boundary') return 'A system boundary cannot be linked'
   if (from === 'class' && to === 'component') return 'A component is realised by a class, not the other way round'
@@ -48,4 +49,5 @@ export const canPlaceInDiagram = (diagram: DiagramType, element: ElementType) =>
   diagram === 'class' ? element === 'class' || element === 'note'
     : diagram === 'architecture' ? isArchType(element) || element === 'note'
     : diagram === 'sequence' ? element === 'class' || element === 'actor'
+    : diagram === 'wireframe' ? element === 'note' || element === 'wire'
     : isUseCaseType(element) || element === 'note'

@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { CloseIcon } from '../components/icons'
-import { isNote, STATUSES } from '../../shared/schema'
+import { isOwned, STATUSES } from '../../shared/schema'
 import type { Status } from '../../shared/schema'
 import { STATUS_LABELS } from './Board'
 import { deleteTask, moveTask, updateTask, useModel } from '../core/model'
@@ -24,7 +24,7 @@ export default function TaskPanel({ taskId, onShowElement }: { taskId: string | 
 
   if (!task) return <aside className="properties" />
 
-  const unlinked = Object.values(elements).filter((e) => !isNote(e) && !task.elementIds.includes(e.id))
+  const unlinked = Object.values(elements).filter((e) => !isOwned(e) && !task.elementIds.includes(e.id))
 
   return (
     <aside className="properties">

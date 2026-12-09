@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ConnectionMode, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow,
+  ConnectionMode, ReactFlow, ReactFlowProvider, ViewportPortal, useEdgesState, useNodesState, useReactFlow,
 } from '@xyflow/react'
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { align, distribute } from '../../shared/align'
 import { planArrange, releaseEnds } from '../../shared/arrange'
 import { matchSize } from '../../shared/sizing'
+import { alignGuides, descendants } from '../../shared/wireframe'
+import { WIRE, WIRE_CATEGORIES, WIRE_KINDS } from '../../shared/wireKinds'
+import type { Guides } from '../../shared/wireframe'
 import type { Alignment, Box, Move } from '../../shared/align'
 import type { Direction } from '../../shared/layout'
 import { allowedRelationshipTypes, canPlaceInDiagram } from '../../shared/relationshipRules'
-import { ARCH_TYPES, isNote, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
+import { ARCH_TYPES, isOwned, STEREOTYPES, USE_CASE_TYPES } from '../../shared/schema'
 import type { Relationship } from '../../shared/schema'
 import ContextMenu, { below, grouped } from '../components/ContextMenu'
 import type { ContextItem } from '../components/ContextMenu'
 import {
-  acceptSuggestions, addClass, addElement, addNote, addRelationship, arrangeNodes, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
+  acceptSuggestions, addClass, addElement, addNote, addPart, orderPart, addRelationship, arrangeNodes, dismissSuggestions, getModel, moveNodes, pasteAsReference, pasteElements, placeElement, redo, removeElementsFromDiagram, removeFromDiagram, resizeNode, setCompartment, setNoteStyle, setStereotype, sizeNodes, suggestionsFor, undo,
   useHistoryState, useModel,
 } from '../core/model'
 import { AlignIcon, ArrangeIcon, ArrangeSelectionIcon, ChevronDownIcon, DistributeIcon, PlusIcon, RedoIcon, SizeIcon, UndoIcon } from '../components/icons'
@@ -32,6 +35,7 @@ import { keepEnds } from './keepEnds'
 import AnchoredEdge, { rectOf } from './AnchoredEdge'
 import ConnectionLine from './ConnectionLine'
 import { ConnectingContext } from './connecting'
+import { WireNode } from './WireNode'
 import { ACTOR_SIZE, ArchNode, ClassNode, NoteNode, SuggestedNode, TYPE_LABELS, USE_CASE_LABELS, UseCaseNode } from './nodes'
 import { ghostSpots } from './ghosts'
 import { clipboard } from './clipboard'
@@ -60,10 +64,13 @@ import './modeling.css'
 import { isSettingsOpen } from '../core/settingsPage'
 import { mod } from '../core/shortcuts'
 
-const nodeTypes = { class: ClassNode, arch: ArchNode, actor: UseCaseNode, usecase: UseCaseNode, boundary: UseCaseNode, note: NoteNode, suggested: SuggestedNode }
+const nodeTypes = { class: ClassNode, arch: ArchNode, actor: UseCaseNode, usecase: UseCaseNode, boundary: UseCaseNode, note: NoteNode, wire: WireNode, suggested: SuggestedNode }
 
 // The kind of node that draws an element.
-const NODE_TYPE = { class: 'class', actor: 'actor', use_case: 'usecase', system_boundary: 'boundary', note: 'note' } as const
+// How near, in pixels on the screen, a dragged box has to be to line up with another.
+const GUIDE_NEAR = 6
+
+const NODE_TYPE = { class: 'class', actor: 'actor', use_case: 'usecase', system_boundary: 'boundary', note: 'note', wire: 'wire' } as const
 const edgeTypes = { anchored: AnchoredEdge }
 
 
@@ -84,6 +91,10 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   const dragStarts = useRef(new Map<string, { x: number; y: number }>())
   const axis = useRef<'x' | 'y' | null>(null) // The one direction a box is kept to while Shift is held.
   const cancelled = useRef(false) // Escape stopped the drag that is going on, so it changes nothing.
+  // On a wireframe, the boxes a container carries while it is dragged, how many boxes are dragged, and the guide lines to show.
+  const carried = useRef<string[]>([])
+  const dragCount = useRef(0)
+  const [guides, setGuides] = useState<Guides>({ x: [], y: [] })
   const connectingRef = useRef(false)
   const connectFrom = useRef<{ x: number; y: number } | null>(null) // Where the line that is being drawn was started, on the screen.
   // The view fits the content when a diagram opens, but an empty diagram stays put when its first element is added.
@@ -160,7 +171,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
           width: undefined,
           height: undefined,
           // An actor has its own size until it is resized.
-          style: getModel().elements[n.elementId]?.type === 'actor' ? { width: n.width ?? ACTOR_SIZE.width, minHeight: n.height ?? ACTOR_SIZE.height } : { width: n.width, minHeight: n.height },
+          // A part of a wireframe has exactly the size it was given.
+          style: getModel().elements[n.elementId]?.type === 'actor' ? { width: n.width ?? ACTOR_SIZE.width, minHeight: n.height ?? ACTOR_SIZE.height } : getModel().elements[n.elementId]?.type === 'wire' ? { width: n.width, height: n.height } : { width: n.width, minHeight: n.height },
           data: {
             elementId: n.elementId,
             renaming: renameId === n.elementId,
@@ -168,6 +180,8 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
             onResize: (box: { x: number; y: number; width: number; height: number }) => resizeNode(diagramId, n.elementId, box),
             onTabOut: (direction: 1 | -1) => tabTo(n.elementId, direction),
           },
+          // A locked part cannot be dragged.
+          draggable: !(getModel().elements[n.elementId]?.type === 'wire' && (getModel().elements[n.elementId] as { properties: { locked?: boolean } }).properties.locked),
           selected: pasted.size ? pasted.has(n.elementId) : pending ? n.elementId === pending : old?.selected,
         }
       }),
@@ -267,21 +281,25 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   )
 
   const hidden = Object.values(elements).filter(
-    (e) => canPlaceInDiagram(diagram.type, e.type) && !isNote(e) && !diagram.nodes.some((n) => n.elementId === e.id),
+    (e) => canPlaceInDiagram(diagram.type, e.type) && !isOwned(e) && !diagram.nodes.some((n) => n.elementId === e.id),
   )
 
   // Copies the selected elements, and pastes new copies of them.
   const selectedIds = () => nodes.filter((n) => n.selected).map((n) => n.id)
   // Keeps the elements, and the places they have now, because a cut takes them off the diagram.
-  const keep = (ids: string[], cut: boolean) =>
+  const keep = (picked: string[], cut: boolean) => {
+    // A part of a wireframe is kept with the parts inside it.
+    const parents = Object.fromEntries(Object.values(getModel().elements).filter((e) => e.type === 'wire').map((e) => [e.id, e.parentId]))
+    const ids = [...new Set(picked.flatMap((id) => [id, ...descendants(parents, id)]))]
     Object.assign(clipboard, {
       diagramId,
       ids,
       spots: getModel().diagrams[diagramId].nodes.filter((n) => ids.includes(n.elementId)),
-      notes: ids.map((id) => getModel().elements[id]).filter((e) => e && isNote(e)).map((e) => structuredClone(e)),
+      notes: ids.map((id) => getModel().elements[id]).filter((e) => e && isOwned(e)).map((e) => structuredClone(e)),
       pastes: 0,
       cut,
     })
+  }
   // The element that was right-clicked, or everything that is picked when it is one of them.
   const aboutId = (id: string) => (selectedIds().includes(id) ? selectedIds() : [id])
   const copySelected = () => {
@@ -448,7 +466,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
       }
       const chosen = nodes.filter((n) => n.selected)
       // F2 edits the picked element, and Enter also edits a picked note.
-      const enterOnNote = e.key === 'Enter' && chosen.length === 1 && elements[chosen[0].id]?.type === 'note' && (inCanvas || document.activeElement === document.body)
+      const enterOnNote = e.key === 'Enter' && chosen.length === 1 && (elements[chosen[0].id]?.type === 'note' || elements[chosen[0].id]?.type === 'wire') && (inCanvas || document.activeElement === document.body)
       if (e.key !== 'F2' && !enterOnNote) return
       if (chosen.length !== 1) return
       e.preventDefault()
@@ -482,6 +500,27 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     else place = start
     return place
   }
+  // The parts inside a part that is dragged go with it, whatever else is dragged.
+  const carriedBy = (dragged: Node[]) => {
+    const parents = Object.fromEntries(Object.values(getModel().elements).filter((e) => e.type === 'wire').map((e) => [e.id, e.parentId]))
+    const going = new Set(dragged.map((n) => n.id))
+    return [...new Set(dragged.flatMap((n) => descendants(parents, n.id)))].filter((id) => !going.has(id) && getNodes().some((n) => n.id === id))
+  }
+
+  // A dragged box lines up with the edges and middles of the others when it is near them, and the lines that line up are shown.
+  const guided = (id: string, at: { x: number; y: number }) => {
+    const mine = getInternalNode(id)?.measured
+    if (!mine?.width || !mine.height) return at
+    const skip = new Set([id, ...carried.current])
+    const others = getNodes().flatMap((n) => {
+      const size = getInternalNode(n.id)?.measured
+      return skip.has(n.id) || !size?.width || !size.height ? [] : [{ x: n.position.x, y: n.position.y, width: size.width, height: size.height }]
+    })
+    const found = alignGuides({ ...at, width: mine.width, height: mine.height }, others, GUIDE_NEAR / getZoom())
+    setGuides(found.guides)
+    return { x: found.x, y: found.y }
+  }
+
   const saveMoves = (dragged: Node[], key?: string) => {
     // A box lands where the drag took it, by the same rules as while it was dragged.
     const moves = dragged.map((n) => {
@@ -611,10 +650,22 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   // go there, snapped to the grid when snapping is on, and without one they step down from the others.
   const snapped = (at?: { x: number; y: number }) =>
     at && snap ? { x: place(at.x, true), y: place(at.y, true) } : at
+  // A part of a wireframe added without a point goes near the middle of what is on screen, so it is in view however much is already on the diagram.
+  const inView = () => {
+    const box = frame.current?.getBoundingClientRect()
+    if (!box) return undefined
+    const step = (diagram.nodes.length % 8) * 20
+    return screenToFlowPosition({ x: box.left + box.width / 2 - 100 + step, y: box.top + box.height / 2 - 40 + step })
+  }
   const addItems = (at?: { x: number; y: number }): ContextItem[] => {
-    const place = snapped(at)
+    const place = snapped(at ?? (diagram.type === 'wireframe' ? inView() : undefined))
     const create: ContextItem[] =
-      diagram.type === 'class'
+      diagram.type === 'wireframe'
+        ? WIRE_CATEGORIES.map((category) => ({
+            label: category,
+            items: WIRE_KINDS.filter((k) => WIRE[k].category === category).map((k) => ({ label: WIRE[k].label, onSelect: () => justAdded(addPart(diagramId, k, place)) })),
+          }))
+        : diagram.type === 'class'
         ? [
             { label: 'Add class', onSelect: () => justAdded(addClass(diagramId, place)) },
             ...STEREOTYPES.map((s) => ({ label: `Add ${s} class`, onSelect: () => justAdded(addClass(diagramId, place, s)) })),
@@ -670,6 +721,14 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
             ],
           },
         ],
+        [{ label: 'Delete', shortcut: 'Delete', danger: true, onSelect: () => removeFromDiagram(diagramId, id) }],
+      )
+    }
+    // A part of a wireframe is only on its diagram too. What it is turned into is chosen in the panel.
+    if (el?.type === 'wire') {
+      return grouped(
+        [{ label: 'Edit', shortcut: 'F2', onSelect: () => setRenameId(id) }, ...copyItems],
+        [{ label: 'Bring to front', onSelect: () => orderPart(diagramId, id, 'front') }, { label: 'Send to back', onSelect: () => orderPart(diagramId, id, 'back') }],
         [{ label: 'Delete', shortcut: 'Delete', danger: true, onSelect: () => removeFromDiagram(diagramId, id) }],
       )
     }
@@ -762,7 +821,14 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
             const start = dragStarts.current.get(change.id)
             if (!start || !change.position) continue
             changes.remove(change)
-            if (!cancelled.current) changes.add({ ...change, position: dragPlace(start, change.position) })
+            if (cancelled.current) continue
+            const to = dragPlace(start, change.position)
+            const at = diagram.type === 'wireframe' && dragCount.current === 1 && !held.shift ? guided(change.id, to) : to
+            changes.add({ ...change, position: at })
+            for (const id of carried.current) {
+              const from = dragStarts.current.get(id)!
+              changes.add({ type: 'position', id, position: { x: from.x + at.x - start.x, y: from.y + at.y - start.y }, dragging: true })
+            }
           }
           onNodesChange(changes)
         }}
@@ -772,11 +838,16 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         onNodeDragStart={(_, __, dragged) => {
           cancelled.current = false
           dragStarts.current = new Map(dragged.map((n) => [n.id, { ...n.position }]))
+          dragCount.current = dragged.length
+          carried.current = diagram.type === 'wireframe' ? carriedBy(dragged) : []
+          for (const id of carried.current) dragStarts.current.set(id, { ...getNodes().find((n) => n.id === id)!.position })
         }}
         onEdgesChange={onEdgesChange}
         onNodeDragStop={(_, __, dragged) => {
-          if (!cancelled.current) saveMoves(dragged)
+          if (!cancelled.current) saveMoves([...dragged, ...getNodes().filter((n) => carried.current.includes(n.id))])
           dragStarts.current = new Map()
+          carried.current = []
+          setGuides({ x: [], y: [] })
           cancelled.current = false
           axis.current = null
         }}
@@ -845,6 +916,10 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         fitViewOptions={{ maxZoom: 1, padding: 0.4 }}
       >
         <Sheet page={page} grid={grid} />
+        <ViewportPortal>
+          {guides.x.map((x) => <div key={`x${x}`} className="guide-line vertical" style={{ transform: `translate(${x}px, -5000px)` }} />)}
+          {guides.y.map((y) => <div key={`y${y}`} className="guide-line horizontal" style={{ transform: `translate(-5000px, ${y}px)` }} />)}
+        </ViewportPortal>
         <ZoomReporter />
       </ReactFlow>
       </ConnectingContext.Provider>

@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import type { DiagramType } from '../../shared/schema'
-import { ArchitectureDiagramIcon, ClassDiagramIcon, SequenceDiagramIcon, UseCaseDiagramIcon } from '../components/icons'
+import { ArchitectureDiagramIcon, ClassDiagramIcon, ScreenIcon, SequenceDiagramIcon, UseCaseDiagramIcon } from '../components/icons'
 import DiagramView from './DiagramView'
 import SequenceView from './SequenceView'
 
@@ -26,4 +26,5 @@ export const DIAGRAM_VIEWS: Record<DiagramType, { icon: typeof ClassDiagramIcon;
   architecture: { icon: ArchitectureDiagramIcon, View: DiagramView },
   usecase: { icon: UseCaseDiagramIcon, View: DiagramView },
   sequence: { icon: SequenceDiagramIcon, View: SequenceView },
+  wireframe: { icon: ScreenIcon, View: DiagramView },
 }

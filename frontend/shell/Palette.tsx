@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react'
+import { WIRE_CATEGORIES } from '../../shared/wireKinds'
 import { GridIcon, ListIcon, SearchIcon } from '../components/icons'
 import { usePaletteView } from '../core/viewSettings'
 import { addFromPalette, PALETTE_TYPE, usePalette } from '../modeling/palette'
@@ -14,7 +15,7 @@ const KINDS: [RegExp, string][] = [
   [/^boundary class$/, 'boundary-class'], [/^control class$/, 'control-class'], [/^entity class$/, 'entity-class'], [/class$/, 'class'],
   [/^actor$/, 'actor'], [/^use case$/, 'usecase'], [/boundary$/, 'boundary'], [/^system$/, 'system'], [/^container$/, 'container'],
   [/^component$/, 'component'], [/^external system$/, 'external'], [/^datastore$/, 'datastore'], [/^screen$/, 'screen'],
-  [/^note$/, 'note'], [/^text$/, 'text'], [/^activation bar$/, 'bar'], [/^(alt|loop|opt)$/, 'fragment'],
+  [/^heading$/, 'heading'], [/^link$/, 'link'], [/^button$/, 'button'], [/^input$/, 'input'], [/^textarea$/, 'textarea'], [/^dropdown$/, 'dropdown'], [/^checkbox$/, 'checkbox'], [/^radio$/, 'radio'], [/^switch$/, 'switch'], [/^image$/, 'image'], [/^avatar$/, 'avatar'], [/^navbar$/, 'navbar'], [/^divider$/, 'divider'], [/^note$/, 'note'], [/^text$/, 'text'], [/^activation bar$/, 'bar'], [/^(alt|loop|opt)$/, 'fragment'], [/^(card|modal)$/, 'card'], [/^text$/, 'wiretext'], [/^(list|menu)$/, 'list'], [/^table$/, 'table'], [/^(tabs|stepper)$/, 'tabs'], [/^alert$/, 'alert'], [/^badge$/, 'badge'], [/^progress$/, 'progress'], [/^chart$/, 'chart'],
 ]
 
 // The faint fill of the heading of a box, as the boxes of a diagram have.
@@ -41,6 +42,28 @@ function Preview({ name }: { name: string }) {
       {kind === 'text' && <path d="M22 32l10-24 10 24M26 24h12" />}
       {kind === 'bar' && <><path d="M32 3v34" strokeDasharray="3 3" /><rect x="28" y="12" width="8" height="18" /></>}
       {kind === 'fragment' && <><rect x="6" y="6" width="52" height="28" /><path d="M6 14h14l4-4" /></>}
+      {kind === 'button' && <><rect x="12" y="11" width="40" height="18" rx="9" /><path d="M24 20h16" strokeWidth={1} /></>}
+      {kind === 'input' && <><rect x="8" y="12" width="48" height="16" rx="2" /><path d="M14 20h12" strokeWidth={1} /></>}
+      {kind === 'image' && <><rect x="10" y="6" width="44" height="28" rx="2" /><path d="M10 28l12-10 9 8 7-6 16 10" strokeWidth={1} /><circle cx="42" cy="14" r="2.5" /></>}
+      {kind === 'heading' && <path d="M12 12h40M12 22h26M12 30h32" strokeWidth={kind === 'heading' ? 2.5 : 1.5} />}
+      {kind === 'link' && <path d="M14 20h36M14 26h36" strokeWidth={1} />}
+      {kind === 'textarea' && <><rect x="8" y="6" width="48" height="28" rx="2" /><path d="M14 13h20M14 19h14" strokeWidth={1} /></>}
+      {kind === 'dropdown' && <><rect x="8" y="12" width="48" height="16" rx="2" /><path d="M44 18l4 4 4-4" strokeWidth={1} /></>}
+      {kind === 'checkbox' && <><rect x="14" y="13" width="14" height="14" rx="2" /><path d="M17 20l3 3 5-6M34 20h14" strokeWidth={1} /></>}
+      {kind === 'radio' && <><circle cx="21" cy="20" r="7" /><circle cx="21" cy="20" r="3" fill="currentColor" /><path d="M34 20h14" strokeWidth={1} /></>}
+      {kind === 'switch' && <><rect x="10" y="12" width="26" height="16" rx="8" /><circle cx="28" cy="20" r="4" fill="currentColor" /><path d="M42 20h12" strokeWidth={1} /></>}
+      {kind === 'avatar' && <><circle cx="32" cy="20" r="14" /><circle cx="32" cy="16" r="4" strokeWidth={1} /><path d="M24 29a8 6 0 0 1 16 0" strokeWidth={1} /></>}
+      {kind === 'navbar' && <><rect x="4" y="9" width="56" height="16" rx="1" /><path d="M10 17h12M32 17h8M44 17h8" strokeWidth={1} /></>}
+      {kind === 'divider' && <path d="M6 20h52" />}
+      {kind === 'card' && <><rect x="12" y="5" width="40" height="30" rx="3" /><path d="M18 13h16M18 20h28M18 26h20" strokeWidth={1} /></>}
+      {kind === 'wiretext' && <path d="M12 14h40M12 21h40M12 28h24" strokeWidth={1} />}
+      {kind === 'list' && <><path d="M14 11h4M14 20h4M14 29h4" strokeWidth={2.5} /><path d="M24 11h24M24 20h24M24 29h24" strokeWidth={1} /></>}
+      {kind === 'table' && <><rect x="8" y="6" width="48" height="28" rx="1" /><path d="M8 15h48M8 24h48M26 6v28M42 6v28" strokeWidth={1} /></>}
+      {kind === 'tabs' && <><path d="M8 28h48" /><path d="M10 28V16h14v12M30 20h8M44 20h8" strokeWidth={1} /></>}
+      {kind === 'alert' && <><rect x="8" y="10" width="48" height="20" rx="3" /><path d="M16 20h26" strokeWidth={1} /><circle cx="49" cy="20" r="2" /></>}
+      {kind === 'badge' && <><rect x="16" y="13" width="32" height="14" rx="7" /><path d="M24 20h16" strokeWidth={1} /></>}
+      {kind === 'progress' && <><rect x="8" y="16" width="48" height="8" rx="4" /><path d="M8 20h28" strokeWidth={4} /></>}
+      {kind === 'chart' && <><path d="M10 6v28h44" /><path d="M18 30V20M26 30V12M34 30V22M42 30V16" strokeWidth={3} /></>}
       {kind === 'box' && <rect x="10" y="8" width="44" height="24" rx="3" />}
     </svg>
   )
@@ -57,10 +80,10 @@ type Entry = { label: string; detail?: string; disabled?: boolean }
 const name = (label: string) => label.replace(/^Add /, '').replace(/^./, (c) => c.toUpperCase())
 
 // The headings, in the order they are shown.
-const CATEGORIES = ['Elements', 'Fragments', 'Annotations', 'Existing elements'] as const
+const CATEGORIES = ['Elements', ...WIRE_CATEGORIES, 'Fragments', 'Annotations', 'Existing elements'] as const
 
 const categoryOf = (item: Entry, group?: string): (typeof CATEGORIES)[number] =>
-  item.detail === 'Existing' ? 'Existing elements' : group === 'Fragment' ? 'Fragments' : /^(note|text)$/i.test(name(item.label)) ? 'Annotations' : 'Elements'
+  item.detail === 'Existing' ? 'Existing elements' : (WIRE_CATEGORIES as readonly string[]).includes(group ?? '') ? (group as (typeof CATEGORIES)[number]) : group === 'Fragment' ? 'Fragments' : /^(note|text)$/i.test(name(item.label)) ? 'Annotations' : 'Elements'
 
 // The buttons that choose the grid or the list, at the end of the heading of the Palette.
 export function PaletteViews() {

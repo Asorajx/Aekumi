@@ -1,4 +1,4 @@
-import { DIAGRAM_TYPES } from './schema'
+import { DIAGRAM_TYPES, isOwned } from './schema'
 import type { TemplateSource } from './template'
 
 
@@ -11,7 +11,7 @@ const count = (n: number, noun: string) => (n === 1 ? `1 ${noun}` : `${n} ${noun
 // What is in the project, in two short lines: how many of each, and how many diagrams of each kind. Notes are part of their diagram, so they are not counted
 // as elements.
 export function projectLines(s: TemplateSource): string[] {
-  const elements = s.elements.filter((e) => e.type !== 'note').length
+  const elements = s.elements.filter((e) => !isOwned(e)).length
   const kinds = DIAGRAM_TYPES.map((type) => [type, s.diagrams.filter((d) => d.type === type).length] as const).filter(([, n]) => n > 0)
   return [
     `${count(elements, 'element')}, ${count(s.relationships.length, 'relationship')}, ${count(s.diagrams.length, 'diagram')}`,
@@ -24,7 +24,7 @@ export function diagramLines(s: TemplateSource, diagramId: string): string[] {
   const d = s.diagrams.find((x) => x.id === diagramId)
   if (!d) return []
   const type = new Map(s.elements.map((e) => [e.id, e.type]))
-  const on = new Set(d.nodes.map((n) => n.elementId).filter((id) => type.get(id) !== 'note'))
+  const on = new Set(d.nodes.map((n) => n.elementId).filter((id) => type.get(id) !== 'note' && type.get(id) !== 'wire'))
   if (d.type === 'sequence') return [`${count(on.size, 'lifeline')}, ${count((d.messages ?? []).length, 'message')}`]
   const notes = d.nodes.filter((n) => type.get(n.elementId) === 'note').length
   const lines = s.relationships.filter((r) => on.has(r.from) && on.has(r.to)).length

@@ -2,6 +2,7 @@ import { onGrid, STEP } from './grid'
 import { formatAttribute, formatOperation } from './memberText'
 import { BOX_GAP, layoutBoxes } from './layout'
 import type { Direction, LayoutBox, LayoutEdge } from './layout'
+import { WIRE } from './wireKinds'
 import type { DiagramType, Element, ElementType, LineLook, RelationshipType } from './schema'
 
 
@@ -211,6 +212,8 @@ export function estimateBox(e: Element): { width: number; height: number } {
       const rows = (p.hideAttributes ? 0 : Math.max(1, attributes.length)) + (p.hideOperations ? 0 : Math.max(1, operations.length))
       return { width: wide([e.name, ...attributes, ...operations], 160, 520), height: 40 + (p.stereotype ? 16 : 0) + 20 * rows + 16 }
     }
+    case 'wire':
+      return { width: WIRE[e.properties.kind].width, height: WIRE[e.properties.kind].height }
     case 'actor':
       return { width: 54, height: 64 }
     case 'use_case':

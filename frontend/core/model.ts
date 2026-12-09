@@ -5,7 +5,10 @@ import { planSequence } from '../../shared/deriveSequence'
 import type { SuggestedClass } from '../../shared/derive'
 import { DIAGRAM_KINDS } from '../../shared/diagramKinds'
 import { LOOK_KEYS } from '../../shared/lineLooks'
-import { isNote, isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
+import { isNote, isOwned, isUseCaseType, USE_CASE_TYPES } from '../../shared/schema'
+import { DEVICES, WIRE } from '../../shared/wireKinds'
+import type { Device, WireKind } from '../../shared/wireKinds'
+import { descendants, parentFor } from '../../shared/wireframe'
 import { formatOperation, parseOperation } from '../modeling/attributeText'
 import { apartFrom, LOOP_FROM, LOOP_TO, sameCross } from '../modeling/loop'
 import { labelOf } from '../modeling/sequence'
@@ -14,7 +17,7 @@ import { moveFragment, newFragment, tidyFragment } from '../../shared/fragments'
 import { matchOperation } from '../../shared/operationMatch'
 import type { Box } from '../../shared/fragments'
 import { ROW, TOP } from '../../shared/sequenceRows'
-import type { ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, DiagramNode, Fragment, FragmentKind, Message, DiagramType, Element, LineLook, NoteStyle, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
+import type { WireProps, ArchType, Attribute, Bar, ClassProps, Diagram, DiagramLine, DiagramNode, Fragment, FragmentKind, Message, DiagramType, Element, LineLook, NoteStyle, Op, Operation, Relationship, RelationshipType, Snapshot, Status, Stereotype, Task, UseCaseType } from '../../shared/schema'
 import { emptyHistory, record, redoStep, undoStep } from './history'
 import { emptyModel, fromSnapshot, lineKey, reduce } from './reducer'
 import type { Model } from './reducer'
@@ -410,9 +413,9 @@ export function renameDiagram(id: string, name: string) {
 export function deleteDiagram(id: string) {
   const { nodes, ...diagram } = model.diagrams[id]
   const lines = Object.values(model.lines).filter((l) => l.diagramId === id)
-  const notes = nodes.map((n) => model.elements[n.elementId]).filter((e) => e && isNote(e))
+  const notes = nodes.map((n) => model.elements[n.elementId]).filter((e) => e && isOwned(e))
   run(
-    [...notes.map((e): Op => ({ t: 'elementDelete', id: e.id })), { t: 'diagramDelete', id }],
+    [...[...notes].reverse().map((e): Op => ({ t: 'elementDelete', id: e.id })), { t: 'diagramDelete', id }],
     [{ t: 'diagram', diagram }, ...notes.map((element): Op => ({ t: 'element', element })), ...nodes.map((n) => nodeOp(id, n)), ...lines.map((line): Op => ({ t: 'line', line }))],
   )
 }
@@ -470,6 +473,69 @@ export function addNote(diagramId: string, at?: Point, style: NoteStyle = 'note'
   return id
 }
 
+// Creates a part of a wireframe, with the size and the text a new one of its kind has, and places it. It is put inside the smallest container the
+// point is over, or inside the one it is given, and a screen is never inside anything.
+export function addPart(diagramId: string, kind: WireKind, at?: Point, parentId?: string | null) {
+  if (!canPlaceInDiagram(model.diagrams[diagramId].type, 'wire')) return ''
+  const id = uid()
+  const meta = WIRE[kind]
+  const node = nextNode(diagramId, id, at)
+  const inside = parentId !== undefined ? parentId : parentFor({ id, x: node.x, y: node.y, width: 0, height: 0 }, containerRects(diagramId), parentsOf())
+  const properties: WireProps = { kind, text: meta.text ?? '', ...(meta.items ? { items: [...meta.items] } : {}), ...(kind === 'screen' ? { device: 'desktop' as const } : {}) }
+  const element: Element = { id, type: 'wire', name: '', description: '', parentId: kind === 'screen' ? null : inside, properties }
+  run([{ t: 'element', element }, nodeOp(diagramId, { ...node, width: meta.width, height: meta.height })], [{ t: 'elementDelete', id }])
+  return id
+}
+
+const wireProps = (id: string) => {
+  const el = model.elements[id]
+  if (el?.type !== 'wire') throw new Error('Only a part of a wireframe has these properties')
+  return el.properties
+}
+
+// Changes what a part has. A property that is given as undefined is taken away. Nothing is written when nothing changes.
+export function setPart(id: string, patch: { [K in keyof WireProps]?: WireProps[K] | undefined }, coalesce = false) {
+  const props = wireProps(id)
+  const next = Object.fromEntries(Object.entries({ ...props, ...patch }).filter(([, v]) => v !== undefined)) as WireProps
+  if (JSON.stringify(next) !== JSON.stringify(props)) updateElement(id, { properties: next }, coalesce)
+}
+
+// Gives a screen the size of a device, with the device it is for, in one step.
+export function setDevice(diagramId: string, id: string, device: Device) {
+  const props = wireProps(id)
+  const was = model.diagrams[diagramId].nodes.find((n) => n.elementId === id)
+  if (!was || props.device === device) return
+  const before = model.elements[id]
+  run(
+    [{ t: 'element', element: { ...before, properties: { ...props, device } } as Element }, nodeOp(diagramId, { ...was, ...DEVICES[device] })],
+    [{ t: 'element', element: before }, nodeOp(diagramId, was)],
+  )
+}
+
+// The changes that draw a diagram's boxes in another order. A box that is put back goes on top, so everything from the first one that moves is put back.
+const reorderOps = (diagramId: string, from: DiagramNode[], to: DiagramNode[]): Op[] => {
+  const first = to.findIndex((n, i) => n.elementId !== from[i]?.elementId)
+  return first === -1 ? [] : to.slice(first).flatMap((n): Op[] => [{ t: 'nodeDelete', diagramId, elementId: n.elementId }, nodeOp(diagramId, n)])
+}
+
+// Draws a part above the parts that share its parent, or below them. What is inside it goes with it, and it stays above the part it is inside.
+export function orderPart(diagramId: string, id: string, where: 'front' | 'back') {
+  const nodes = model.diagrams[diagramId].nodes
+  const parents = parentsOf()
+  const subtree = new Set([id, ...descendants(parents, id)])
+  const moving = nodes.filter((n) => subtree.has(n.elementId))
+  const rest = nodes.filter((n) => !subtree.has(n.elementId))
+  const parent = parents[id]
+  // The block of the parent runs from the parent to the last part inside it, and a part with no parent has the whole diagram.
+  const block = parent ? new Set([parent, ...descendants(parents, parent)]) : null
+  const inBlock = rest.map((n, i) => (!block || block.has(n.elementId) ? i : -1)).filter((i) => i !== -1)
+  if (inBlock.length === 0) return
+  const at = where === 'front' ? inBlock[inBlock.length - 1] + 1 : parent ? inBlock[0] + 1 : 0
+  const next = [...rest.slice(0, at), ...moving, ...rest.slice(at)]
+  const forward = reorderOps(diagramId, nodes, next)
+  if (forward.length > 0) run(forward, reorderOps(diagramId, next, nodes))
+}
+
 const noteProps = (id: string) => {
   const el = model.elements[id]
   if (el?.type !== 'note') throw new Error('Only a note has text and a style')
@@ -509,7 +575,7 @@ export function pasteElements(fromDiagramId: string, ids: string[], diagramId: s
   const dy = at ? at.y - Math.min(...copied.map((id) => spot(id).y)) : shift
   copied.forEach((id) => {
     const original = findElement(id, kept)!
-    ops.push({ t: 'element', element: { ...structuredClone(original), id: newId.get(id)!, name: isNote(original) ? original.name : `${original.name} copy` } })
+    ops.push({ t: 'element', element: { ...structuredClone(original), id: newId.get(id)!, name: isOwned(original) ? original.name : `${original.name} copy`, parentId: original.parentId && newId.has(original.parentId) ? newId.get(original.parentId)! : null } as Element })
     ops.push(nodeOp(diagramId, { elementId: newId.get(id)!, x: spot(id).x + dx, y: spot(id).y + dy, width: spot(id).width, height: spot(id).height }))
   })
   Object.values(model.relationships)
@@ -533,15 +599,19 @@ export function pasteAsReference(fromDiagramId: string, ids: string[], diagramId
   const diagram = model.diagrams[diagramId]
   const source = { nodes: spots ?? model.diagrams[fromDiagramId]?.nodes ?? [] }
   const fits = (id: string) => canPlaceInDiagram(diagram.type, findElement(id, kept)!.type)
-  const noted = ids.filter((id) => findElement(id, kept) && isNote(findElement(id, kept)!) && fits(id))
-  const placed = ids.filter((id) => model.elements[id] && !isNote(model.elements[id]) && fits(id) && !diagram.nodes.some((n) => n.elementId === id))
+  const noted = ids.filter((id) => findElement(id, kept) && isOwned(findElement(id, kept)!) && fits(id))
+  const placed = ids.filter((id) => model.elements[id] && !isOwned(model.elements[id]) && fits(id) && !diagram.nodes.some((n) => n.elementId === id))
   if (placed.length + noted.length === 0) return []
   const spot = (id: string): DiagramNode => source?.nodes.find((n) => n.elementId === id) ?? { elementId: id, x: 60, y: 60 }
   const all = [...placed, ...noted]
   const dx = at ? at.x - Math.min(...all.map((id) => spot(id).x)) : shift
   const dy = at ? at.y - Math.min(...all.map((id) => spot(id).y)) : shift
   const ops: Op[] = placed.map((id) => nodeOp(diagramId, { ...spot(id), x: spot(id).x + dx, y: spot(id).y + dy }))
-  const copies = noted.map((id) => ({ ...structuredClone(findElement(id, kept)!), id: uid() }))
+  const fresh = new Map(noted.map((id) => [id, uid()]))
+  const copies = noted.map((id) => {
+    const original = findElement(id, kept)!
+    return { ...structuredClone(original), id: fresh.get(id)!, parentId: original.parentId && fresh.has(original.parentId) ? fresh.get(original.parentId)! : null } as Element
+  })
   copies.forEach((copy, i) => ops.push({ t: 'element', element: copy }, nodeOp(diagramId, { ...spot(noted[i]), elementId: copy.id, x: spot(noted[i]).x + dx, y: spot(noted[i]).y + dy })))
   for (const r of Object.values(model.relationships)) {
     const look = model.lines[lineKey(fromDiagramId, r.id)]
@@ -565,18 +635,82 @@ export function placeElement(diagramId: string, elementId: string, at?: Point) {
 
 // Layout only: never touches the element. Nodes moved together are one undo step.
 // Moves made one after the other with the same key, such as holding an arrow key, are one undo step.
+// The parts of each wireframe, by the part they are inside.
+const parentsOf = (): Record<string, string | null> => Object.fromEntries(Object.values(model.elements).filter((e) => e.type === 'wire').map((e) => [e.id, e.parentId]))
+
+// The moves of the parts inside the ones that move, by the distance the part they are inside moved.
+function carriedMoves(diagramId: string, picked: DiagramNode[], all: DiagramNode[]): DiagramNode[] {
+  const nodes = model.diagrams[diagramId].nodes
+  const given = new Set(all.map((m) => m.elementId))
+  const found = new Map<string, DiagramNode>()
+  for (const m of picked) {
+    const was = nodes.find((n) => n.elementId === m.elementId)!
+    for (const id of descendants(parentsOf(), m.elementId)) {
+      const node = nodes.find((n) => n.elementId === id)
+      if (node && !given.has(id) && !found.has(id)) found.set(id, { ...node, x: node.x + m.x - was.x, y: node.y + m.y - was.y })
+    }
+  }
+  return [...found.values()]
+}
+
+// The boxes on a wireframe that can hold other parts, where they are or where they are put.
+const containerRects = (diagramId: string, place: (n: DiagramNode) => DiagramNode = (n) => n) =>
+  model.diagrams[diagramId].nodes.flatMap((n) => {
+    const e = model.elements[n.elementId]
+    const p = place(n)
+    return e?.type === 'wire' && WIRE[e.properties.kind].container ? [{ id: e.id, x: p.x, y: p.y, width: p.width ?? 0, height: p.height ?? 0 }] : []
+  })
+
+// A part that was moved is inside the smallest container its middle is over, and that container is its parent. Parts that go with another one
+// keep their parent. A part that is put inside a container is drawn over it, so it and the parts inside it go to the top, in their order.
+function reparent(diagramId: string, picked: DiagramNode[], moved: DiagramNode[]): { forward: Op[]; inverse: Op[] } {
+  const nodes = model.diagrams[diagramId].nodes
+  // A move gives a place only, so the size stays what it was.
+  const place = (n: DiagramNode) => {
+    const m = moved.find((x) => x.elementId === n.elementId)
+    return m ? { ...n, x: m.x, y: m.y } : n
+  }
+  const containers = containerRects(diagramId, place)
+  const parents = parentsOf()
+  const forward: Op[] = []
+  const inverse: Op[] = []
+  const toTop: DiagramNode[] = []
+  const carriedIds = new Set(moved.filter((m) => !picked.some((p) => p.elementId === m.elementId)).map((m) => m.elementId))
+  for (const m of picked) {
+    const e = model.elements[m.elementId]
+    if (e?.type !== 'wire' || carriedIds.has(e.id) || picked.some((p) => p.elementId !== e.id && descendants(parents, p.elementId).includes(e.id))) continue
+    const at = place(nodes.find((n) => n.elementId === e.id)!)
+    const middle = { id: e.id, x: at.x + (at.width ?? 0) / 2, y: at.y + (at.height ?? 0) / 2, width: 0, height: 0 }
+    const parentId = parentFor(middle, containers, parents)
+    if (parentId === e.parentId) continue
+    forward.push({ t: 'element', element: { ...e, parentId } })
+    inverse.push({ t: 'element', element: e })
+    toTop.push(...nodes.filter((n) => n.elementId === e.id || descendants(parents, e.id).includes(n.elementId)))
+  }
+  if (toTop.length === 0) return { forward, inverse }
+  const order = nodes.filter((n) => toTop.some((t) => t.elementId === n.elementId))
+  forward.push(...order.flatMap((n): Op[] => [{ t: 'nodeDelete', diagramId, elementId: n.elementId }, nodeOp(diagramId, place(n))]))
+  inverse.push(...restoreNodes(diagramId, nodes, order))
+  return { forward, inverse }
+}
+
 export function moveNodes(diagramId: string, moves: DiagramNode[], ends: Record<string, Pick<LineLook, 'drawnFrom' | 'drawnTo'>> = {}, key?: string) {
   const nodes = model.diagrams[diagramId].nodes
   // Nodes that are not here or did not actually move are skipped, so a drag reported twice is one step.
-  const moved = moves.filter((m) => nodes.some((n) => n.elementId === m.elementId && (n.x !== m.x || n.y !== m.y)))
-  if (moved.length === 0) return
+  const picked = moves.filter((m) => nodes.some((n) => n.elementId === m.elementId && (n.x !== m.x || n.y !== m.y)))
+  if (picked.length === 0) return
   // Only the position changes, so a box keeps the size it was given.
   const before = (m: DiagramNode) => nodes.find((n) => n.elementId === m.elementId)!
+  const wireframe = model.diagrams[diagramId].type === 'wireframe'
+  // On a wireframe the parts inside a part that moves go with it, by the same distance, unless they were given a move of their own.
+  const carried = wireframe ? carriedMoves(diagramId, picked, moves) : []
+  const moved = [...picked, ...carried]
+  const reparented = wireframe ? reparent(diagramId, picked, moved) : { forward: [], inverse: [] }
   // The lines on the boxes keep the crosses they were drawn to, unless they were given others to choose from.
   const changed = Object.keys(ends).filter((id) => model.relationships[id]).map((id) => lineChange(diagramId, id, ends[id]))
   run(
-    [...moved.map((m) => nodeOp(diagramId, { ...before(m), x: m.x, y: m.y })), ...changed.map((c) => c.op)],
-    [...moved.map((m) => nodeOp(diagramId, before(m))), ...changed.map((c) => c.back)],
+    [...moved.map((m) => nodeOp(diagramId, { ...before(m), x: m.x, y: m.y })), ...reparented.forward, ...changed.map((c) => c.op)],
+    [...moved.map((m) => nodeOp(diagramId, before(m))), ...reparented.inverse, ...changed.map((c) => c.back)],
     key && `${key}:${diagramId}`,
   )
 }
@@ -663,7 +797,9 @@ function detach(diagram: Diagram, elementId: string): Omit<Diagram, 'nodes'> | n
 // deleted for good, from every diagram. Everything is one undo step.
 export function removeElementsFromDiagram(diagramId: string, elementIds: string[], relationshipIds: string[] = []) {
   const { nodes, ...diagram } = model.diagrams[diagramId]
-  const gone = nodes.filter((n) => elementIds.includes(n.elementId))
+  // A part of a wireframe takes the parts inside it away with it.
+  const withParts = [...new Set([...elementIds, ...elementIds.flatMap((id) => (model.elements[id]?.type === 'wire' ? descendants(parentsOf(), id) : []))])]
+  const gone = nodes.filter((n) => withParts.includes(n.elementId))
   const lines = relationshipIds.map((id) => model.relationships[id]).filter(Boolean)
   if (gone.length === 0 && lines.length === 0) return
   // The messages and bars of a lifeline that is taken off a sequence diagram stay where they were, joined to nothing.
@@ -678,11 +814,11 @@ export function removeElementsFromDiagram(diagramId: string, elementIds: string[
   }
   const { nodes: _nodes, ...detached } = working
   // A note belongs to this diagram alone, so taking it off deletes it, and undo brings the element back before its place.
-  const notes = gone.map((n) => model.elements[n.elementId]).filter((e) => e && isNote(e))
+  const notes = gone.map((n) => model.elements[n.elementId]).filter((e) => e && isOwned(e))
   const isNoteNode = (n: DiagramNode) => notes.some((e) => e.id === n.elementId)
   run(
     [
-      ...gone.map((n): Op => (isNoteNode(n) ? { t: 'elementDelete', id: n.elementId } : { t: 'nodeDelete', diagramId, elementId: n.elementId })),
+      ...[...gone].reverse().map((n): Op => (isNoteNode(n) ? { t: 'elementDelete', id: n.elementId } : { t: 'nodeDelete', diagramId, elementId: n.elementId })),
       ...lines.map((r): Op => ({ t: 'relationshipDelete', id: r.id })),
       ...(changed ? [{ t: 'diagram' as const, diagram: detached }] : []),
     ],

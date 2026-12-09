@@ -1,4 +1,5 @@
 import { allowedRelationshipTypes, canPlaceInDiagram, refusal } from './relationshipRules'
+import { isOwned } from './schema'
 import type { Element } from './schema'
 import type { Problem, Template, TemplateElement, TemplateSource } from './template'
 
@@ -20,7 +21,7 @@ export function referencesOf(template: Template, state: TemplateSource): (refere
   template.elements.forEach((e, i) => {
     if (e.key !== undefined && !byKey.has(e.key)) byKey.set(e.key, i)
   })
-  const existing = new Map(state.elements.filter((e) => e.type !== 'note').map((e) => [e.id, e]))
+  const existing = new Map(state.elements.filter((e) => !isOwned(e)).map((e) => [e.id, e]))
   return (reference) => {
     const index = byKey.get(reference)
     const found = existing.get(reference)
@@ -71,7 +72,7 @@ export function checkTemplate(template: Template, state: TemplateSource): { prob
     if (e.id !== undefined) {
       useId(`${at}.id`, e.id, 'element')
       known = elementsById.get(e.id)
-      if (!known || known.type === 'note') gone(`${at}.id`, e.name, e.id, known ? 'element (it is a note, which belongs to its diagram)' : 'element')
+      if (!known || isOwned(known)) gone(`${at}.id`, e.name, e.id, known ? 'element (it is a note, which belongs to its diagram)' : 'element')
       else if (known.type !== e.type) problem(`${at}.id`, `${e.name} has the id of ${known.name}, which is a ${known.type.replace('_', ' ')}, not a ${e.type.replace('_', ' ')}. The kind of an element cannot be changed.`)
     }
     if (e.type === 'class') {
