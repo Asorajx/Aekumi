@@ -158,16 +158,28 @@ textarea {
   padding: 5px var(--space-3);
   border: 1px solid var(--control-edge);
   border-radius: var(--radius-control);
-  background: var(--surface);
-  transition: border-color var(--transition), box-shadow var(--transition);
+  background: var(--surface-raised);
+  transition: border-color var(--transition), box-shadow var(--transition), background-color var(--transition);
 }
 
+/* A field at rest is a filled box. While it is being edited it goes plain with a ring, and a field that cannot be edited has no fill. */
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   border-color: var(--focus);
+  background: var(--surface);
   box-shadow: 0 0 0 1px var(--focus);
   outline: 0;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled,
+input:read-only:not([type="checkbox"]):not([type="radio"]) {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: default;
 }
 
 textarea {
