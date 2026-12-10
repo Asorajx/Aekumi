@@ -93,3 +93,5 @@ If PowerShell blocks npm, use `npm.cmd` instead of `npm`.
 User manual: [USER_MANUAL.md](docs/USER_MANUAL.md)
 
 Testing: [TESTING.md](tests/TESTING.md)
+
+Full project report: [P07-aekumi.md](docs/P07-aekumi.md)
