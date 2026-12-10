@@ -436,6 +436,15 @@ section('core', ['quick'], async () => {
   const inProgress = page.getByRole('region', { name: 'In Progress' })
   await inProgress.getByRole('button', { name: /Build checkout/ }).waitFor()
 
+  // A card dropped on the top half of another goes above it, in the same column.
+  await page.getByRole('button', { name: 'Add task to In Progress' }).click()
+  await page.getByLabel('Title').fill('Pay')
+  const titles = () => inProgress.locator('.card-title').allInnerTexts()
+  await eventually(async () => (await titles()).join() === 'Build checkout,Pay', 'a new task should go at the end of its column')
+  await inProgress.locator('.card', { hasText: 'Pay' }).dragTo(inProgress.locator('.card', { hasText: 'Build checkout' }), { targetPosition: { x: 20, y: 4 } })
+  await eventually(async () => (await titles()).join() === 'Pay,Build checkout', 'a card dropped on the top of another should go above it')
+  assert.equal(await page.locator('.card-drop').count(), 0, 'the drop line should go away after the drop')
+
   // From the model side, the element lists its task and opens it.
   await sidebar.getByRole('button', { name: 'Order', exact: true }).first().click()
   await page.locator('.class-node').click({ button: 'right' })
@@ -2837,12 +2846,19 @@ section('canvas', [], async () => {
   await page.locator('.sidebar li.tree-child .row-main').last().click()
   await eventually(async () => (await page.locator('.sidebar .branch.trace[data-trace="end"]').count()) === 1, 'the line should be traced to the element that is picked')
   assert.equal(await page.locator('.sidebar li.tree-child.active').count(), 1)
+  // The view the diagram is left at is kept for the next time the project is opened.
+  const zoomBefore = await viewStyle()
+  await page.keyboard.press('Control+-')
+  await eventually(async () => (await viewStyle()) !== zoomBefore, 'Ctrl+- should zoom out')
+  await page.waitForTimeout(400)
+  const viewLeftAt = await viewStyle()
   await app.close()
 
-  // The width is remembered.
+  // The width is remembered, and so is the view.
   await launchCanvas()
   await page.locator('.sidebar').waitFor()
   await eventually(async () => (await sidebarWidth()) === 232, 'the width should be remembered')
+  await eventually(async () => (await viewStyle()) === viewLeftAt, 'the diagram should open at the view it was left at')
   await page.locator('[data-dock="right"]').waitFor()
   assert.equal(Math.round((await page.locator('[data-dock="right"]').boundingBox()).width), 232, 'the width of the panel should be remembered')
   // The properties panel was left open, so it is open again. The View menu closes it.
@@ -3199,6 +3215,16 @@ section('wireframe', [], async () => {
   await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === 0, 'deleting the screen should delete the parts inside it')
   await menuClick('undo')
   await eventually(async () => (await page.locator('.react-flow__node-wire').count()) === kinds.length, 'one Undo should bring every part back')
+
+  // The Palette lists the patterns under a heading of their own, each with a drawing of what it adds.
+  {
+    const panelsOpen = (await page.locator('.palette').count()) > 0
+    if (!panelsOpen) await page.getByRole('button', { name: 'Right panels', exact: true }).click()
+    await page.locator('.palette').waitFor()
+    assert.ok((await page.locator('.palette .section-label').allInnerTexts()).includes('PATTERNS'), 'the patterns should have their own heading')
+    assert.ok((await page.locator('.palette-item', { hasText: 'Login form' }).locator('svg rect').count()) > 1, 'a pattern should have a drawing of its own')
+    if (!panelsOpen) await page.getByRole('button', { name: 'Right panels', exact: true }).click()
+  }
 
   // A pattern is a group of parts added in one step, and a part that holds others can lay them out again.
   await page.getByRole('button', { name: 'Add', exact: true }).click()

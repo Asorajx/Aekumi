@@ -51,6 +51,14 @@
   border-color: var(--text-faint);
 }
 
+/* Where a dragged card will go. */
+.card-drop {
+  height: 2px;
+  margin: -5px 0;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
 .card.selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);

@@ -1181,9 +1181,19 @@ export function updateTask(id: string, patch: Partial<Task>, coalesce = false) {
   run([{ t: 'task', task: { ...before, ...patch } }], [{ t: 'task', task: before }], coalesce ? `task:${id}` : undefined)
 }
 
-// Moving to a column puts the task at the end of it.
-export function moveTask(id: string, status: Status) {
-  if (model.tasks[id]?.status !== status) updateTask(id, { status, position: nextPosition() })
+// Moving puts the task before another task of the column, or at the end of it when there is none. A task dropped where it
+// already is changes nothing.
+export function moveTask(id: string, status: Status, beforeId: string | null = null) {
+  const task = model.tasks[id]
+  if (!task) return
+  const column = Object.values(model.tasks).filter((t) => t.status === status && t.id !== id).sort((a, b) => a.position - b.position)
+  const found = beforeId ? column.findIndex((t) => t.id === beforeId) : -1
+  const at = found < 0 ? column.length : found
+  const previous = column[at - 1]?.position
+  const next = column[at]?.position
+  if (task.status === status && (previous === undefined || previous < task.position) && (next === undefined || task.position < next)) return
+  const position = previous === undefined ? (next === undefined ? nextPosition() : next - 1) : next === undefined ? previous + 1 : (previous + next) / 2
+  updateTask(id, { status, position })
 }
 
 export function deleteTask(id: string) {

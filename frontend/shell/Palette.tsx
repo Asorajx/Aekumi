@@ -16,6 +16,7 @@ const KINDS: [RegExp, string][] = [
   [/^actor$/, 'actor'], [/^use case$/, 'usecase'], [/boundary$/, 'boundary'], [/^system$/, 'system'], [/^container$/, 'container'],
   [/^component$/, 'component'], [/^external system$/, 'external'], [/^datastore$/, 'datastore'], [/^screen$/, 'screen'],
   [/^heading$/, 'heading'], [/^link$/, 'link'], [/^button$/, 'button'], [/^input$/, 'input'], [/^textarea$/, 'textarea'], [/^dropdown$/, 'dropdown'], [/^checkbox$/, 'checkbox'], [/^radio$/, 'radio'], [/^switch$/, 'switch'], [/^image$/, 'image'], [/^avatar$/, 'avatar'], [/^navbar$/, 'navbar'], [/^divider$/, 'divider'], [/^note$/, 'note'], [/^text$/, 'text'], [/^activation bar$/, 'bar'], [/^(alt|loop|opt)$/, 'fragment'], [/^(card|modal)$/, 'card'], [/^text$/, 'wiretext'], [/^(list|menu)$/, 'list'], [/^table$/, 'table'], [/^(tabs|stepper)$/, 'tabs'], [/^alert$/, 'alert'], [/^badge$/, 'badge'], [/^progress$/, 'progress'], [/^chart$/, 'chart'],
+  [/^login form$/, 'login'], [/^contact form$/, 'contact'], [/^page header$/, 'header'], [/^table with actions$/, 'table-actions'],
 ]
 
 // The faint fill of the heading of a box, as the boxes of a diagram have.
@@ -64,6 +65,10 @@ function Preview({ name }: { name: string }) {
       {kind === 'badge' && <><rect x="16" y="13" width="32" height="14" rx="7" /><path d="M24 20h16" strokeWidth={1} /></>}
       {kind === 'progress' && <><rect x="8" y="16" width="48" height="8" rx="4" /><path d="M8 20h28" strokeWidth={4} /></>}
       {kind === 'chart' && <><path d="M10 6v28h44" /><path d="M18 30V20M26 30V12M34 30V22M42 30V16" strokeWidth={3} /></>}
+      {kind === 'login' && <><rect x="14" y="3" width="36" height="34" rx="2" /><rect x="19" y="9" width="26" height="6" rx="1" strokeWidth={1} /><rect x="19" y="18" width="26" height="6" rx="1" strokeWidth={1} /><rect x="25" y="28" width="14" height="5" rx="2.5" strokeWidth={1} /></>}
+      {kind === 'contact' && <><rect x="14" y="3" width="36" height="34" rx="2" /><rect x="19" y="7" width="26" height="5" rx="1" strokeWidth={1} /><rect x="19" y="14" width="26" height="11" rx="1" strokeWidth={1} /><rect x="25" y="28" width="14" height="5" rx="2.5" strokeWidth={1} /></>}
+      {kind === 'header' && <><rect x="4" y="6" width="56" height="10" rx="1" /><path d="M8 11h10M36 11h6M46 11h8" strokeWidth={1} /><path d="M8 24h28" strokeWidth={2.5} /><path d="M8 31h40" strokeWidth={1} /></>}
+      {kind === 'table-actions' && <><rect x="40" y="4" width="16" height="6" rx="3" strokeWidth={1} /><rect x="8" y="13" width="48" height="23" rx="1" /><path d="M8 20h48M8 28h48M26 13v23M42 13v23" strokeWidth={1} /></>}
       {kind === 'box' && <rect x="10" y="8" width="44" height="24" rx="3" />}
     </svg>
   )
@@ -80,10 +85,10 @@ type Entry = { label: string; detail?: string; disabled?: boolean }
 const name = (label: string) => label.replace(/^Add /, '').replace(/^./, (c) => c.toUpperCase())
 
 // The headings, in the order they are shown.
-const CATEGORIES = ['Elements', ...WIRE_CATEGORIES, 'Fragments', 'Annotations', 'Existing elements'] as const
+const CATEGORIES = ['Elements', ...WIRE_CATEGORIES, 'Patterns', 'Fragments', 'Annotations', 'Existing elements'] as const
 
 const categoryOf = (item: Entry, group?: string): (typeof CATEGORIES)[number] =>
-  item.detail === 'Existing' ? 'Existing elements' : (WIRE_CATEGORIES as readonly string[]).includes(group ?? '') ? (group as (typeof CATEGORIES)[number]) : group === 'Fragment' ? 'Fragments' : /^(note|text)$/i.test(name(item.label)) ? 'Annotations' : 'Elements'
+  item.detail === 'Existing' ? 'Existing elements' : (WIRE_CATEGORIES as readonly string[]).includes(group ?? '') ? (group as (typeof CATEGORIES)[number]) : group === 'Fragment' ? 'Fragments' : group === 'Pattern' ? 'Patterns' : /^(note|text)$/i.test(name(item.label)) ? 'Annotations' : 'Elements'
 
 // The buttons that choose the grid or the list, at the end of the heading of the Palette.
 export function PaletteViews() {

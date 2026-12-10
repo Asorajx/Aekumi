@@ -253,6 +253,32 @@ describe('store actions', () => {
     expect(getModel().tasks.t1).toEqual(snapshot.tasks[0])
   })
 
+  it('puts a task before another one in a column, or at the end, and can be undone', () => {
+    const order = (status: string) => Object.values(getModel().tasks).filter((t) => t.status === status).sort((a, b) => a.position - b.position).map((t) => t.id)
+    const a = addTask('ready')
+    const b = addTask('ready')
+    const c = addTask('ready')
+    moveTask(c, 'ready', a)
+    expect(order('ready')).toEqual([c, a, b])
+    moveTask(c, 'ready', b)
+    expect(order('ready')).toEqual([a, c, b])
+    moveTask(a, 'ready', null)
+    expect(order('ready')).toEqual([c, b, a])
+    moveTask('t1', 'ready', b)
+    expect(order('ready')).toEqual([c, 't1', b, a])
+    undo()
+    expect(order('ready')).toEqual([c, b, a])
+  })
+
+  it('changes nothing when a task is dropped where it already is', () => {
+    const a = addTask('ready')
+    const b = addTask('ready')
+    const steps = write.mock.calls.length
+    moveTask(a, 'ready', b)
+    moveTask(b, 'ready', null)
+    expect(write.mock.calls.length).toBe(steps)
+  })
+
   it('sends the forward ops to storage for a change, and the inverse ops for an undo', async () => {
     deleteElement('a')
     expect(write).toHaveBeenLastCalledWith([{ t: 'elementDelete', id: 'a' }])

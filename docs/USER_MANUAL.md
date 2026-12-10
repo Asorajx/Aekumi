@@ -181,7 +181,7 @@ A wireframe shows what each screen of an app has and what each part does, and no
   - Exported diagrams are always in the standard light colours.
 - Rest the pointer on a button that has only a picture, such as Undo, and a small tooltip names it, with its shortcut where it has one. It also appears when you move to the button with the keyboard, and shows the description of a box. A row in the sidebar says what it is and its whole name, such as Class: Customer. **Escape** puts it away.
 - **Grid** and **Snap to grid** are in the View menu. Snap makes elements line up with a fine grid of 10 units as you move them. With Snap off, elements still move in steps of 10 from where they started, so dragging is never smooth or floating. Every place and size that is saved, including new, pasted and arranged boxes and the bends of lines, is a multiple of 10, whatever the zoom and whether or not the grid is shown.
-- The View menu also has **Zoom in** (Ctrl+=), **Zoom out** (Ctrl+-), **Actual size** (Ctrl+0), **Fit to window** (Ctrl+1) and **Zoom to selection** (Ctrl+2), in every kind of diagram. Zoom to selection with nothing picked fits the whole diagram, as Fit to window does. The zoom goes from 20% to 200%, so a diagram too large for the window stops fitting at 20%. The wheel zooms around the pointer. Each diagram remembers where you were looking, so coming back to it from another diagram shows the same view, until the app is closed.
+- The View menu also has **Zoom in** (Ctrl+=), **Zoom out** (Ctrl+-), **Actual size** (Ctrl+0), **Fit to window** (Ctrl+1) and **Zoom to selection** (Ctrl+2), in every kind of diagram. Zoom to selection with nothing picked fits the whole diagram, as Fit to window does. The zoom goes from 20% to 200%, so a diagram too large for the window stops fitting at 20%. The wheel zooms around the pointer. Each diagram remembers where you were looking, so coming back to it from another diagram shows the same view, until the app is closed. Each diagram opens at the place and zoom it was left at, also after Aekumi was closed. This is kept on your computer, not in the project file.
 
 The canvas is an A4 page. It grows by whole pages when an element is moved past its edge.
 
@@ -191,7 +191,7 @@ The canvas is an A4 page. It grows by whole pages when an element is moved past 
 Switch to **Board** to plan the work. Tasks move from **Backlog** to **Ready**, **In Progress**, **Review** and **Done**.
 
 - **+** at the top of a column adds a task to it.
-- Drag a card to another column, or change its **Status** in the task panel.
+- Drag a card to another column, or change its **Status** in the task panel. A line shows where it will go: drop it on the top half of a card to put it above that card, or on the bottom half to put it below. Drag a card up or down in its own column to change the order.
 - Select a card to edit its title and description.
 - **Link element** ties the task to a class or building block. Linked elements show on the card.
 - Click a linked element, on the card or in the task panel, to go to the model: the diagram that has it opens with the element picked and in view. From an element in the model, **Show usages** lists its tasks and opens them on the board.
