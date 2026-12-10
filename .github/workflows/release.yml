@@ -31,7 +31,12 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Package and publish
-        run: npx electron-builder --win --publish always
+      - name: Package
+        run: npx electron-builder --win --publish never
+
+      # One upload makes one draft. Publishing from electron-builder sends the files at the same time and can split them over two drafts.
+      - name: Upload to a draft release
+        shell: bash
+        run: gh release create "${{ github.ref_name }}" --draft --title "${GITHUB_REF_NAME#v}" release/*.exe release/*.blockmap release/latest.yml
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
