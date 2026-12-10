@@ -416,7 +416,7 @@ export function ArchNode({ data, selected }: NodeProps) {
   }
 
   return (
-    <div ref={box} data-tip={el.description || undefined} aria-description={el.description || undefined} className={`arch-node${el.type === 'datastore' ? ' datastore' : ''}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
+    <div ref={box} data-tip={el.description || undefined} aria-description={el.description || undefined} className={`arch-node${el.type === 'datastore' || el.type === 'external_system' ? ` ${el.type}` : ''}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
       <Anchors />
       <Resizer visible={selected} onResize={onResize} content={box} />
       {el.type === 'datastore' && <span className="datastore-lid" aria-hidden="true" />}

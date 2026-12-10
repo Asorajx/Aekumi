@@ -540,6 +540,11 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
   text-align: center;
 }
 
+/* An external system has a dashed outline, as in the Palette. */
+.arch-node.external_system {
+  border-style: dashed;
+}
+
 /* A datastore is a cylinder: its box is rounded at the top and bottom, and the rim of its lid is drawn across the top. */
 .arch-node.datastore {
   position: relative;

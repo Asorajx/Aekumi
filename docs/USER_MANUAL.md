@@ -80,7 +80,7 @@ Use the **+** next to **Diagrams** to add a **Class diagram**, an **Architecture
 
 ### Architecture diagram
 
-- **Add** offers System, Container, Component, External system, Datastore and Screen. A datastore is drawn as a cylinder. Double-click its name to rename it. Select it and double-click the technology line to note what it is built with, such as React or PostgreSQL. Right-click empty space to add one at that spot.
+- **Add** offers System, Container, Component, External system, Datastore and Screen. An external system has a dashed outline, and a datastore is drawn as a cylinder. Double-click its name to rename it. Select it and double-click the technology line to note what it is built with, such as React or PostgreSQL. Right-click empty space to add one at that spot.
 - Connect elements the same way as classes, with the arrows, crosses and Ctrl. The connection means "uses".
 - Some connections are not allowed, so they will not snap into place: a datastore or external system cannot use anything, and nothing can use a screen.
 
