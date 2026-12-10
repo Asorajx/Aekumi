@@ -1,97 +1,51 @@
+<img src="assets/icons/aekumi-symbol.svg" alt="" width="64">
+
 # Aekumi
 
-**Download:** get the latest installer from the [Releases page](https://github.com/Asorajx/Aekumi/releases).
+[![Release](https://img.shields.io/github/v/release/Asorajx/Aekumi)](https://github.com/Asorajx/Aekumi/releases/latest)
+[![CI](https://github.com/Asorajx/Aekumi/actions/workflows/ci.yml/badge.svg)](https://github.com/Asorajx/Aekumi/actions/workflows/ci.yml)
 
-Aekumi is a desktop app for designing software systems and planning the work to build them. It brings diagrams and a Scrumban board together on one shared model, so you define a system once and reuse it everywhere.
+Aekumi is a desktop app for designing software systems and planning the work to build them. It brings diagrams and a Scrumban board together on one shared model, so each part of a system is defined once and every diagram that shows it stays in step.
 
 Each project is stored in a single file on your computer.
 
-## Overview
-
-Aekumi has two views of one project. In Model, you draw class, architecture, use case, sequence and wireframe diagrams. Each element, such as a class, a container or an actor, is defined once in the project and can appear on any diagram that suits it. In Board, you plan work on a Scrumban board with the columns Backlog, Ready, In Progress, Review and Done, and link each task to the elements it builds.
-
-The board works on its own, so a project does not need any diagrams.
-
-## Goals
-
-- Define each element once and reuse it on every diagram
-- Keep the design and the planned work together
-- Keep each project in a single file on the user's computer
-- Make editing quick, directly on the diagram
-- Keep the interface small and familiar
+![A class diagram open in Aekumi](docs/images/aekumi.png)
 
 ## Features
 
-- Desktop application for Windows
-- Class, architecture, use case, sequence and wireframe diagrams
-- Elements shared between diagrams
-- Connections that snap to anchor points, with rules for which elements can be linked
-- Names and attributes edited directly on the diagram
-- Copy and paste for elements and the connections between them
-- A page that grows with the diagram, with an optional grid and snap to grid
-- Automatic arrangement of a diagram or of the boxes picked
-- Wireframes made of screens and parts, with events between screens and a full screen present mode
-- A tree of diagrams and their elements, with search
-- Scrumban board with tasks linked to diagram elements
-- Undo and redo for every change
-- Save, Save as and a list of recent projects
-- Templates: the project, a diagram or an element as text that can be copied, changed and pasted back, with a guide to give to an AI
-- Export of a diagram as PNG, JPEG or SVG
-- Light and dark modes with a choice of colours
+- Class, architecture, use case, sequence and wireframe diagrams on one shared model
+- A Scrumban board with tasks linked to the elements they build
+- Editing directly on the diagram, with automatic arrangement and undo for every change
+- Templates that turn a project into text for editing by hand or with an AI
+- Export of diagrams as PNG, JPEG or SVG
+- Crash recovery and automatic updates
 
-## Technology Stack
+## Download
 
-| Technology | Purpose |
-| --- | --- |
-| Electron | Desktop window and installer |
-| React | Application interface |
-| TypeScript | Logic and type safety |
-| CSS | Styling and design tokens |
-| Vite | Development server and production build |
-| React Flow | Diagram canvas |
-| SQLite | Project file storage |
-| Zod | Checking that stored data has the right shape |
-| Vitest, Playwright | Unit tests and the end-to-end test |
-| electron-builder | Windows installer |
+Aekumi runs on Windows 10 and 11 (64-bit).
 
-## Getting started
+1. Download `Aekumi-Setup-<version>.exe` from the [latest release](https://github.com/Asorajx/Aekumi/releases/latest).
+2. Run it and choose where to install.
+3. New versions download by themselves. Restart the app when Settings shows **Restart to update**.
 
-To run Aekumi locally, clone or download the repository and follow the steps below.
+## Running from source
 
-You'll need Node.js 24 and npm. Nothing else needs installing, because Electron and the database module come prebuilt. Open a terminal in the project folder.
-
-Install the dependencies:
+You'll need Node.js 24 and npm. Open a terminal in the project folder, then install the dependencies and start the app:
 
 ```bash
 npm install
-```
-
-Start the desktop application:
-
-```bash
 npm run dev
 ```
 
-Other useful commands:
-
-```bash
-npm run dev:web   # run only the interface in a browser, with sample data
-npm run build     # type-check and build
-npm test          # unit tests, then the end-to-end test
-npm run test:unit # unit tests only
-npm run pack      # build an unpacked app to try
-npm run dist      # build the Windows installer
-npm run licences:generate  # rewrite the third-party licence notices
-```
-
-Run `npm run licences:generate` when a package that ships with the app is added, removed or updated, then commit `assets/licenses/THIRD_PARTY_LICENSES.txt`. The unit tests fail when the file is out of date.
-
-If PowerShell blocks npm, use `npm.cmd` instead of `npm`.
+Aekumi is built with Electron, React, TypeScript, React Flow and SQLite.
 
 ## Documentation
 
-User manual: [USER_MANUAL.md](docs/USER_MANUAL.md)
+- [User manual](docs/USER_MANUAL.md)
+- [Development](docs/DEVELOPMENT.md)
+- [Testing](tests/TESTING.md)
+- [Project report](docs/P07-aekumi.md)
 
-Testing: [TESTING.md](tests/TESTING.md)
+## Feedback
 
-Full project report: [P07-aekumi.md](docs/P07-aekumi.md)
+Report a bug or suggest a feature on [GitHub Issues](https://github.com/Asorajx/Aekumi/issues).
