@@ -84,7 +84,7 @@ function Field({ label, value, onChange, onCommit, multiline = false, suggestion
   }
 
   const untouched = listAll && draft === entered.current
-  const offered = open ? (suggestions ?? []).filter((s) => untouched || (s !== draft && s.includes(draft.toLowerCase()))) : []
+  const offered = open ? (suggestions ?? []).filter((s) => untouched || (s !== draft && s.toLowerCase().includes(draft.toLowerCase()))) : []
   const pick = (suggestion: string) => {
     type(suggestion)
     onCommit?.(suggestion)
@@ -239,8 +239,8 @@ function PartSection({ id, diagramId, onShowElement }: { id: string; diagramId: 
       <div className="section-label">Part</div>
       <Field
         label="Type"
-        value={p.kind}
-        suggestions={WIRE_KINDS}
+        value={WIRE[p.kind].label}
+        suggestions={WIRE_KINDS.map((k) => WIRE[k].label)}
         listAll
         onCommit={(text) => {
           // Only a kind that exists is taken. Anything else puts the old one back.

@@ -53,6 +53,8 @@ const BAR_OFFSET = 20
 const BAR_LENGTH = 40
 const BAR_LEAST = 20
 const GAP = 200
+// The least x of a lifeline, so the arrow on its left stays on the page.
+const LEFT = 40
 
 // How close, sideways, the pointer has to be to a lifeline to drop a message or a bar on it, and how wide the arrow is that
 // shows where a message can start.
@@ -246,7 +248,9 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         const to = lifelineAt(p.x)
         if (Math.abs(p.x - fx) < 12 && Math.abs(p.y - first.y) < 12) return
         const ends = { from, ...(from ? {} : { fromX: fx }), to: to?.id ?? '', ...(to ? {} : { toX: snap(p.x) }) }
-        pickMessage(addMessage(diagramId, { ...ends, text: '', y }))
+        const id = addMessage(diagramId, { ...ends, text: '', y })
+        pickMessage(id)
+        setEditSoon({ kind: 'message', id })
       },
     )
   }
@@ -272,7 +276,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
       if (level && along === null && Math.max(Math.abs(p.x - start.x), Math.abs(p.y - start.y)) >= far()) along = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? 'x' : 'y'
       const x = level && along !== 'x' ? node.x : nudge(node.x, p.x - start.x)
       const y = level && along !== 'y' ? node.y : nudge(node.y, p.y - start.y)
-      return { x: Math.max(0, x), y: Math.max(0, y) }
+      return { x: Math.max(LEFT, x), y: Math.max(0, y) }
     }
     drag(
       (p, shift) => {
@@ -563,18 +567,18 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     if (command === 'zoomIn') zoomIn(instant)
     else if (command === 'zoomOut') zoomOut(instant)
     else if (command === 'actualSize') zoomTo(1, instant)
-    else if (command === 'fit') fitView({ maxZoom: 1, padding: 0.1, ...instant })
+    else if (command === 'fit') fitView({ maxZoom: 1, padding: '5%', ...instant })
     else {
       const boxes = [
         ...bars.filter((b) => selected.includes(b.id)).map((b) => ({ x: centreOf(b)! - (b.width ?? BAR_WIDTH) / 2, y: b.top, width: b.width ?? BAR_WIDTH, height: b.bottom - b.top })),
         ...layout.messages.filter((m) => selected.includes(m.id)).map((m) => ({ x: Math.min(m.fromX, m.toX), y: m.y - 20, width: Math.abs(m.toX - m.fromX) || SELF_WIDTH, height: 40 })),
         ...heads.filter((n) => chosen === n.elementId).map((n) => ({ x: headOf(n).left, y: headOf(n).top, width: headOf(n).width, height: endOf(n) - headOf(n).top })),
       ]
-      if (boxes.length === 0) fitView({ maxZoom: 1, padding: 0.1, ...instant })
+      if (boxes.length === 0) fitView({ maxZoom: 1, padding: '5%', ...instant })
       else {
         const left = Math.min(...boxes.map((b) => b.x))
         const top = Math.min(...boxes.map((b) => b.y))
-        fitBounds({ x: left, y: top, width: Math.max(...boxes.map((b) => b.x + b.width)) - left, height: Math.max(...boxes.map((b) => b.y + b.height)) - top }, { padding: 0.3, ...instant })
+        fitBounds({ x: left, y: top, width: Math.max(...boxes.map((b) => b.x + b.width)) - left, height: Math.max(...boxes.map((b) => b.y + b.height)) - top }, { padding: '5%', ...instant })
       }
     }
     setTimeout(() => rememberView(diagramId, getViewport()))
@@ -650,7 +654,7 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
         const step = e.shiftKey ? GRID : STEP
         const [x, y] = [arrows[e.key][0] * step, arrows[e.key][1] * step]
         const lifeline = chosen ? diagram.nodes.find((n) => n.elementId === chosen) : undefined
-        if (lifeline) moveNodes(diagramId, [{ ...lifeline, x: Math.max(0, lifeline.x + x), y: Math.max(0, lifeline.y + y) }], {}, 'nudge')
+        if (lifeline) moveNodes(diagramId, [{ ...lifeline, x: Math.max(LEFT, lifeline.x + x), y: Math.max(0, lifeline.y + y) }], {}, 'nudge')
         else if (selected.length) nudgeSequence(diagramId, { bars: pickedBars, messages: pickedMessages, fragments: pickedFragments }, x, y)
         else return
         e.preventDefault()
@@ -682,6 +686,20 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
     const m = placed.get(id)
     if (!m) return
     setEditing(m.self ? { kind: 'message', id, x: m.fromX + SELF_WIDTH + 8, y: m.y + SELF_DROP / 2 - 12, centred: false } : { kind: 'message', id, x: (m.fromX + m.toX) / 2, y: m.y - 26, centred: true })
+  }
+
+  // A new lifeline or message is opened for typing its name once it has been drawn and has a place.
+  const [editSoon, setEditSoon] = useState<{ kind: 'message' | 'name'; id: string } | null>(null)
+  useEffect(() => {
+    if (!editSoon) return
+    if (editSoon.kind === 'message' ? !placed.has(editSoon.id) : !heads.some((h) => h.elementId === editSoon.id)) return
+    if (editSoon.kind === 'message') editMessage(editSoon.id)
+    else editName(editSoon.id)
+    setEditSoon(null)
+  })
+  const nameNew = (id: string) => {
+    chooseLifeline(id)
+    setEditSoon({ kind: 'name', id })
   }
 
   const editName = (id: string) => {
@@ -762,13 +780,13 @@ function Sequence({ diagramId, focus, onShowElement, onOpenTask }: Pick<ViewProp
   // What can be added: a new class or actor, and the ones that exist but are not on this diagram. A lifeline dropped from the Palette goes where it was dropped,
   // unless that is on top of another one, and then it goes after the last one.
   const addItems = (drop?: { x: number; y: number }): ContextItem[] => {
-    const dropped = drop && { x: Math.max(0, snap(drop.x - HEAD_WIDTH / 2)), y: HEAD_TOP }
-    const end = { x: drop && heads.length ? heads[heads.length - 1].x + GAP : 40 + heads.length * GAP, y: HEAD_TOP }
+    const dropped = drop && { x: Math.max(LEFT, snap(drop.x - HEAD_WIDTH / 2)), y: HEAD_TOP }
+    const end = { x: drop && heads.length ? heads[heads.length - 1].x + GAP : LEFT + heads.length * GAP, y: HEAD_TOP }
     const spot = dropped && heads.every((h) => Math.abs(h.x - dropped.x) >= HEAD_WIDTH) ? dropped : end
     const hidden = Object.values(elements).filter((e) => isLifeline(e) && !diagram.nodes.some((n) => n.elementId === e.id))
     return [
-      { label: 'Add class', onSelect: () => addClass(diagramId, spot) },
-      { label: 'Add actor', onSelect: () => addElement(diagramId, 'actor', spot) },
+      { label: 'Add class', onSelect: () => nameNew(addClass(diagramId, spot)) },
+      { label: 'Add actor', onSelect: () => nameNew(addElement(diagramId, 'actor', spot)) },
       ...(heads.length ? [{ label: 'Add activation bar', onSelect: () => addFreeBar(drop) }] : []),
       { label: 'Fragment', items: (['alt', 'loop', 'opt'] as const).map((kind) => ({ label: kind[0].toUpperCase() + kind.slice(1), onSelect: () => addFragmentOf(kind, drop) })) },
       ...(hidden.length ? (['separator'] as const) : []),

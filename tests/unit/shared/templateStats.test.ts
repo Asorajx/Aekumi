@@ -28,7 +28,7 @@ const source: TemplateSource = {
 
 describe('projectLines', () => {
   it('counts the elements without the notes, the relationships and the diagrams, and the diagrams of each kind', () => {
-    expect(projectLines(source)).toEqual(['3 elements, 2 relationships, 3 diagrams', '2 class, 1 sequence'])
+    expect(projectLines(source)).toEqual(['3 elements, 2 relationships, 3 diagrams', '2 class diagrams, 1 sequence diagram'])
   })
 
   it('says one in the singular, and has no line of kinds when there are no diagrams', () => {

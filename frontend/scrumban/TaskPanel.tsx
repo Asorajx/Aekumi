@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { CloseIcon } from '../components/icons'
 import { isOwned, STATUSES } from '../../shared/schema'
 import type { Status } from '../../shared/schema'
@@ -21,6 +21,15 @@ export default function TaskPanel({ taskId, onShowElement }: { taskId: string | 
   const { tasks, elements } = useModel()
   const before = useRef('') // What the field held when it was entered, for Escape.
   const task = taskId ? tasks[taskId] : null
+  const title = useRef<HTMLInputElement>(null)
+
+  // A task that still has the name it was made with opens with its title picked, ready to type over.
+  const untouched = task?.title === 'New task' && task.description === ''
+  useEffect(() => {
+    if (untouched) title.current?.select()
+    // Only when another task is opened, not on every change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId])
 
   if (!task) return <aside className="properties" />
 
@@ -31,7 +40,7 @@ export default function TaskPanel({ taskId, onShowElement }: { taskId: string | 
       <label>
         Title
         <input
-          className="field-plain"
+          ref={title}
           value={task.title}
           onFocus={(e) => (before.current = e.target.value)}
           onChange={(e) => updateTask(task.id, { title: e.target.value }, true)}
@@ -41,7 +50,6 @@ export default function TaskPanel({ taskId, onShowElement }: { taskId: string | 
       <label>
         Description
         <textarea
-          className="field-plain"
           rows={4}
           value={task.description}
           onFocus={(e) => (before.current = e.target.value)}

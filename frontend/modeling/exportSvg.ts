@@ -148,7 +148,12 @@ function draw(flow: HTMLElement, viewport: HTMLElement, maxItems: number): Drawn
     const fill = bg ? paint('fill', cs.backgroundColor) : ' fill="none"'
     const stroke = uniform ? `${paint('stroke', sides[0].colour)} stroke-width="${+sw.toFixed(2)}"${dash(sides[0].style, +sw.toFixed(2))}` : ''
     if (round) out.ellipse(x + w / 2, y + h / 2, w / 2 - sw / 2, h / 2 - sw / 2, fill + stroke)
-    else out.rect(x + sw / 2, y + sw / 2, w - sw, h - sw, fill + stroke, L(parseFloat(radius) || 0))
+    else {
+      // A corner can be rounded more across than down, as a datastore is, written as two sizes such as "50% 12px".
+      const [across, down = across] = radius.split(' ')
+      const size = (v: string, of: number) => (v.endsWith('%') ? (parseFloat(v) / 100) * of : L(parseFloat(v) || 0))
+      out.rect(x + sw / 2, y + sw / 2, w - sw, h - sw, fill + stroke, size(across, w), size(down, h))
+    }
     out.grow(x, y, w, h)
     if (uniform) return
     // Borders that are not the same all round, such as the dashed line between attributes and operations, are drawn one side at a time.

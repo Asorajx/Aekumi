@@ -278,9 +278,13 @@ export const setStereotype = (elementId: string, stereotype?: string, coalesce =
 export const setTechnology = (elementId: string, technology: string) =>
   updateElement(elementId, { properties: { technology } }, true)
 
+// Each kind is numbered on its own, from one more than how many of that kind there are, past any name already used.
 export function addDiagram(type: DiagramType = 'class') {
   const id = uid()
-  const diagram = { id, type, name: `${DIAGRAM_KINDS[type].name} ${Object.keys(model.diagrams).length + 1}` }
+  const names = new Set(Object.values(model.diagrams).map((d) => d.name))
+  let n = Object.values(model.diagrams).filter((d) => d.type === type).length + 1
+  while (names.has(`${DIAGRAM_KINDS[type].name} ${n}`)) n++
+  const diagram = { id, type, name: `${DIAGRAM_KINDS[type].name} ${n}` }
   run([{ t: 'diagram', diagram }], [{ t: 'diagramDelete', id }])
   return id
 }

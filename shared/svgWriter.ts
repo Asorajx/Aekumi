@@ -71,8 +71,8 @@ export class SvgWriter {
     this.parts.push(markup)
   }
 
-  rect(x: number, y: number, width: number, height: number, attributes: string, rx = 0) {
-    this.add(`<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}"${rx ? ` rx="${n(rx)}"` : ''}${attributes}/>`)
+  rect(x: number, y: number, width: number, height: number, attributes: string, rx = 0, ry = rx) {
+    this.add(`<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}"${rx ? ` rx="${n(rx)}"` : ''}${ry !== rx ? ` ry="${n(ry)}"` : ''}${attributes}/>`)
     this.grow(x, y, width, height)
   }
 

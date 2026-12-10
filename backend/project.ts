@@ -80,7 +80,7 @@ export function createProject(file: string) {
   db.pragma('foreign_keys = ON')
   db.exec(SCHEMA + LINE_SCHEMA + TASK_SCHEMA)
   db.prepare('INSERT INTO meta VALUES (?, ?)').run('schema_version', String(SCHEMA_VERSION))
-  db.prepare('INSERT INTO diagram (id, type, name) VALUES (?, ?, ?)').run('d1', 'class', 'Diagram 1')
+  db.prepare('INSERT INTO diagram (id, type, name) VALUES (?, ?, ?)').run('d1', 'class', 'Class diagram 1')
   return db
 }
 

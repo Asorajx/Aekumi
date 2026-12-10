@@ -389,7 +389,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     if (command === 'zoomIn') zoomIn(instant)
     else if (command === 'zoomOut') zoomOut(instant)
     else if (command === 'actualSize') zoomTo(1, instant)
-    else if (command === 'fit') fitView({ maxZoom: 1, padding: 0.4, ...instant })
+    else if (command === 'fit') fitView({ maxZoom: 1, padding: '14%', ...instant })
     else if (command === 'present') {
       // The screen of what is picked, or else the one nearest the middle of the view.
       const parts = presentParts()
@@ -408,7 +408,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     else {
       const picked = getNodes().filter((n) => n.selected && n.type !== 'suggested')
       // With nothing picked there is nothing to zoom in on, so it fits the whole diagram, as Fit to window does.
-      fitView({ ...(picked.length ? { nodes: picked, maxZoom: 2 } : { maxZoom: 1 }), padding: 0.4, ...instant })
+      fitView({ ...(picked.length ? { nodes: picked, maxZoom: 2 } : { maxZoom: 1 }), padding: '14%', ...instant })
     }
     setTimeout(() => rememberView(diagramId, getViewport()))
   })
@@ -470,7 +470,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     while (getModel().elements[screen]?.parentId) screen = getModel().elements[screen]!.parentId!
     const node = getInternalNode(screen)
     const rect = node && rectOf(node)
-    if (rect) fitBounds(rect, { padding: 0.1, duration: 250 })
+    if (rect) fitBounds(rect, { padding: '5%', duration: 250 })
     setTimeout(() => rememberView(diagramId, getViewport()), 300)
   }
 
@@ -652,7 +652,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
     const rect = toNode && rectOf(toNode)
     if (!toId || !rect || toId === state.fromNode.id) return
     const dropPoint = screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    addRelationship(diagramId, state.fromNode.id, toId, { drawnFrom: anchorFromHandle(state.fromHandle?.id) ?? undefined, ...(ctrlRef.current ? { toAnchor: anchorAt(rect, dropPoint, true) } : { drawnTo: anchorAt(rect, dropPoint, false) }) })
+    addRelationship(diagramId, state.fromNode.id, toId, { drawnFrom: anchorFromHandle(state.fromHandle?.id) ?? undefined, ...(ctrlRef.current && { toAnchor: anchorAt(rect, dropPoint, true) }) })
   }
 
   // A line that is dragged out of a class and let go on the same class, on one of its crosses or on the box, comes back to it. It has to be
@@ -745,12 +745,20 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
   }
   const addItems = (at?: { x: number; y: number }): ContextItem[] => {
     const place = snapped(at ?? (diagram.type === 'wireframe' ? inView() : undefined))
+    // A screen is large, so it is centred on the point instead of starting there, and the view is moved out to show all of it when it does not fit.
+    const screenPlace = at ? snapped({ x: at.x - WIRE.screen.width / 2, y: at.y - WIRE.screen.height / 2 }) : place
+    const addScreen = () => {
+      const id = addPart(diagramId, 'screen', screenPlace)
+      justAdded(id)
+      const box = frame.current?.getBoundingClientRect()
+      if (box && (WIRE.screen.width * getZoom() > box.width || WIRE.screen.height * getZoom() > box.height)) setTimeout(() => zoomToScreen(id), 50)
+    }
     const create: ContextItem[] =
       diagram.type === 'wireframe'
         ? [
             ...WIRE_CATEGORIES.map((category) => ({
               label: category,
-              items: WIRE_KINDS.filter((k) => WIRE[k].category === category).map((k) => ({ label: WIRE[k].label, onSelect: () => justAdded(addPart(diagramId, k, place)) })),
+              items: WIRE_KINDS.filter((k) => WIRE[k].category === category).map((k) => ({ label: WIRE[k].label, onSelect: k === 'screen' ? addScreen : () => justAdded(addPart(diagramId, k, place)) })),
             })),
             { label: 'Pattern', items: Object.entries(WIRE_PATTERNS).map(([key, p]) => ({ label: p.label, onSelect: () => pickAdded(addPattern(diagramId, key, place)[0]) })) },
           ]
@@ -1013,7 +1021,7 @@ function Diagram({ diagramId, focus, onSelect, onOpenTask, onOpenDiagram, onShow
         fitView={startedWithNodes && !savedView}
         defaultViewport={savedView}
         onMoveEnd={(_, view) => rememberView(diagramId, view)}
-        fitViewOptions={{ maxZoom: 1, padding: 0.4 }}
+        fitViewOptions={{ maxZoom: 1, padding: '14%' }}
       >
         <Sheet page={page} grid={grid} />
         <ViewportPortal>

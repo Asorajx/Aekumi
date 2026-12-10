@@ -108,7 +108,9 @@ export function InlineInput({ label, value, placeholder, onSave, onDone, onEnter
     const focus = () => {
       if (!input) return
       input.focus()
-      if (document.activeElement !== input && tries++ < 30) frame = requestAnimationFrame(focus)
+      // Setting the text clears the selection, also in a box that already has the focus, so the text is picked here too.
+      if (document.activeElement === input) window.getSelection()?.selectAllChildren(input)
+      else if (tries++ < 30) frame = requestAnimationFrame(focus)
     }
     focus()
     return () => cancelAnimationFrame(frame)
@@ -414,9 +416,10 @@ export function ArchNode({ data, selected }: NodeProps) {
   }
 
   return (
-    <div ref={box} data-tip={el.description || undefined} aria-description={el.description || undefined} className={`arch-node${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
+    <div ref={box} data-tip={el.description || undefined} aria-description={el.description || undefined} className={`arch-node${el.type === 'datastore' ? ' datastore' : ''}${selected ? ' selected' : ''}${hovering ? ' hovering' : ''}`} {...hover}>
       <Anchors />
       <Resizer visible={selected} onResize={onResize} content={box} />
+      {el.type === 'datastore' && <span className="datastore-lid" aria-hidden="true" />}
       <div className="arch-type">{TYPE_LABELS[el.type]}</div>
       <div className="arch-name" onDoubleClick={() => setEditing('name')} {...renameOnClick}>
         {editing === 'name' || renaming ? (

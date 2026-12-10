@@ -37,7 +37,7 @@ describe('architecture diagrams', () => {
   it('addDiagram creates a diagram of the requested type', () => {
     const id = addDiagram('architecture')
     expect(getModel().diagrams[id].type).toBe('architecture')
-    expect(getModel().diagrams[id].name).toBe('Architecture 2')
+    expect(getModel().diagrams[id].name).toBe('Architecture 1')
 
     const classes = addDiagram('class')
     expect(getModel().diagrams[classes].type).toBe('class')

@@ -540,6 +540,26 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
   text-align: center;
 }
 
+/* A datastore is a cylinder: its box is rounded at the top and bottom, and the rim of its lid is drawn across the top. */
+.arch-node.datastore {
+  position: relative;
+  padding-top: 28px;
+  padding-bottom: var(--space-3);
+  border-radius: 50% / 12px;
+}
+
+.datastore-lid {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  left: -1px;
+  height: 24px;
+  border: 1px solid;
+  border-color: inherit;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
 .arch-type {
   color: var(--complement);
   font-size: var(--text-xs);
@@ -1158,6 +1178,17 @@ html:not(.ctrl-held) .react-flow__node[data-self-refused] .anchor.connectingto:n
 .usecase-node.actor.selected > .actor-frame {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* An actor is small, so only the middle cross on each side is shown. The others stay in place for lines already drawn to them. */
+.usecase-node.actor .anchor:not([data-handleid$="-0.5"]) {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The arrow under an actor goes below its name. */
+.usecase-node.actor .arrow[data-handleid="arrow-bottom"] {
+  translate: 0 20px;
 }
 
 /* A system boundary is a frame with its name at the top. Only its title bar, its frame and its resize handles take the

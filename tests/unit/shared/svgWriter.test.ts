@@ -61,6 +61,12 @@ describe('the SVG writer', () => {
     expect(w.reach()).toEqual({ x0: 0, y0: 0, x1: 300, y1: 120 })
   })
 
+  it('rounds a box more across than down when given two sizes', () => {
+    const w = new SvgWriter()
+    w.rect(0, 0, 160, 80, '', 80, 12)
+    expect(w.parts).toEqual(['<rect x="0" y="0" width="160" height="80" rx="80" ry="12"/>'])
+  })
+
   it('writes each shape as plain SVG', () => {
     const w = new SvgWriter()
     w.rect(10, 20.456, 100, 50, ' fill="#ffffff"', 3)

@@ -81,6 +81,7 @@ export const DEVICES = {
 } as const
 export type Device = keyof typeof DEVICES
 export const DEVICE_NAMES = Object.keys(DEVICES) as [Device, ...Device[]]
+export const DEVICE_LABELS: Record<Device, string> = { desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' }
 
 export const WIRE_EVENTS = ['click', 'change', 'submit', 'load'] as const
 // What an event does. A target is another part: a screen to go to, a modal to open or close, or a part to show or hide. A note says what happens when

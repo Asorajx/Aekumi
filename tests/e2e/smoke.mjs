@@ -344,12 +344,12 @@ section('core', ['quick'], async () => {
     assert.equal(await menuShortcut('Rename'), 'F2')
   }
   const deleteItem = page.getByRole('menuitem', { name: /^Delete from model/ })
-  assert.match(await deleteItem.textContent(), /On Diagram 1/)
+  assert.match(await deleteItem.textContent(), /On Class diagram 1/)
   await deleteItem.click()
   {
     const asked = await confirmDelete('Cancel')
     assert.match(asked, /Delete Order from the model\?/, 'the question should name the element')
-    assert.match(asked, /removed from Diagram 1/, 'the question should say where it is removed from')
+    assert.match(asked, /removed from Class diagram 1/, 'the question should say where it is removed from')
     assert.equal(await page.locator('.class-node').count(), 1, 'Cancel should keep the element')
   }
   await page.locator('.class-node').click({ button: 'right' })
@@ -364,20 +364,20 @@ section('core', ['quick'], async () => {
   await page.locator('.class-node').getByText('id: string').waitFor()
 
   // Sidebar: rename a diagram, and add then delete another.
-  await sidebar.getByRole('button', { name: 'Diagram 2', exact: true }).dblclick()
+  await sidebar.getByRole('button', { name: 'Class diagram 2', exact: true }).dblclick()
   await page.getByLabel('Diagram name').fill('Orders')
   await page.keyboard.press('Enter')
   await sidebar.getByRole('button', { name: 'Orders', exact: true }).waitFor()
   await addDiagramFromMenu('Class diagram')
-  await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).click({ button: 'right' })
+  await sidebar.getByRole('button', { name: 'Class diagram 3', exact: true }).click({ button: 'right' })
   {
     const shape = await menuShape()
     assertGroups(shape, 'the menu of a diagram in the sidebar')
     assert.deepEqual(shape, ['Rename', '-', 'Delete'])
   }
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-  assert.match(await confirmDelete(), /Delete Diagram 3\?/, 'the question should name the diagram')
-  await sidebar.getByRole('button', { name: 'Diagram 3', exact: true }).waitFor({ state: 'detached' })
+  assert.match(await confirmDelete(), /Delete Class diagram 3\?/, 'the question should name the diagram')
+  await sidebar.getByRole('button', { name: 'Class diagram 3', exact: true }).waitFor({ state: 'detached' })
   await sidebar.getByRole('button', { name: 'Order', exact: true }).first().waitFor() // It is listed under each diagram it is on.
 
   // An element is renamed in the sidebar by a double-click or by Rename in its menu. Escape keeps the old name, and a blank name is not saved.
@@ -410,10 +410,10 @@ section('core', ['quick'], async () => {
     await page.locator('.class-node').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Show usages', exact: true }).click()
     // Diagrams are kept in the order of their ids, which are random, so the order is not checked.
-    assert.deepEqual(await page.locator('.submenu [role^="menuitem"]').allInnerTexts().then((t) => t.map((x) => x.trim()).sort()), ['Diagram 1', 'Orders'], 'Show usages should list every diagram the element is on')
+    assert.deepEqual(await page.locator('.submenu [role^="menuitem"]').allInnerTexts().then((t) => t.map((x) => x.trim()).sort()), ['Class diagram 1', 'Orders'], 'Show usages should list every diagram the element is on')
     assert.equal(await page.getByRole('menuitemradio', { name: 'Orders', exact: true }).getAttribute('aria-checked'), 'true', 'the open diagram should be marked')
-    assert.equal(await page.getByRole('menuitemradio', { name: 'Diagram 1', exact: true }).getAttribute('aria-checked'), 'false')
-    await page.getByRole('menuitemradio', { name: 'Diagram 1', exact: true }).click()
+    assert.equal(await page.getByRole('menuitemradio', { name: 'Class diagram 1', exact: true }).getAttribute('aria-checked'), 'false')
+    await page.getByRole('menuitemradio', { name: 'Class diagram 1', exact: true }).click()
     await page.locator('section.diagram[data-picked="1"]').waitFor()
     assert.equal(await page.locator('.react-flow__node.selected').count(), 1, 'the element should be picked in the diagram it was shown in')
     // From the sidebar, the element opens in the diagram that was chosen.
@@ -497,7 +497,7 @@ section('core', ['quick'], async () => {
   const spec = JSON.parse(fs.readFileSync(specFile, 'utf8'))
   assert.deepEqual([spec.format, spec.version, spec.elements.length], ['aekumi-template', 1, 1])
   assert.equal(spec.elements[0].name, 'Order')
-  assert.deepEqual(spec.diagrams.map((d) => [d.name, d.elements.length]), [['Diagram 1', 1], ['Orders', 1]])
+  assert.deepEqual(spec.diagrams.map((d) => [d.name, d.elements.length]), [['Class diagram 1', 1], ['Orders', 1]])
   fs.rmSync(specFile)
 
   // File > Close project returns to the welcome screen and frees the lock.
@@ -552,9 +552,9 @@ section('core', ['quick'], async () => {
   ;({ app, page } = await launch())
   await page.locator('.sidebar').getByRole('button', { name: 'Orders', exact: true }).click()
   await page.locator('.class-node').getByText('Order').waitFor()
-  await page.locator('.sidebar').getByRole('button', { name: 'Diagram 1', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Class diagram 1', exact: true }).click()
   await page.locator('.class-node').getByText('id: string').waitFor()
-  assert.equal(await page.locator('.sidebar').getByRole('button', { name: 'Diagram 3', exact: true }).count(), 0)
+  assert.equal(await page.locator('.sidebar').getByRole('button', { name: 'Class diagram 3', exact: true }).count(), 0)
   await page.getByRole('button', { name: 'Board', exact: true }).click()
   await page.getByRole('region', { name: 'In Progress' }).locator('.chip', { hasText: 'Order' }).waitFor()
   await app.close()
@@ -675,7 +675,7 @@ section('architecture', [], async () => {
     await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
     await page.waitForTimeout(300)
     const leftAt = await page.locator('.react-flow__viewport').getAttribute('style')
-    await page.locator('.sidebar').getByRole('button', { name: 'Diagram 1', exact: true }).click()
+    await page.locator('.sidebar').getByRole('button', { name: 'Class diagram 1', exact: true }).click()
     await page.locator('.react-flow__node').first().waitFor({ state: 'detached' }).catch(() => {})
     await page.waitForTimeout(500)
     await page.locator('.sidebar').getByRole('button', { name: /^Architecture \d+$/ }).click()
@@ -1046,6 +1046,9 @@ section('sequence', [], async () => {
   await addFromMenu('Add class')
   await addFromMenu('Add class')
   await page.locator('.seq-head').nth(1).waitFor()
+  // A new lifeline opens with its whole name picked, so typing replaces it.
+  await eventually(() => page.evaluate(() => !!String(getSelection()) && String(getSelection()) === document.activeElement?.textContent), 'a new lifeline should open with its name picked')
+  await page.keyboard.press('Escape')
   await assertViewCommands('a sequence diagram', {
     content: page.locator('.sequence-page'),
     pick: async () => { const at = await centre(page.locator('.seq-lifeline > line.seq-hit').first()); await page.mouse.click(at.x, at.y) },
@@ -2756,9 +2759,9 @@ section('canvas', [], async () => {
     assert.equal(await page.getByRole('menuitemradio', { name: 'Value object' }).getAttribute('aria-checked'), 'true', 'a stereotype of any text should be ticked')
     assert.equal(await page.getByRole('menuitemradio', { name: 'None' }).getAttribute('aria-checked'), 'false')
     await page.keyboard.press('Escape')
-    assert.equal(await panel.getByRole('button', { name: 'Diagram 1' }).getAttribute('aria-current'), 'true', 'Usages should list the diagram it is on, and mark the open one')
+    assert.equal(await panel.getByRole('button', { name: 'Class diagram 1' }).getAttribute('aria-current'), 'true', 'Usages should list the diagram it is on, and mark the open one')
     await panel.locator('summary', { hasText: 'Usages' }).click()
-    await panel.getByRole('button', { name: 'Diagram 1' }).waitFor({ state: 'hidden' })
+    await panel.getByRole('button', { name: 'Class diagram 1' }).waitFor({ state: 'hidden' })
     await panel.locator('summary', { hasText: 'Usages' }).click()
 
     // A line: its text is drawn on it, and reversing it is one step. It is the line between two classes, whatever order the lines are listed in, and not
@@ -3085,7 +3088,7 @@ section('wireframe', [], async () => {
   page = await app.firstWindow()
   await page.bringToFront()
   await addDiagramFromMenu('Wireframe')
-  await page.locator('.sidebar').getByText('Wireframe 2').first().waitFor()
+  await page.locator('.sidebar').getByText('Wireframe 1').first().waitFor()
   const parts = page.locator('.react-flow__node-wire')
   const boxOf = (i) => parts.nth(i).boundingBox()
   const clear = () => page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } })
@@ -3115,11 +3118,11 @@ section('wireframe', [], async () => {
   await kindField.focus()
   assert.ok((await page.locator('.field-suggestions button').count()) > 20, 'entering the field should list every type')
   await kindField.fill('lin')
-  await page.locator('.field-suggestions').getByRole('button', { name: 'link', exact: true }).click()
+  await page.locator('.field-suggestions').getByRole('button', { name: 'Link', exact: true }).click()
   await eventually(async () => (await parts.nth(1).getAttribute('data-kind').catch(() => null)) !== undefined && (await page.locator('.wire-node.link').count()) === 1, 'typing a kind should turn the part into it')
   await kindField.fill('nonsense')
   await kindField.blur()
-  assert.equal(await kindField.inputValue(), 'link', 'text that is not a kind should put the old one back')
+  assert.equal(await kindField.inputValue(), 'Link', 'text that is not a kind should put the old one back')
   await page.getByRole('button', { name: 'Right panels', exact: true }).click()
 
   // New parts land in view, even when others are already there.
@@ -3192,7 +3195,7 @@ section('wireframe', [], async () => {
   app = await _electron.launch({ executablePath: String(electronPath), args: ['.', wireFile, settingsFlag] })
   page = await app.firstWindow()
   await page.bringToFront()
-  await page.locator('.sidebar').getByText('Wireframe 2').first().click()
+  await page.locator('.sidebar').getByText('Wireframe 1').first().click()
   await page.locator('.react-flow__node-wire').first().waitFor()
   assert.equal(await page.locator('.react-flow__node-wire').count(), kinds.length, 'every kind of part should be drawn')
   assert.equal(await page.locator('.wire-node.navbar li').count(), 3, 'a navbar should show its items')
@@ -3312,7 +3315,7 @@ section('export', [], async () => {
   // Export a diagram as PNG, JPEG or SVG, from File > Export diagram as. The project is made with data, so that all four kinds of diagram are there.
   const exportFile = path.join(os.tmpdir(), `aekumi-export-${Date.now()}.aekumi`)
   app = await _electron.launch({ executablePath: String(electronPath), args: ['.', exportFile, settingsFlag] })
-  await (await app.firstWindow()).locator('.sidebar').getByRole('button', { name: 'Diagram 1', exact: true }).waitFor() // The project is made when it opens.
+  await (await app.firstWindow()).locator('.sidebar').getByRole('button', { name: 'Class diagram 1', exact: true }).waitFor() // The project is made when it opens.
   await app.close()
   {
     const db = new Database(exportFile)
@@ -4378,7 +4381,7 @@ section('shell', ['quick'], async () => {
     await page.locator('.palette-item', { hasText: /^Alt$/ }).dragTo(pane, { targetPosition: { x: 300, y: 350 } })
     await eventually(async () => (await page.locator('.seq-fragment').count()) === 1, 'a fragment dragged from the Palette should be added')
     await page.keyboard.press('Escape')
-    await page.locator('.sidebar').getByRole('button', { name: 'Diagram 1', exact: true }).click()
+    await page.locator('.sidebar').getByRole('button', { name: 'Class diagram 1', exact: true }).click()
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
     await eventually(async () => {
       const scale = await page.locator('.react-flow__viewport').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)

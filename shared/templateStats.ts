@@ -1,3 +1,4 @@
+import { DIAGRAM_KINDS } from './diagramKinds'
 import { DIAGRAM_TYPES, isOwned } from './schema'
 import type { TemplateSource } from './template'
 
@@ -15,7 +16,7 @@ export function projectLines(s: TemplateSource): string[] {
   const kinds = DIAGRAM_TYPES.map((type) => [type, s.diagrams.filter((d) => d.type === type).length] as const).filter(([, n]) => n > 0)
   return [
     `${count(elements, 'element')}, ${count(s.relationships.length, 'relationship')}, ${count(s.diagrams.length, 'diagram')}`,
-    ...(kinds.length > 0 ? [kinds.map(([type, n]) => `${n} ${type === 'usecase' ? 'use case' : type}`).join(', ')] : []),
+    ...(kinds.length > 0 ? [kinds.map(([type, n]) => count(n, DIAGRAM_KINDS[type].label.toLowerCase())).join(', ')] : []),
   ]
 }
 

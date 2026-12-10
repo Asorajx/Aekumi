@@ -10,7 +10,7 @@ const blank: Snapshot = {
   untitled: true,
   elements: [],
   relationships: [],
-  diagrams: [{ id: 'd1', type: 'class', name: 'Diagram 1', nodes: [] }],
+  diagrams: [{ id: 'd1', type: 'class', name: 'Class diagram 1', nodes: [] }],
   tasks: [],
 }
 
@@ -74,14 +74,3 @@ window.aekumi = {
   onSaved: subscribe(saved),
   onEdit: subscribe(edits),
 }
-
-// Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z, which Electron's menu handles in the real app.
-window.addEventListener('keydown', (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey) return
-  const key = e.key.toLowerCase()
-  if (key === 'z' || key === 'y') {
-    e.preventDefault()
-    const action = key === 'y' || e.shiftKey ? 'redo' : 'undo'
-    edits.forEach((cb) => cb(action))
-  }
-})

@@ -27,7 +27,7 @@ const HEADER = `Third-party software used by Aekumi: licence and copyright notic
 
 Aekumi is built with the packages below. Each is listed with its version and its copyright notice, grouped by the licence it is distributed under. The full text of each licence follows its group.
 
-Aekumi runs on Electron, whose licence and the licences of the Chromium components it contains are in the files LICENSE.electron.txt and LICENSES.chromium.html that are installed with the application.
+Aekumi runs on Electron, Copyright (c) Electron contributors, whose licence and the licences of the Chromium components it contains are in the files LICENSE.electron.txt and LICENSES.chromium.html that are installed with the application.
 
 Tools used only to build Aekumi, and type definitions, are not part of the application and are not listed.
 `
