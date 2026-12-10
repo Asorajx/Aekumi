@@ -13,7 +13,10 @@ declare global {
       open: () => Promise<void>
       save: () => Promise<boolean>
       openFile: (file: string) => Promise<void>
-      recent: () => Promise<{ file: string; name: string; folder: string }[]>
+      pathOf: (file: File) => string
+      recent: () => Promise<{ file: string; name: string; folder: string; changedAt: number }[]>
+      revealRecent: (file: string) => Promise<void>
+      forgetRecent: (file: string) => Promise<void>
       recovered: () => Promise<{ file: string; savedAt: number }[]>
       restore: (file: string) => Promise<void>
       discard: (file: string) => Promise<boolean>

@@ -306,8 +306,12 @@ ipcMain.handle('recent:list', () => {
   const all = readRecent()
   const found = all.filter((f) => fs.existsSync(f))
   if (found.length !== all.length) writeRecent(found)
-  return found.map((file) => ({ file, name: path.basename(file, '.aekumi'), folder: path.dirname(file) }))
+  return found.map((file) => ({ file, name: path.basename(file, '.aekumi'), folder: path.dirname(file), changedAt: fs.statSync(file).mtimeMs }))
 })
+
+// Only a file that is in the list can be shown in its folder or taken off the list.
+ipcMain.handle('recent:reveal', (_, file: string) => readRecent().includes(file) && shell.showItemInFolder(file))
+ipcMain.handle('recent:forget', (_, file: string) => forgetRecent(file))
 const EXPORT_FILTERS = {
   png: { name: 'PNG image', extensions: ['png'] },
   jpg: { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },

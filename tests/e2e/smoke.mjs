@@ -505,6 +505,31 @@ section('core', ['quick'], async () => {
   await page.getByRole('button', { name: 'New project' }).waitFor()
   assert.equal(fs.existsSync(`${file}.lock`), false, 'lock file should be removed on close')
 
+  // The project is listed under Recent with when it was last changed, and its menu takes it off the list.
+  {
+    const row = page.locator('.recent li').filter({ hasText: path.basename(file, '.aekumi') })
+    assert.match(await row.locator('.recent-time').innerText(), /just now|minute/, 'a recent project should say when it was changed')
+    await row.locator('button').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Remove from list', exact: true }).click()
+    await row.waitFor({ state: 'detached' })
+  }
+
+  // A project file dropped on the home screen is opened.
+  {
+    const input = (await page.evaluateHandle(() => document.body.appendChild(Object.assign(document.createElement('input'), { type: 'file' })))).asElement()
+    await input.setInputFiles(file)
+    await input.evaluate((i) => {
+      const data = new DataTransfer()
+      data.items.add(i.files[0])
+      i.remove()
+      const welcome = document.querySelector('.welcome')
+      for (const type of ['dragover', 'drop']) welcome.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }))
+    })
+    await page.locator('.sidebar').getByRole('button', { name: 'Orders', exact: true }).waitFor()
+    await menuClick('close')
+    await page.getByRole('button', { name: 'New project' }).waitFor()
+  }
+
   // File > Open project brings it back.
   await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }) }, file)
   await menuClick('open')

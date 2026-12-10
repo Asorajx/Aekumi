@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ActionId } from '../shared/actions'
 import type { DialogRequest } from '../shared/dialog'
 import type { Op, Snapshot } from '../shared/schema'
@@ -9,7 +9,11 @@ contextBridge.exposeInMainWorld('aekumi', {
   open: () => ipcRenderer.invoke('project:open'),
   save: () => ipcRenderer.invoke('project:save'),
   openFile: (file: string) => ipcRenderer.invoke('project:openFile', file),
+  // Where a file that was dropped on the window is on disk.
+  pathOf: (file: File) => webUtils.getPathForFile(file),
   recent: () => ipcRenderer.invoke('recent:list'),
+  revealRecent: (file: string) => ipcRenderer.invoke('recent:reveal', file),
+  forgetRecent: (file: string) => ipcRenderer.invoke('recent:forget', file),
   recovered: () => ipcRenderer.invoke('recovery:list'),
   restore: (file: string) => ipcRenderer.invoke('recovery:restore', file),
   discard: (file: string) => ipcRenderer.invoke('recovery:discard', file),

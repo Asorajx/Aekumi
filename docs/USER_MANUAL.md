@@ -10,9 +10,9 @@ Everything stays on your computer. A project is a single `.aekumi` file.
 When Aekumi opens you see two choices:
 
 - **New project** starts an untitled project straight away. Nothing is saved to disk yet.
-- **Open project** opens an existing `.aekumi` file.
+- **Open project** opens an existing `.aekumi` file. You can also drag a `.aekumi` file from File Explorer and drop it anywhere on this screen to open it.
 - **Unsaved** appears when the app closed unexpectedly while a new project was not yet saved. Choose **Restore** to open it again, with its changes still unsaved, or **Discard** to delete it. A new project with nothing added to it is not offered.
-- **Recent** lists the projects you opened or saved lately, newest first. Click one to open it. A project whose file was moved or deleted drops off the list.
+- **Recent** lists the projects you opened or saved lately, newest first, with how long ago each was last changed. Click one to open it, or right-click it to **Open**, **Show in folder** or **Remove from list**. Removing it only takes it off the list; the file stays where it is. A project whose file was moved or deleted drops off the list.
 
 For a new project, choose **File** > **Save** (Ctrl+S) when you want to keep it, and choose where to put the file. If you close it without saving, Aekumi asks whether to save.
 

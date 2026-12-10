@@ -1228,7 +1228,23 @@ body.dock-dragging * {
   gap: var(--space-4);
   flex: 1;
   padding-bottom: 8vh;
-  animation: page-in 260ms var(--ease);
+}
+
+/* The logo, the name, the buttons and the lists ease in one after another. */
+.welcome > * {
+  animation: page-in 320ms var(--ease) both;
+}
+
+.welcome > :nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.welcome > :nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.welcome > :nth-child(n + 4) {
+  animation-delay: 150ms;
 }
 
 .welcome h1 {
@@ -1238,6 +1254,15 @@ body.dock-dragging * {
 .welcome-mark {
   width: 64px;
   height: 64px;
+  /* A soft glow of the accent colour behind the logo. */
+  filter: drop-shadow(0 0 32px color-mix(in srgb, var(--accent) 50%, transparent));
+}
+
+/* A project file held over the page shows that it can be dropped. */
+.welcome.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -12px;
+  background: var(--accent-soft);
 }
 
 .welcome-actions {
@@ -1301,10 +1326,17 @@ body.dock-dragging * {
 }
 
 .recent-folder {
+  flex: 1;
   min-width: 0;
   color: var(--text-faint);
   font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.recent-time {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
 }
