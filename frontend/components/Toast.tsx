@@ -1,4 +1,5 @@
-import { useToast } from '../core/toast'
+import { hideToast, useToast } from '../core/toast'
+import { CloseIcon } from './icons'
 
 
 /* =========================
@@ -6,6 +7,21 @@ import { useToast } from '../core/toast'
    ========================= */
 
 export default function Toast() {
-  const text = useToast()
-  return <div className="toast-area" role="status">{text && <div className="toast">{text}</div>}</div>
+  const shown = useToast()
+  const action = shown?.action
+  return (
+    <div className={action ? 'toast-area toast-area-left' : 'toast-area'} role="status">
+      {shown && (
+        <div className={action ? 'toast toast-action' : 'toast'}>
+          {shown.text}
+          {action && (
+            <>
+              <button className="button button-primary" onClick={() => { hideToast(); action.run() }}>{action.label}</button>
+              <button className="icon-button" aria-label="Close" onClick={hideToast}><CloseIcon /></button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }

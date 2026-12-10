@@ -503,3 +503,17 @@ textarea.field-plain {
   box-shadow: var(--shadow-float);
   color: var(--text);
 }
+
+/* A message with a button sits at the bottom left, and can be clicked, unlike the area around it. */
+.toast-area-left {
+  left: var(--space-5);
+  transform: none;
+}
+
+.toast-action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-right: var(--space-2);
+  pointer-events: auto;
+}

@@ -5,6 +5,7 @@ import Tooltip from '../components/Tooltip'
 import { answerDialog, showDialog, useDialog } from '../core/dialogs'
 import { closeModel, loadModel, markSaved, redo, undo, useModel, windowTitle } from '../core/model'
 import { openSettings, useSettingsOpen } from '../core/settingsPage'
+import { startUpdates } from '../core/updates'
 import Home from './Home'
 import SaveBanner from './SaveBanner'
 import Settings from './Settings'
@@ -38,11 +39,12 @@ export default function App() {
     const stopSaved = window.aekumi.onSaved(markSaved)
     const stopDialog = window.aekumi.onDialog(showDialog)
     const stopEdit = window.aekumi.onEdit((action) => (action === 'undo' ? undo() : redo()))
+    const stopUpdates = startUpdates()
     window.aekumi.initial().then((s) => {
       if (s) loadModel(s)
       setReady(true)
     })
-    return () => { stopLoaded(); stopSaved(); stopDialog(); stopEdit() }
+    return () => { stopLoaded(); stopSaved(); stopDialog(); stopEdit(); stopUpdates() }
   }, [])
 
   useEffect(() => {

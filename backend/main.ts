@@ -3,6 +3,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
 import type Database from 'better-sqlite3'
+import { autoUpdater } from 'electron-updater'
 import * as project from './project'
 import { TemplateSchema, toTemplate } from '../shared/template'
 import type { ActionId } from '../shared/actions'
@@ -12,6 +13,7 @@ import { pushRecent } from '../shared/recent'
 import { isKnownLink } from '../shared/licences'
 import { hasWork, leftovers } from '../shared/recovery'
 import type { Op, Snapshot } from '../shared/schema'
+import type { UpdateState } from '../shared/updates'
 
 
 /* =========================
@@ -354,6 +356,43 @@ ipcMain.handle('app:titlebar', (_, color: string, symbolColor: string) => {
 })
 
 // Opens a page of the project or of a library in the browser. Any other address is ignored.
+/* =========================
+   Updates
+   ========================= */
+
+// The installed app looks for a new version on GitHub when it starts, downloads it in the background, and installs it on
+// Restart or when the app is closed.
+let updateState: UpdateState = { status: app.isPackaged ? 'idle' : 'unsupported' }
+let installing = false
+
+function setUpdateState(next: UpdateState) {
+  updateState = next
+  win?.webContents.send('updates:state', next)
+}
+
+const checkForUpdates = () => {
+  if (app.isPackaged) autoUpdater.checkForUpdates().catch(() => setUpdateState({ status: 'error' }))
+}
+
+if (app.isPackaged) {
+  autoUpdater.on('checking-for-update', () => setUpdateState({ status: 'checking' }))
+  autoUpdater.on('update-not-available', () => setUpdateState({ status: 'none' }))
+  autoUpdater.on('update-available', (info) => setUpdateState({ status: 'downloading', version: info.version, percent: 0 }))
+  autoUpdater.on('download-progress', (p) => updateState.status === 'downloading' && setUpdateState({ ...updateState, percent: p.percent }))
+  autoUpdater.on('update-downloaded', (info) => setUpdateState({ status: 'ready', version: info.version }))
+  autoUpdater.on('error', () => updateState.status !== 'ready' && setUpdateState({ status: 'error' }))
+}
+
+ipcMain.handle('updates:state', () => updateState)
+ipcMain.handle('updates:check', checkForUpdates)
+// Restart leaves the project the same way closing does, then installs and opens the new version.
+ipcMain.handle('updates:install', async () => {
+  if (updateState.status !== 'ready' || !(await leaveProject())) return
+  installing = true
+  // Installs without the installer's pages, then opens the new version.
+  autoUpdater.quitAndInstall(true, true)
+})
+
 ipcMain.handle('app:link', (_, url: string) => (isKnownLink(url) ? shell.openExternal(url) : undefined))
 
 // The UI asks for this once on load, to pick up a file given on the command line.
@@ -453,7 +492,7 @@ app.whenReady().then(() => {
   // Closing the window with unsaved work asks first.
   let closing = false
   win.on('close', (e) => {
-    if (closing || !(held || (untitled && dirty))) return
+    if (closing || installing || !(held || (untitled && dirty))) return
     e.preventDefault()
     leaveProject().then((ok) => {
       if (!ok) return
@@ -464,6 +503,7 @@ app.whenReady().then(() => {
 
   if (process.env.VITE_DEV_URL) win.loadURL(process.env.VITE_DEV_URL)
   else win.loadFile(path.join(__dirname, '../frontend/index.html'))
+  checkForUpdates()
 })
 
 app.on('before-quit', close)

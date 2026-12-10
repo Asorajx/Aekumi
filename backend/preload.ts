@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { ActionId } from '../shared/actions'
 import type { DialogRequest } from '../shared/dialog'
 import type { Op, Snapshot } from '../shared/schema'
+import type { UpdateState } from '../shared/updates'
 
 contextBridge.exposeInMainWorld('aekumi', {
   create: () => ipcRenderer.invoke('project:create'),
@@ -33,6 +34,15 @@ contextBridge.exposeInMainWorld('aekumi', {
     return () => ipcRenderer.removeListener('dialog:ask', listener)
   },
   answerDialog: (id: number, index: number) => ipcRenderer.invoke('dialog:answer', id, index),
+  // Automatic updates: where the check stands, a check by hand, and Restart to install.
+  updateState: () => ipcRenderer.invoke('updates:state'),
+  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
+  installUpdate: () => ipcRenderer.invoke('updates:install'),
+  onUpdateState: (callback: (state: UpdateState) => void) => {
+    const listener = (_: unknown, state: UpdateState) => callback(state)
+    ipcRenderer.on('updates:state', listener)
+    return () => ipcRenderer.removeListener('updates:state', listener)
+  },
   // Called when an untitled project has been saved to a file.
   onSaved: (callback: (file: string) => void) => {
     const listener = (_: unknown, file: string) => callback(file)

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { currentToast, showToast } from '../../../../frontend/core/toast'
+import { currentToast, hideToast, showToast } from '../../../../frontend/core/toast'
 
 
 /* =========================
@@ -26,6 +26,14 @@ describe('the toast', () => {
     vi.advanceTimersByTime(2000)
     expect(currentToast()).toBe('Second')
     vi.advanceTimersByTime(3100)
+    expect(currentToast()).toBeNull()
+  })
+
+  it('keeps a message with a button until it is closed', () => {
+    showToast('Ready', { label: 'Restart', run: () => {} })
+    vi.advanceTimersByTime(60000)
+    expect(currentToast()).toBe('Ready')
+    hideToast()
     expect(currentToast()).toBeNull()
   })
 })

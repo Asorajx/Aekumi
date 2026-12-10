@@ -19,6 +19,8 @@ const NOTES = { 'better-sqlite3': 'It contains SQLite, which is in the public do
 // package named, which is from the same owner and under the same licence. Each is reported when the notices are generated, so it is looked at again.
 const WITHOUT_LICENCE_FILE = {
   'react-compiler-runtime': { copyright: 'Copyright (c) Meta Platforms, Inc. and affiliates.', textOf: 'react' },
+  // The copyright is the author named in its package.json, as its source files have no header. The MIT text is the one of electron-updater, which uses it.
+  'lazy-val': { copyright: 'Copyright (c) Vladimir Krivosheev', textOf: 'electron-updater' },
 }
 
 const HEADER = `Third-party software used by Aekumi: licence and copyright notices

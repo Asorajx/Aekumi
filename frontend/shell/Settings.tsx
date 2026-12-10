@@ -3,10 +3,12 @@ import notices from '../../assets/licenses/THIRD_PARTY_LICENSES.txt?raw'
 import { ACCENTS, ENVIRONMENTS, PRESETS, pairName, presetOf, resolveMode, themeName } from '../../shared/appearance'
 import type { AccentId, EnvironmentId, Mode } from '../../shared/appearance'
 import { LIBRARIES, WEBSITE } from '../../shared/licences'
+import { updateText } from '../../shared/updates'
 import { BackIcon, ChevronRightIcon, DocumentIcon } from '../components/icons'
 import { resetLayout } from '../core/layout'
 import { useModel } from '../core/model'
 import { closeSettings } from '../core/settingsPage'
+import { checkForUpdates, installUpdate, useUpdates } from '../core/updates'
 import { useAppearance } from '../core/viewSettings'
 import AppearancePreview from './AppearancePreview'
 import { useResolvedMode, useSystemDark } from './useAppearance'
@@ -120,11 +122,20 @@ export default function Settings() {
 
 // The first page: the version and project page, and the licences of the software Aekumi is built with.
 function General() {
+  const update = useUpdates()
+  const busy = update.status === 'checking' || update.status === 'downloading'
   return (
     <div className="settings-general">
       <section>
         <div className="section-label">About</div>
-        <div className="about-name">Aekumi <span>{__APP_VERSION__}</span></div>
+        <div className="about-row">
+          <div>
+            <div className="about-name">Aekumi <span>{__APP_VERSION__}</span></div>
+            {updateText(update) && <div className="about-status">{updateText(update)}</div>}
+          </div>
+          {update.status === 'ready' && <button className="button button-primary" onClick={installUpdate}>Restart to update</button>}
+          {update.status !== 'ready' && update.status !== 'unsupported' && <button className="button" disabled={busy} onClick={checkForUpdates}>Check for updates</button>}
+        </div>
         <Link url={WEBSITE}>{WEBSITE.replace('https://', '')}</Link>
       </section>
       <section>
