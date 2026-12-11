@@ -23,7 +23,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-.claude
 
 # Personal files that are never committed
 /local/
